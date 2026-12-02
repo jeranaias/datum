@@ -41,8 +41,9 @@ def names(expr: str) -> list[str]:
     tree = _parse(expr)
     func_nodes = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     out: list[str] = []
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Name) and id(n) not in func_nodes and n.id not in out:
+    nodes = sorted((n for n in ast.walk(tree) if isinstance(n, ast.Name)), key=lambda n: n.col_offset)
+    for n in nodes:
+        if id(n) not in func_nodes and n.id not in out:
             out.append(n.id)
     return out
 

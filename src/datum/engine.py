@@ -48,7 +48,8 @@ def compare(used: Any, current: Any, tol: Tolerance) -> str:
         if tol.abs is None and tol.rel is None:
             band = 1e-12 * max(1.0, abs(float(current)))  # exact, allowing float round-off only
         return "ok" if diff <= band * (1 + 1e-12) + 1e-15 else "stale"
-    return "ok" if used == current else "stale"
+    same_kind = isinstance(used, bool) == isinstance(current, bool)  # True == 1 in Python; not here
+    return "ok" if same_kind and used == current else "stale"
 
 
 def fmt(v: Any) -> str:
