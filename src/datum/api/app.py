@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -221,6 +221,16 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
     @r.get("/issues/{name}")
     def issue(name: str):
         return views.issue_detail(svc.state(), name)
+
+    @r.get("/issues/{name}/pack", response_class=HTMLResponse)
+    def issue_pack(name: str, download: bool = False):
+        from ..pack import render
+        body = render(svc.state(), name)
+        headers = {}
+        if download:
+            safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in name)
+            headers["Content-Disposition"] = f'attachment; filename="datum-pack-{safe}.html"'
+        return HTMLResponse(body, headers=headers)
 
     @r.get("/trade")
     def trade(a: str, b: str):

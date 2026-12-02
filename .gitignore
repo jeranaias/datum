@@ -11,3 +11,4 @@ dist/
 datum.run.json
 datum-report.html
 .demo/
+datum-pack-*.html

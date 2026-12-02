@@ -255,9 +255,23 @@ def set_(param: str, value: str, reason: str = typer.Option("", "--reason", "-m"
 
 @app.command()
 @_guard
-def issue(name: str, waive: Optional[str] = typer.Option(None, "--waive", help="Issue anyway, recording this reason."),
-          variant: Optional[str] = typer.Option(None, "--variant")):
-    """Freeze a configuration: hash everything; refuse if stale or failing unless --waive. Human-only."""
+def issue(name: str = typer.Argument(..., help="Issue name to freeze, or 'pack' to write an evidence pack."),
+          target: Optional[str] = typer.Argument(None, help="With 'pack': the issue to pack."),
+          waive: Optional[str] = typer.Option(None, "--waive", help="Issue anyway, recording this reason."),
+          variant: Optional[str] = typer.Option(None, "--variant"),
+          out: Optional[Path] = typer.Option(None, "--out", "-o", help="With 'pack': output file or folder.")):
+    """Freeze a configuration: hash everything; refuse if stale or failing unless --waive. Human-only.
+
+    `datum issue pack A.2 [-o FILE]` writes the issue's evidence pack instead: a self-contained HTML
+    document (cover, requirements, evidence chains, decisions, staleness, appendices) that prints to PDF.
+    """
+    if name == "pack":
+        if not target:
+            raise DatumError("usage: datum issue pack ISSUE [-o FILE]")
+        typer.echo(f"wrote {_d().pack(target, out)}")
+        return
+    if target:
+        raise DatumError(f"unexpected argument {target!r}; did you mean `datum issue pack {target}`?")
     i = _d().issue(name, _actor(), waive=waive, variant=variant)
     typer.echo(f"issued {i.name} ({i.variant}) by {i.actor.label()}: {len(i.runs)} runs, {len(i.files)} files, "
                f"manifest {i.manifest_sha256[:16]}")

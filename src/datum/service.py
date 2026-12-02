@@ -483,6 +483,18 @@ class Datum:
         path.write_text(render(self.state()), encoding="utf-8")
         return path
 
+    def pack(self, issue: str, out: str | os.PathLike | None = None) -> Path:
+        """Write the issue evidence pack (self-contained HTML, prints to PDF) and return its path."""
+        from .pack import render
+        html_text = render(self.state(), issue)
+        safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in issue)
+        path = Path(out) if out else self.root / f"datum-pack-{safe}.html"
+        if path.is_dir():
+            path = path / f"datum-pack-{safe}.html"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(html_text, encoding="utf-8")
+        return path
+
     def index(self) -> Path:
         from .index import rebuild
         return rebuild(self.store, self.state())

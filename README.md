@@ -109,6 +109,28 @@ The name box sets who is acting (`person:NAME`, or `agent:NAME:web-ui`). It is s
 `X-Datum-Actor` header, and the server refuses human-only actions from agents with HTTP 403.
 The JSON API under `/api` covers everything the pages do.
 
+### Issue evidence pack
+
+`datum issue pack A.2`, or the **Evidence pack** button on an issue's page, writes one
+self-contained HTML document for a frozen configuration, laid out for A4 (print it to PDF from
+any browser). It holds:
+
+- a cover (project, issue, date, who froze it, manifest hash, verdict);
+- a requirements summary with status chips and a staleness statement ("0 stale at freeze", or
+  what was stale and the waiver that let it through);
+- one page per requirement with a gauge, the margin, the verification method, the evidence chain
+  (the run, every input it used, input files and artefacts with their hashes) and the history
+  across issues;
+- the decisions open at freeze and those decided since the previous issue, with their evidence;
+- appendices of every frozen parameter, run, file and artefact.
+
+It is built from the issue record and the runs it froze, so regenerating it later gives the same
+document. It loads nothing from the network.
+
+| | |
+|---|---|
+| ![Pack cover](docs/screenshots/pack-cover.png) | ![Pack requirement page](docs/screenshots/pack-requirement.png) |
+
 Start your own project:
 
 ```sh
@@ -134,6 +156,7 @@ datum status                   # dashboard summary
 | `datum evidence add REQ --result pass --file F` | manual evidence for test or inspection requirements |
 | `datum decide propose / approve / reject / list` | the decision log (approve and reject are human-only) |
 | `datum issue NAME [--waive "reason"]` | freeze a configuration (human-only) |
+| `datum issue pack ISSUE [-o FILE]` | the issue evidence pack: one self-contained HTML document that prints to PDF |
 | `datum report [-o FILE]` | static single-file HTML report: dashboard, requirements with evidence chains, graph, stale matrix, register, decisions, issues |
 | `datum index` | rebuild the optional SQLite index from the files |
 | `datum variant [NAME]` | show or switch the active variant |
@@ -227,7 +250,7 @@ Phase 2. The two share a look so they feel like one family.
   Domain packs for vessels and production cells. More adapters (sim logs, FEA margins, CAD mass
   properties).
 - **Phase 3:** trade studies across variants, sensitivity sweeps from recorded runs, runner CPU
-  budgets and queues, and an issue evidence pack.
+  budgets and queues. (The issue evidence pack was pulled forward and ships now.)
 
 The CLI and the web API are thin shells over `datum.service.Datum`, and the MCP server will call
 the same service layer.
