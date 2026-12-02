@@ -122,10 +122,18 @@ class Frozen:
         except Exception:  # an expression that cannot be evaluated at that issue
             return None
 
+    def thr(self, q: Requirement, issue: Issue | None = None) -> float | None:
+        """The threshold at freeze: the fixed number, or the frozen value of the parameter it names."""
+        if q.threshold_ref:
+            v = self.value(q.threshold_ref, issue)
+            return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+        return float(q.threshold) if q.threshold is not None else None
+
     def slack(self, q: Requirement, value: float | None) -> float | None:
-        if value is None or q.threshold is None or q.op in ("==", "!="):
+        t = self.thr(q)
+        if value is None or t is None or q.op in ("==", "!="):
             return None
-        return _judge(value, q)[1]
+        return _judge(value, q, t)[1]
 
     def evidence(self, rid: str):
         return [ev for ev in self.s.evidence if ev.requirement == rid and parse_time(ev.time) <= self.t]
@@ -146,7 +154,7 @@ class Frozen:
 
 
 # --------------------------------------------------------------------------- SVG
-def gauge(value: float | None, q: Requirement, status: str) -> str:
+def gauge(value: float | None, q: Requirement, status: str, threshold: float | None = None) -> str:
     W, H, cx, cy, R = 300, 214, 150, 142, 108
     a0, a1 = -210.0, 30.0
 
@@ -160,11 +168,11 @@ def gauge(value: float | None, q: Requirement, status: str) -> str:
         return (f'<path class="{cls}" d="M{x0:.2f},{y0:.2f} A{R},{R} 0 {1 if t - f > 180 else 0} 1 '
                 f'{x1:.2f},{y1:.2f}"/>')
 
-    if value is None or q.threshold is None or q.op in ("==", "!="):
+    if value is None or threshold is None or q.op in ("==", "!="):
         return (f'<svg class="gauge" viewBox="0 0 {W} {H}" role="img">{arc(a0, a1, "g-track")}'
                 f'<text x="{cx}" y="{cy - 18}" class="g-val" text-anchor="middle">–</text>'
                 f'<text x="{cx}" y="{cy + 4}" class="g-sub" text-anchor="middle">{e(q.verification)} evidence</text></svg>')
-    t = float(q.threshold)
+    t = float(threshold)
     band = q.margin.band(t)
     k = max(abs(value - t) * 1.4, band * 2.6, abs(t) * 0.06, 1e-9)
     lo, hi = t - k, t + k
@@ -197,14 +205,15 @@ def gauge(value: float | None, q: Requirement, status: str) -> str:
             f'aria-label="{num(value)} {unit} against {e(q.op)} {num(t)}">{"".join(parts)}</svg>')
 
 
-def history_chart(points: list[tuple[str, float | None, str, bool]], q: Requirement) -> str:
+def history_chart(points: list[tuple[str, float | None, str, bool]], q: Requirement,
+                  threshold: float | None = None) -> str:
     """Value at each issue, with the threshold and margin band. points: (label, value, status, is_this)."""
     vals = [v for _, v, _, _ in points if v is not None]
-    if not vals or q.threshold is None:
+    if not vals or threshold is None:
         return ""
     W, H = 520, 150
     ml, mr, mt, mb = 52, 16, 14, 26
-    t = float(q.threshold)
+    t = float(threshold)
     band = q.margin.band(t)
     ys = vals + [t, t - band if q.op in ("<=", "<") else t + band]
     y0, y1 = min(ys), max(ys)
@@ -248,10 +257,26 @@ def _cover(f: Frozen, counts: dict[str, int]) -> str:
     tiles = "".join(f'<div class="tile t-{TONE.get(k, "neutral")}"><b>{counts.get(k, 0)}</b><span>{k}</span></div>'
                     for k in order)
     clean = not i.stale and not i.failing and not i.waiver
-    verdict = ('<div class="verdict ok"><b>Clean issue.</b> Every analysis was current and no requirement failed '
-               'when this configuration was frozen.</div>' if clean else
-               f'<div class="verdict warn"><b>Issued with a waiver.</b> {e(i.waiver)}</div>' if i.waiver else
-               '<div class="verdict warn"><b>Issued with open findings.</b> See the staleness statement.</div>')
+    imp = i.imported
+    if imp:
+        verdict = (f'<div class="verdict info"><b>Imported issue.</b> This mirrors an issue made outside Datum '
+                   f'(<span class="mono">{e(imp.record)}</span>). Nobody signed it off in Datum; what was out of date '
+                   f'or not met when it was imported is listed in the staleness statement.'
+                   + (f' {e(imp.note)}' if imp.note else "") + '</div>')
+    elif clean:
+        verdict = ('<div class="verdict ok"><b>Clean issue.</b> Every analysis was current and no requirement failed '
+                   'when this configuration was frozen.</div>')
+    elif i.waiver:
+        verdict = f'<div class="verdict warn"><b>Accepted with a known gap.</b> {e(i.waiver)}</div>'
+    else:
+        verdict = '<div class="verdict warn"><b>Issued with open findings.</b> See the staleness statement.</div>'
+    who_rows = (f'<div><dt>Imported</dt><dd>{date(i.time)}</dd></div>'
+                f'<div><dt>Imported by</dt><dd>{who(i.actor)}</dd></div>'
+                f'<div><dt>External record</dt><dd class="mono">{e(imp.record)}'
+                + (f'<br><span class="hash">sha256 {e(imp.sha256)}</span>' if imp.sha256 else "")
+                + (f'<br><span class="faint">record dated {date(imp.record_time)}</span>' if imp.record_time else "")
+                + '</dd></div>') if imp else (f'<div><dt>Frozen</dt><dd>{date(i.time)}</dd></div>'
+                                             f'<div><dt>Frozen by</dt><dd>{who(i.actor)}</dd></div>')
     return f"""
 <section class="cover">
   <div class="cover-band">
@@ -262,8 +287,7 @@ def _cover(f: Frozen, counts: dict[str, int]) -> str:
   </div>
   <div class="cover-main">
     <dl class="cover-kv">
-      <div><dt>Frozen</dt><dd>{date(i.time)}</dd></div>
-      <div><dt>Frozen by</dt><dd>{who(i.actor)}</dd></div>
+      {who_rows}
       <div><dt>Variant</dt><dd>{e(i.variant)}</dd></div>
       <div><dt>Previous issue</dt><dd class="mono">{e(i.parent or "none")}</dd></div>
       <div><dt>Contents</dt><dd>{len(i.parameters)} parameters · {len(i.runs)} runs · {len(i.files)} files ·
@@ -295,12 +319,26 @@ def _toc(f: Frozen, reqs: list[Requirement]) -> str:
 </nav>"""
 
 
+def _soft_notes(i: Issue) -> str:
+    out = ""
+    if i.baselines:
+        items = "".join(f'<li><b class="mono">{e(n)}</b>: {e(r)}</li>' for n, r in i.baselines.items())
+        out += (f"<p><b>{len(i.baselines)} kept as a baseline on purpose</b> (out of date by design, "
+                f"not counted as stale):</p><ul>{items}</ul>")
+    if i.unverified:
+        items = "".join(f'<li><b class="mono">{e(n)}</b></li>' for n in i.unverified)
+        out += (f"<p><b>{len(i.unverified)} with unconfirmed inputs</b>: an input they did not record was first "
+                f"entered after they ran, so there is no evidence either way. Not counted as stale.</p>"
+                f'<ul class="cols">{items}</ul>')
+    return out
+
+
 def _staleness(f: Frozen) -> str:
     i = f.i
     if not i.stale and not i.failing:
         return ('<div class="statement ok"><div class="st-big">0</div><div><b>0 stale at freeze.</b> '
                 f'Every one of the {len(i.runs)} analyses had a run built from the frozen values and file hashes, '
-                'and no requirement failed.</div></div>')
+                f'and no requirement failed.{_soft_notes(i)}</div></div>')
     analyses = [x for x in i.stale if not x.startswith("requirement ")]
     reqs = [x.split(" ", 1)[1] for x in i.stale if x.startswith("requirement ")]
     would_fail = []
@@ -329,8 +367,10 @@ def _staleness(f: Frozen) -> str:
     if would_fail:
         head += f" {len(would_fail)} of the stale requirements fail on their frozen values."
     return (f'<div class="statement warn"><div class="st-big">{len(analyses)}</div><div><b>{head}</b> '
-            f'Issued under the waiver below.{"".join(parts)}'
-            f'<p class="waiver"><b>Waiver:</b> {e(i.waiver or "none recorded")}</p></div></div>')
+            + ("Recorded as found when the issue was imported." if i.imported else "Accepted with the known gap below.")
+            + "".join(parts) + _soft_notes(i)
+            + ("" if i.imported else f'<p class="waiver"><b>Known gap accepted:</b> {e(i.waiver or "none recorded")}</p>')
+            + "</div></div>")
 
 
 def _summary(f: Frozen, reqs: list[Requirement]) -> str:
@@ -415,23 +455,25 @@ def _requirement(f: Frozen, q: Requirement, k: int = 1, n: int = 1) -> str:
     st = f.i.requirements.get(q.id, "unverified")
     v = f.req_value(q)
     sl = f.slack(q, v)
-    band = q.margin.band(float(q.threshold)) if q.threshold is not None else None
+    t = f.thr(q)
+    band = q.margin.band(t) if t is not None else None
     points = []
     for iss in f.s.issues:
         points.append((iss.name, f.req_value(q, iss), iss.requirements.get(q.id, "unverified"), iss.name == f.i.name))
     hist_rows = "".join(f'<tr class="{"this" if this else ""}"><td class="mono">{e(lab)}</td>'
                         f'<td class="r mono">{num(val)} <span class="unit">{e(q.unit) if val is not None else ""}</span></td>'
                         f'<td>{chip(sst)}</td></tr>' for lab, val, sst, this in points)
-    margin_txt = q.margin.describe(q.unit).replace("+-", "±") if q.threshold is not None else "–"
+    margin_txt = q.margin.describe(q.unit).replace("+-", "±") if t is not None else "–"
     return f"""
 <section id="req-{e(q.id)}" class="req page-break">
   {'<h2>2 · Requirements</h2>' if k == 1 else ""}
   <div class="part-eyebrow">Requirement {k} of {n}</div>
   <div class="req-head"><span class="req-id mono">{e(q.id)}</span><h3>{e(q.title)}</h3>{chip(st)}</div>
   <div class="req-top">
-    <div class="gauge-box">{gauge(v, q, st)}</div>
+    <div class="gauge-box">{gauge(v, q, st, t)}</div>
     <dl class="kv">
-      <div><dt>Criterion</dt><dd class="mono">{e(q.describe())}</dd></div>
+      <div><dt>Criterion</dt><dd class="mono">{e(q.describe())}{f" ({num(t)} {e(q.unit)} at freeze)" if q.threshold_ref and t is not None else ""}</dd></div>
+      {f'<div><dt>Threshold status</dt><dd><b>{e(q.provisional)}</b></dd></div>' if q.provisional else ""}
       <div><dt>Value at freeze</dt><dd class="mono strong">{num(v)} {e(q.unit) if v is not None else ""}</dd></div>
       <div><dt>Slack</dt><dd class="mono">{signed(sl)} {e(q.unit) if sl is not None else ""}</dd></div>
       <div><dt>Margin band</dt><dd class="mono">{margin_txt}{f" ({num(band)} {e(q.unit)})" if band else ""}</dd></div>
@@ -444,7 +486,7 @@ def _requirement(f: Frozen, q: Requirement, k: int = 1, n: int = 1) -> str:
   {_chain(f, q)}
   <h4>History across issues</h4>
   <div class="hist-row">
-    <div class="hist-chart">{history_chart(points, q) or '<p class="faint">No numeric history.</p>'}</div>
+    <div class="hist-chart">{history_chart(points, q, t) or '<p class="faint">No numeric history.</p>'}</div>
     <table class="grid tight hist-table"><thead><tr><th>Issue</th><th class="r">Value</th><th>Status</th></tr></thead>
     <tbody>{hist_rows}</tbody></table>
   </div>
@@ -601,6 +643,7 @@ text-transform:uppercase;letter-spacing:.06em}.cover-kv dd{margin:2px 0 0;font-w
 .tile b{font:700 24px/1.1 var(--mono)}.tile span{font-size:11px;color:var(--text-3);text-transform:uppercase;
 letter-spacing:.05em}.tile.t-ok b{color:var(--ok)}.tile.t-warn b{color:var(--warn)}.tile.t-err b{color:var(--err)}
 .tile.t-neutral b{color:var(--text-2)}
+.verdict.info{background:var(--accent-bg);border-color:var(--accent)}
 .verdict{padding:11px 14px;border-radius:9px;border:1px solid}.verdict.ok{background:var(--ok-bg);
 border-color:color-mix(in srgb,var(--ok) 35%,transparent);color:#0f5a32}.verdict.warn{background:var(--warn-bg);
 border-color:var(--warn-line);color:#6b3d00}

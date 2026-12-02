@@ -68,7 +68,7 @@ def rebuild(store: Store, s: "State") -> Path:
         for rid, res in s.results.items():
             q = res.req
             con.execute("INSERT INTO requirements VALUES (?,?,?,?,?,?,?,?,?)",
-                        (rid, q.title, q.expression, q.op, q.threshold, q.verification, res.status, res.value,
+                        (rid, q.title, q.expression, q.op, res.threshold, q.verification, res.status, res.value,
                          res.slack))
         for d in s.decisions:
             con.execute("INSERT INTO decisions VALUES (?,?,?,?,?,?,?)",

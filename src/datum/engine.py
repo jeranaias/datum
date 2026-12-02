@@ -5,15 +5,23 @@ Staleness rules
 For the latest run of each analysis:
 
 * **param**: a consumed parameter whose used value differs from the current value by more than the
-  parameter's tolerance is STALE (lists are compared element by element with the same tolerance). A consumed parameter the run did not record is UNKNOWN, unless the
-  parameter changed after the run (order check), which makes it STALE.
+  parameter's tolerance is STALE (lists are compared element by element with the same tolerance; text can
+  be compared ignoring case, spaces and punctuation). A consumed parameter the run did not record is
+  UNKNOWN, unless the register shows it changed after the run: STALE if the value it held at the time of
+  the run differs from the current one, UNVERIFIED if the value was first recorded after the run (there is
+  no evidence it changed, only no evidence it did not).
 * **file**: a declared input file whose sha256 differs from the hash the run used is STALE; a missing
   file is STALE; a file the run did not hash is UNKNOWN unless it was modified after the run (order).
 * **order**: a declared artefact (output file) older than any of the analysis's input files is STALE.
 * **upstream**: an analysis consuming a parameter owned by a stale, upstream-stale or never-run
   analysis is itself stale (propagated), even if the numbers it used still match.
 
-Requirements evaluate against the latest run of each owning analysis: stale if that run is stale,
+Analysis status: ``stale`` (a direct check is stale), ``upstream`` (only propagated), ``never_run``,
+``baseline`` (would be stale, but the analysis is declared a baseline kept on purpose; not counted and not
+propagated), ``unverified`` (no stale check, but some input could only be marked unverified) or ``ok``.
+
+Requirements evaluate against the latest run of each owning analysis (and of the parameter a threshold
+names, if any): stale if that run is stale or upstream-stale,
 unverified if there is no run or no value, otherwise pass, marginal (inside the margin band) or fail.
 """
 from __future__ import annotations
@@ -54,8 +62,31 @@ def compare(used: Any, current: Any, tol: Tolerance) -> str:
             return "stale"
         results = [compare(u, c, tol) for u, c in zip(used, current)]
         return "stale" if "stale" in results else ("unknown" if "unknown" in results else "ok")
+    if tol.text == "normalized" and isinstance(used, str) and isinstance(current, str):
+        return "ok" if _norm_text(used) == _norm_text(current) else "stale"
     same_kind = isinstance(used, bool) == isinstance(current, bool)  # True == 1 in Python; not here
     return "ok" if same_kind and used == current else "stale"
+
+
+def _norm_text(v: str) -> str:
+    """Lower case with every space and punctuation mark removed: 'EME 120' == 'eme-120' == 'eme120'."""
+    return "".join(ch for ch in v.casefold() if ch.isalnum())
+
+
+def value_at(p: Parameter, t: float, variant: str | None = None) -> tuple[bool, Any]:
+    """The value the register held at time ``t``: (known, value). Unknown if first recorded after ``t``."""
+    known, val = False, None
+    for h in p.history:
+        if h.source == "initial":  # the value before the first recorded change: held from the start
+            known, val = True, h.value
+            continue
+        if parse_time(h.time).timestamp() <= t:
+            # changes made for another variant are noted "[variant] ..."; they do not apply here
+            if not h.note.startswith("[") or (variant and h.note.startswith(f"[{variant}]")):
+                known, val = True, h.value
+        else:
+            break
+    return known, val
 
 
 def fmt(v: Any) -> str:
@@ -154,7 +185,7 @@ class AnalysisState:
 
     @property
     def needs_run(self) -> bool:
-        return self.status != "ok"
+        return self.status in ("stale", "upstream", "never_run")
 
     def stale_checks(self) -> list[Check]:
         return [c for c in self.checks if c.status == "stale"]
@@ -222,8 +253,18 @@ def compute_staleness(project: Project, params: dict[str, Parameter], analyses: 
             else:
                 changed = p.last_changed()
                 if changed and parse_time(changed).timestamp() > t_run:
-                    checks.append(Check(name, "order", pid, "stale", None, cur, tol,
-                                        f"not recorded by the run; changed {changed} after the run"))
+                    known, before = value_at(p, t_run, variant)
+                    if not known:
+                        checks.append(Check(name, "order", pid, "unverified", None, cur, tol,
+                                            f"not recorded by the run; first recorded {changed}, after the run, "
+                                            "so there is no evidence it changed (nor that it did not)"))
+                    elif compare(before, cur, p.tolerance) == "stale":
+                        checks.append(Check(name, "order", pid, "stale", before, cur, tol,
+                                            f"not recorded by the run; was {fmt(before)} at the time of the run, "
+                                            f"changed to {fmt(cur)} on {changed}"))
+                    else:
+                        checks.append(Check(name, "param", pid, "unknown", None, cur, tol,
+                                            "not recorded by the run (the register value is the same as at the run)"))
                 else:
                     checks.append(Check(name, "param", pid, "unknown", None, cur, tol, "not recorded by the run"))
         # input files
@@ -250,10 +291,19 @@ def compute_staleness(project: Project, params: dict[str, Parameter], analyses: 
             if info.exists and newest_input is not None and (info.mtime or 0) + 1e-6 < newest_input:
                 checks.append(Check(name, "order", rel, "stale", detail="artefact is older than its input files"))
         direct = any(c.status == "stale" for c in checks)
-        causes = [u for u in upstream(a, params, analyses) if states[u].status != "ok"]
+        causes = [u for u in upstream(a, params, analyses) if states[u].status in ("stale", "upstream", "never_run")]
         for u in causes:
             checks.append(Check(name, "upstream", u, "stale", detail=f"upstream analysis {u} is {states[u].status}"))
-        status = "stale" if direct else ("upstream" if causes else "ok")
+        if a.baseline and (direct or causes):
+            status = "baseline"
+        elif direct:
+            status = "stale"
+        elif causes:
+            status = "upstream"
+        elif any(c.status == "unverified" for c in checks):
+            status = "unverified"
+        else:
+            status = "ok"
         states[name] = AnalysisState(name, status, run, checks, causes)
     return states
 
@@ -295,10 +345,11 @@ class ReqResult:
     sources: list[Source] = field(default_factory=list)
     evidence: list[Evidence] = field(default_factory=list)
     detail: str = ""
+    threshold: float | None = None  # the threshold used (resolved when it names a parameter)
 
 
-def _judge(value: float, req: Requirement) -> tuple[str, float]:
-    t = float(req.threshold)  # type: ignore[arg-type]
+def _judge(value: float, req: Requirement, threshold: float | None = None) -> tuple[str, float]:
+    t = float(threshold if threshold is not None else req.threshold)  # type: ignore[arg-type]
     band = req.margin.band(t)
     if req.op in ("<=", "<"):
         slack = t - value
@@ -331,10 +382,14 @@ def evaluate_requirement(req: Requirement, params: dict[str, Parameter], states:
         names = _expr.names(req.expression)
     except DatumError as e:
         return ReqResult(req, "unverified", detail=str(e), evidence=evid)
+    ref = req.threshold_ref
+    if ref and ref not in names:
+        names = [*names, ref]
     values: dict[str, Any] = {}
     sources: list[Source] = []
     missing: list[str] = []
     stale: list[str] = []
+    soft: list[str] = []  # sources that are baselines or unverified: reported, not stale
     for n in names:
         p = params.get(n)
         if p is None:
@@ -360,13 +415,16 @@ def evaluate_requirement(req: Requirement, params: dict[str, Parameter], states:
         values[n] = v
         if st.is_stale:
             stale.append(f"{p.owner} ({st.run.id}) is {st.status}")
+        elif st.status in ("baseline", "unverified"):
+            soft.append(f"{p.owner} ({st.run.id}) is {st.status}")
     if missing:
         return ReqResult(req, "unverified", sources=sources, evidence=evid, detail="; ".join(missing))
     try:
         value = _expr.evaluate(req.expression, values)
-    except DatumError as e:
+        t = float(values[ref]) if ref else float(req.threshold)  # type: ignore[arg-type]
+    except (DatumError, TypeError, ValueError) as e:
         return ReqResult(req, "unverified", sources=sources, evidence=evid, detail=str(e))
-    verdict, slack = _judge(value, req)
+    verdict, slack = _judge(value, req, t)
     if stale:
-        return ReqResult(req, "stale", value, slack, sources, evid, f"would be {verdict}; " + "; ".join(stale))
-    return ReqResult(req, verdict, value, slack, sources, evid)
+        return ReqResult(req, "stale", value, slack, sources, evid, f"would be {verdict}; " + "; ".join(stale), t)
+    return ReqResult(req, verdict, value, slack, sources, evid, "; ".join(soft), t)

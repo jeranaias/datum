@@ -6,6 +6,7 @@ decision, issuing a configuration) refuse agents.
 """
 from __future__ import annotations
 
+import datetime as _dt
 import json
 import os
 import shlex
@@ -18,8 +19,8 @@ from typing import Any
 
 from . import engine
 from .adapters import read_all
-from .model import (INPUT_OWNER, Actor, Analysis, Artefact, Decision, Evidence, HistoryEntry, Issue, Parameter,
-                    Project, Requirement, Run, RunContract, now_iso)
+from .model import (INPUT_OWNER, Actor, Analysis, Artefact, Decision, Evidence, HistoryEntry, ImportedRecord, Issue,
+                    Parameter, Project, Requirement, Run, RunContract, now_iso)
 from .store import DatumError, HumanOnly, NotFound, Store, find_root, norm_sha, sha256_bytes, sha256_file
 
 
@@ -395,27 +396,22 @@ class Datum:
     def issue_precheck(self, variant: str | None = None) -> dict[str, Any]:
         """What would stop an issue right now: stale or never-run analyses, stale or failing requirements."""
         s = self.state_for(variant)
-        stale = [n for n, a in s.analysis_states.items() if a.status != "ok"]
+        stale = [n for n, a in s.analysis_states.items() if a.needs_run]
         stale_reqs = [r for r, res in s.results.items() if res.status == "stale"]
         failing = [r for r, res in s.results.items() if res.status == "fail"]
         return {"variant": s.project.active_variant, "stale": stale, "stale_requirements": stale_reqs,
                 "failing": failing,
                 "marginal": [r for r, res in s.results.items() if res.status == "marginal"],
                 "unverified": [r for r, res in s.results.items() if res.status == "unverified"],
+                "unverified_analyses": [n for n, a in s.analysis_states.items() if a.status == "unverified"],
+                "baselines": {n: s.analyses[n].baseline for n, a in s.analysis_states.items()
+                              if a.status == "baseline"},
                 "ok": not (stale or stale_reqs or failing)}
 
     def issue(self, name: str, actor: Actor, waive: str | None = None, variant: str | None = None) -> Issue:
         _require_person(actor, "Issuing a configuration")
-        if self.store.issue_file(name).exists():
-            raise DatumError(f"issue {name} already exists; issues are immutable")
-        project = self.store.load_project()
-        if variant and variant not in project.variants:
-            raise DatumError(f"unknown variant {variant!r} (have {', '.join(project.variants)})")
-        s = self.state_for(variant)
-        project = s.project  # active_variant reflects the variant being issued
-        stale = [n for n, a in s.analysis_states.items() if a.status != "ok"]
-        stale += [f"requirement {r}" for r, res in s.results.items() if res.status == "stale"]
-        failing = [r for r, res in s.results.items() if res.status == "fail"]
+        s = self._issue_state(name, variant)
+        stale, failing = self._blockers(s)
         if (stale or failing) and not (waive and waive.strip()):
             bits = []
             if stale:
@@ -423,6 +419,52 @@ class Datum:
             if failing:
                 bits.append("failing: " + ", ".join(failing))
             raise DatumError(f"refusing to issue {name}: " + "; ".join(bits) + ' (fix, or --waive "reason")')
+        return self._freeze(s, name, actor, stale, failing,
+                            waiver=waive.strip() if (stale or failing) and waive else None)
+
+    def import_issue(self, name: str, record: str, actor: Actor, sha256: str | None = None,
+                     record_time: str | None = None, note: str = "", variant: str | None = None) -> Issue:
+        """Mirror an issue made outside Datum (an ISSUE.txt, a release in another system).
+
+        Nobody signs anything off here, so agents may import. The snapshot is today's state, labelled with the
+        external record and its hash; stale and failing items are recorded, not refused, and no waiver is needed.
+        """
+        s = self._issue_state(name, variant)
+        p = self.store.path(record)
+        digest = None
+        if p.is_file():
+            digest = sha256_file(p)
+            if sha256 and norm_sha(sha256) != digest:
+                raise DatumError(f"{record}: sha256 is {digest}, not the {norm_sha(sha256)} given")
+            record = self.store.rel(p)
+            if record_time is None:
+                record_time = _dt.datetime.fromtimestamp(p.stat().st_mtime).astimezone().isoformat(timespec="seconds")
+        elif sha256:
+            digest = norm_sha(sha256)
+        else:
+            raise DatumError(f"record {record} is not a file here; give its sha256 to import it by reference")
+        stale, failing = self._blockers(s)
+        return self._freeze(s, name, actor, stale, failing, imported=ImportedRecord(
+            record=record, sha256=digest, record_time=record_time, note=note))
+
+    def _issue_state(self, name: str, variant: str | None) -> State:
+        if self.store.issue_file(name).exists():
+            raise DatumError(f"issue {name} already exists; issues are immutable")
+        project = self.store.load_project()
+        if variant and variant not in project.variants:
+            raise DatumError(f"unknown variant {variant!r} (have {', '.join(project.variants)})")
+        return self.state_for(variant)
+
+    @staticmethod
+    def _blockers(s: State) -> tuple[list[str], list[str]]:
+        stale = [n for n, a in s.analysis_states.items() if a.needs_run]
+        stale += [f"requirement {r}" for r, res in s.results.items() if res.status == "stale"]
+        failing = [r for r, res in s.results.items() if res.status == "fail"]
+        return stale, failing
+
+    def _freeze(self, s: State, name: str, actor: Actor, stale: list[str], failing: list[str],
+                waiver: str | None = None, imported: ImportedRecord | None = None) -> Issue:
+        project = s.project  # active_variant reflects the variant being issued
         latest = engine.latest_runs(s.runs, project.active_variant, project.variants[0])
         files: dict[str, str] = {}
         artefacts: list[Artefact] = []
@@ -442,7 +484,10 @@ class Datum:
             runs={n: r.id for n, r in latest.items()},
             run_hashes={r.id: sha256_file(self.store.run_file(r)) for r in latest.values()},
             files=files, artefacts=artefacts, requirements={r: res.status for r, res in s.results.items()},
-            stale=stale, failing=failing, waiver=waive.strip() if (stale or failing) and waive else None)
+            stale=stale, failing=failing, waiver=waiver,
+            unverified=[n for n, a in s.analysis_states.items() if a.status == "unverified"],
+            baselines={n: s.analyses[n].baseline or "" for n, a in s.analysis_states.items() if a.status == "baseline"},
+            imported=imported)
         body = json.dumps(issue.model_dump(mode="json", exclude={"manifest_sha256"}), sort_keys=True)
         issue.manifest_sha256 = sha256_bytes(body.encode("utf-8"))
         self.store.save_issue(issue)

@@ -259,16 +259,30 @@ def issue(name: str = typer.Argument(..., help="Issue name to freeze, or 'pack' 
           target: Optional[str] = typer.Argument(None, help="With 'pack': the issue to pack."),
           waive: Optional[str] = typer.Option(None, "--waive", help="Issue anyway, recording this reason."),
           variant: Optional[str] = typer.Option(None, "--variant"),
-          out: Optional[Path] = typer.Option(None, "--out", "-o", help="With 'pack': output file or folder.")):
+          out: Optional[Path] = typer.Option(None, "--out", "-o", help="With 'pack': output file or folder."),
+          record: Optional[str] = typer.Option(None, "--record", help="With 'import': the external issue record."),
+          sha256: Optional[str] = typer.Option(None, "--sha256", help="With 'import': expected hash of the record."),
+          note: Optional[str] = typer.Option(None, "--note", help="With 'import': a note kept with the issue.")):
     """Freeze a configuration: hash everything; refuse if stale or failing unless --waive. Human-only.
 
     `datum issue pack A.2 [-o FILE]` writes the issue's evidence pack instead: a self-contained HTML
     document (cover, requirements, evidence chains, decisions, staleness, appendices) that prints to PDF.
+
+    `datum issue import A.2 --record ISSUE.txt [--sha256 HASH]` mirrors an issue made outside Datum: the
+    snapshot is labelled with the record and its hash, shown as "imported", and needs no person or waiver.
     """
     if name == "pack":
         if not target:
             raise DatumError("usage: datum issue pack ISSUE [-o FILE]")
         typer.echo(f"wrote {_d().pack(target, out)}")
+        return
+    if name == "import":
+        if not target or not record:
+            raise DatumError("usage: datum issue import ISSUE --record FILE [--sha256 HASH] [--note TEXT]")
+        i = _d().import_issue(target, record, _actor(), sha256=sha256, note=note or "", variant=variant)
+        typer.echo(f"imported issue {i.name} from {i.imported.record} (sha256 {i.imported.sha256[:12]}...)")
+        typer.echo(f"  manifest {i.manifest_sha256[:16]}...  {len(i.runs)} runs, {len(i.stale)} stale, "
+                   f"{len(i.failing)} failing (recorded as found; an import needs no waiver)")
         return
     if target:
         raise DatumError(f"unexpected argument {target!r}; did you mean `datum issue pack {target}`?")

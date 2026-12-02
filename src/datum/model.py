@@ -9,9 +9,10 @@ from __future__ import annotations
 import datetime as _dt
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 SCHEMA_VERSION = 1
+THRESHOLD_REF = "param:"  # prefix of a requirement threshold that names a parameter
 INPUT_OWNER = "input"  # owner of parameters set by people (design inputs) rather than by an analysis
 
 
@@ -95,6 +96,7 @@ class Tolerance(_Model):
 
     abs: float | None = None
     rel: float | None = None
+    text: Literal["exact", "normalized"] = "exact"  # normalized: ignore case, spaces and punctuation
 
     def band(self, reference: float) -> float:
         a = self.abs or 0.0
@@ -107,6 +109,8 @@ class Tolerance(_Model):
             bits.append(f"+-{self.abs:g}{(' ' + unit) if unit else ''}")
         if self.rel is not None:
             bits.append(f"+-{self.rel * 100:g} %")
+        if self.text == "normalized":
+            bits.append("text ignoring case, spaces and punctuation")
         return " or ".join(bits) if bits else "exact"
 
 
@@ -166,6 +170,9 @@ class Analysis(_Model):
     artefacts: list[str] = Field(default_factory=list)  # output files, hashed after a run
     reader: OutputReader | None = None
     description: str = ""
+    # Kept on purpose as a baseline (for example a pre-CFD sizing): the reason. Its staleness checks are
+    # still shown, but it is reported as "baseline", is not counted as stale and does not propagate.
+    baseline: str | None = None
 
 
 # --------------------------------------------------------------------------- runs
@@ -221,16 +228,43 @@ class Requirement(_Model):
     title: str
     expression: str | None = None
     op: Op = "<="
-    threshold: float | None = None
+    threshold: float | str | None = None  # a number, or "param:<id>" to compare against another parameter
     unit: str = ""
     margin: Tolerance = Field(default_factory=Tolerance)
     verification: Verification = "analysis"
     notes: str = ""
+    provisional: str = ""  # why the threshold is not yet confirmed (e.g. "assumed, pending owner confirmation")
+
+    @field_validator("threshold", mode="before")
+    @classmethod
+    def _threshold(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            t = v.strip()
+            if t.startswith(THRESHOLD_REF):
+                ref = t[len(THRESHOLD_REF):].strip()
+                if not ref:
+                    raise ValueError("threshold 'param:' needs a parameter id")
+                return THRESHOLD_REF + ref
+            try:
+                return float(t)
+            except ValueError:
+                raise ValueError(f"threshold must be a number or 'param:<id>', got {v!r}") from None
+        return v
+
+    @property
+    def threshold_ref(self) -> str | None:
+        """The parameter id the threshold refers to, or None for a fixed number."""
+        if isinstance(self.threshold, str):
+            return self.threshold[len(THRESHOLD_REF):]
+        return None
 
     def describe(self) -> str:
         if self.expression is None:
             return f"({self.verification})"
-        return f"{self.expression} {self.op} {self.threshold:g}{(' ' + self.unit) if self.unit else ''}"
+        unit = f" {self.unit}" if self.unit else ""
+        if self.threshold_ref:
+            return f"{self.expression} {self.op} {self.threshold_ref}"
+        return f"{self.expression} {self.op} {self.threshold:g}{unit}"
 
 
 Status = Literal["pass", "marginal", "fail", "stale", "unverified"]
@@ -274,6 +308,15 @@ class Artefact(_Model):
     kind: str = ""
 
 
+class ImportedRecord(_Model):
+    """The external record an imported issue mirrors (an ISSUE.txt, a drawing register, a PLM release)."""
+
+    record: str  # path (project-relative or absolute) or a reference
+    sha256: str | None = None
+    record_time: str | None = None  # the record's own date, if known
+    note: str = ""
+
+
 class Issue(_Model):
     """A frozen configuration: parameters, the runs behind them, file hashes and requirement status."""
 
@@ -291,4 +334,7 @@ class Issue(_Model):
     stale: list[str] = Field(default_factory=list)
     failing: list[str] = Field(default_factory=list)
     waiver: str | None = None
+    unverified: list[str] = Field(default_factory=list)  # analyses whose inputs could not be confirmed
+    baselines: dict[str, str] = Field(default_factory=dict)  # analysis -> reason it is kept as a baseline
+    imported: ImportedRecord | None = None  # set when the issue mirrors an external record
     manifest_sha256: str = ""

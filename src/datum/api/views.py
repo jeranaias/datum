@@ -240,8 +240,10 @@ def ripple(s: State, g: dict) -> dict | None:
 
 def req_row(res: engine.ReqResult, s: State) -> dict:
     q = res.req
-    band = q.margin.band(q.threshold) if q.threshold is not None else 0.0
-    return {"id": q.id, "title": q.title, "expression": q.expression, "op": q.op, "threshold": q.threshold,
+    t = res.threshold if res.threshold is not None else (q.threshold if isinstance(q.threshold, (int, float)) else None)
+    band = q.margin.band(t) if t is not None else 0.0
+    return {"id": q.id, "title": q.title, "expression": q.expression, "op": q.op, "threshold": t,
+            "threshold_ref": q.threshold_ref, "provisional": q.provisional,
             "unit": q.unit, "verification": q.verification, "margin": {**tol(q.margin, q.unit), "band": band},
             "describe": q.describe(), "status": res.status, "value": res.value, "slack": res.slack,
             "detail": res.detail, "notes": q.notes,
@@ -579,7 +581,7 @@ def trade(s: State, a_spec: str, b_spec: str, svc) -> dict:
         elif delta is not None and q.op in (">=", ">"):
             better = "b" if delta > 0 else ("a" if delta < 0 else None)
         rows.append({"id": rid, "title": q.title, "describe": q.describe(), "unit": q.unit, "op": q.op,
-                     "threshold": q.threshold, "a": va, "b": vb, "delta": delta, "better": better})
+                     "threshold": q.threshold if isinstance(q.threshold, (int, float)) else None, "a": va, "b": vb, "delta": delta, "better": better})
     params = []
     for pid, p in s.params.items():
         x, y = a["params"].get(pid), b["params"].get(pid)
