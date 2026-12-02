@@ -190,6 +190,16 @@ Record only what the run really used: if a value was an assumption, write that v
 will show it as stale honestly. Under `datum run` the file is picked up automatically; otherwise
 `datum record datum.run.json`.
 
+A check that counts problems (for example "derivatives outside tolerance") can also say which
+items failed, worst first, so a not-met requirement names them instead of showing a bare count:
+
+```json
+ "failures": [{"label": "Pitch damping at 4 deg", "value": 0.42, "expected": 0.35,
+               "error": "+20 %", "value_label": "model", "expected_label": "reference"}]
+```
+
+The work queue shows the first three; the run page lists them all.
+
 From Python there is a small helper:
 
 ```python

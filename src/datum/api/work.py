@@ -254,6 +254,35 @@ def _decisions_touching(s: State, rid: str, names: list[str]) -> list:
             and (rid in d.evidence or rid in d.affects or any(n in d.affects for n in names))]
 
 
+def _failures(s: State, res: ReqResult) -> list:
+    """Failure items recorded by the runs behind a requirement (only those for its own value, if marked)."""
+    out = []
+    for src in res.sources:
+        run = s.run_by_id(src.run) if src.run else None
+        if run is None:
+            continue
+        out += [f for f in run.failures if f.output in (None, src.param)]
+    return out
+
+
+def failure_text(f) -> str:
+    """'Pitch damping at 4 deg: model 0.42 vs reference 0.35, +20 %'"""
+    def q(v):
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            t = fmt_q(v, f.unit)
+            return "−" + t[1:] if t.startswith("-") else t
+        return str(v)
+    parts = []
+    if f.value is not None:
+        parts.append(f"{f.value_label or 'found'} {q(f.value)}")
+    if f.expected is not None:
+        parts.append(f"{f.expected_label or 'expected'} {q(f.expected)}")
+    body = " vs ".join(parts)
+    if f.error:
+        body = f"{body}, {f.error}" if body else f.error
+    return f"{f.label}: {body}" if body else f.label
+
+
 # --------------------------------------------------------------------------- the work queue
 def actions(s: State) -> list[dict]:
     states, results = s.analysis_states, s.results
@@ -268,8 +297,14 @@ def actions(s: State) -> list[dict]:
         owners = [src.owner for src in res.sources if src.owner in states]
         owner_txt = _list([lower_first(alabel(s.analyses.get(o), o)) for o in dict.fromkeys(owners)])
         thr = threshold_text(q, res, s)
-        why = [f"Shown: {fmt_q(res.value, q.unit)}. Required: {OP_WORDS.get(q.op, q.op)} "
-               f"{thr.split(' ', 1)[1] if ' ' in thr else thr}."]
+        fails = _failures(s, res)
+        if fails:  # name what failed instead of "1 shown, 0 required"
+            why = ["What failed: " + failure_text(f) + "." for f in fails[:3]]
+            if len(fails) > 3:
+                why.append(f"And {len(fails) - 3} more (listed on the run).")
+        else:
+            why = [f"Shown: {fmt_q(res.value, q.unit)}. Required: {OP_WORDS.get(q.op, q.op)} "
+                   f"{thr.split(' ', 1)[1] if ' ' in thr else thr}."]
         if res.status == "stale":
             roots = [lower_first(alabel(s.analyses.get(r), r)) for r in _req_roots(res, states)]
             why.append("This is on evidence that is out of date" + (f" ({_list(roots)} needs a re-run)" if roots else "")
@@ -281,7 +316,9 @@ def actions(s: State) -> list[dict]:
             why.append("Needs a decision: change the design, or change the requirement.")
         cards.append({
             "id": f"req-{rid}", "group": "fail", "tone": "err",
-            "title": f"{q.title}: not met. {fmt_q(res.value, q.unit)} shown, {thr.split(' ', 1)[-1]} required"
+            "title": (f"{q.title}: not met. {_list([f.label for f in fails], 2)} "
+                      f"{'is' if len(fails) == 1 else 'are'} outside tolerance") if fails
+                     else f"{q.title}: not met. {fmt_q(res.value, q.unit)} shown, {thr.split(' ', 1)[-1]} required"
                      if thr else f"{q.title}: not met",
             "why": why, "owner": owner_txt or "not assigned", "person_only": False,
             "affects": [{"id": rid, "label": q.title, "link": f"/requirements/{rid}"}],
@@ -557,7 +594,10 @@ def requirement_story(s: State, rid: str) -> dict:
     elif q.expression is None:
         why = f"Verified by {q.verification}: " + (res.detail or "no evidence recorded") + "."
     else:
-        why = f"{fmt_q(res.value, q.unit)} against {thr}."
+        fails = _failures(s, res)
+        why = (("; ".join(failure_text(f) for f in fails[:3]) + (f"; and {len(fails) - 3} more" if len(fails) > 3 else "")
+                + f" ({fmt_q(res.value, q.unit)} against {thr}).") if fails
+               else f"{fmt_q(res.value, q.unit)} against {thr}.")
         if res.status == "stale":
             roots = [lower_first(alabel(s.analyses.get(r), r)) for r in _req_roots(res, s.analysis_states)]
             verdict = "would not be met" if _would_fail(res) else "would be met"

@@ -180,6 +180,19 @@ class Analysis(_Model):
 
 
 # --------------------------------------------------------------------------- runs
+class Failure(_Model):
+    """One item a run checked and found outside tolerance, so a not-met card can say what failed."""
+
+    label: str  # human name: "Pitch damping at 4 deg"
+    value: Any = None  # what was found
+    expected: Any = None  # what it should have been
+    error: str = ""  # how far off, already worded: "+20 %"
+    unit: str = ""
+    value_label: str = ""  # what the value is ("model"); default "found"
+    expected_label: str = ""  # what it was compared with ("CFD"); default "expected"
+    output: str | None = None  # the output parameter it explains, if the run produces several
+
+
 class Run(_Model):
     """One execution of an analysis and exactly what it was built from."""
 
@@ -199,6 +212,7 @@ class Run(_Model):
     source_sha256: str | None = None  # hash of the ingested datum.run.json, to refuse duplicates
     notes: str = ""
     log: str = ""  # tail of the command's output when run by `datum run`
+    failures: list[Failure] = Field(default_factory=list)  # items found outside tolerance, worst first
 
 
 class RunContract(BaseModel):
@@ -214,6 +228,7 @@ class RunContract(BaseModel):
     actor: str | dict | None = None
     time: str | None = None
     notes: str = ""
+    failures: list[dict] = Field(default_factory=list)  # [{label, value, expected, error, ...}], worst first
 
 
 # --------------------------------------------------------------------------- requirements and evidence

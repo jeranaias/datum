@@ -19,7 +19,7 @@ from typing import Any
 
 from . import engine
 from .adapters import read_all
-from .model import (INPUT_OWNER, Actor, Analysis, Artefact, Decision, Evidence, HistoryEntry, ImportedRecord, Issue,
+from .model import (INPUT_OWNER, Actor, Analysis, Artefact, Decision, Evidence, Failure, HistoryEntry, ImportedRecord, Issue,
                     Parameter, Project, Requirement, Run, RunContract, now_iso)
 from .store import DatumError, HumanOnly, NotFound, Store, find_root, norm_sha, sha256_bytes, sha256_file
 
@@ -174,7 +174,8 @@ class Datum:
         run = Run(id=self.store.next_run_id(a.name), analysis=a.name, issue=c.issue or project.working_issue,
                   variant=project.active_variant, time=c.time or now_iso(), actor=who, inputs=inputs, files=files,
                   outputs=dict(c.outputs), artefacts=arts, command=command, exit_code=exit_code,
-                  duration_s=duration_s, source_sha256=source_sha, notes=" ".join(x for x in (c.notes, notes) if x))
+                  duration_s=duration_s, source_sha256=source_sha, notes=" ".join(x for x in (c.notes, notes) if x),
+                  failures=[Failure.model_validate(f) for f in c.failures])
         warnings = self._apply_outputs(run, a, who)
         missing = [p for p in a.produces if p not in run.outputs]
         if missing:

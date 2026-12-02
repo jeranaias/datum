@@ -959,3 +959,5 @@ a.refcard:hover { text-decoration: none; border-color: var(--line-strong); }
 .intro-card h3 { font-size: 19px; }
 .chg-h { font-size: 13px; color: var(--text-2); margin: 0 0 4px; }
 .appnav a { white-space: nowrap; }
+.fail-list { margin: 0; padding-left: 18px; line-height: 1.6; }
+.fail-panel { border-color: var(--err-line); }

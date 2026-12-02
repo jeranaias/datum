@@ -106,6 +106,11 @@ export function RunDetail({ id }: { id: string }) {
         </Panel>
       </div>
       <div className="detail-grid">
+        {r.failures.length > 0 && (
+          <Panel title={`Outside tolerance (${r.failures.length})`} className="fail-panel">
+            <ul className="fail-list">{r.failures.map((f, i) => <li key={i}>{f.text}</li>)}</ul>
+          </Panel>
+        )}
         <Panel title="Outputs">
           <div className="outs-grid">
             {r.outputs.map((o) => (

@@ -419,6 +419,8 @@ def run_detail(s: State, run_id: str, store: Store) -> dict:
         cur = sha256_file(fp) if fp.is_file() else None
         files.append({"path": path, "used": norm_sha(h), "current": cur,
                       "status": "ok" if cur == norm_sha(h) else ("stale" if cur else "missing")})
+    from .work import failure_text
+    out["failures"] = [{"text": failure_text(f), **f.model_dump()} for f in r.failures]
     out.update(inputs=inputs, files=files, command=r.command, exit_code=r.exit_code, notes=r.notes, log=r.log,
                outputs=[{"name": k, "value": v, "unit": _unit(s, k),
                          "owned": k in s.analyses[r.analysis].produces if r.analysis in s.analyses else False}

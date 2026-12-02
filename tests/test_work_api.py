@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from datum.api.app import create_app  # noqa: E402
 from datum.api.work import fmt_q, humanise  # noqa: E402
 
-from conftest import record_all, write_yaml  # noqa: E402
+from conftest import AGENT as AGENT_ACTOR, record_all, write_yaml  # noqa: E402
 
 PERSON = {"X-Datum-Actor": "person:Tess Tester"}
 AGENT = {"X-Datum-Actor": "agent:bot:m1"}
@@ -111,3 +111,29 @@ def test_cards_describe_files_by_label_and_keep_names_in_detail(chain):
     write_yaml(p, an)
     card = next(a for a in c.get("/api/home").json()["actions"] if a.get("analysis") == "A")
     assert "an input file changed" in card["why"][0] and "in.txt" not in " ".join(card["why"])
+
+
+def test_count_requirement_card_names_what_failed(chain):
+    write_yaml(chain.store.dir / "requirements.yaml", [
+        {"id": "R1", "title": "Model agrees with reference", "expression": "y", "op": "<=", "threshold": 0},
+    ])
+    record_all(chain)
+    fails = [{"label": f"Check {i}", "value": 0.42, "expected": 0.35, "error": "+20 %",
+              "value_label": "model", "expected_label": "reference"} for i in range(4)]
+    chain.record({"analysis": "B", "inputs": {"x": chain.state().params["x"].value}, "outputs": {"y": 4},
+                  "failures": fails}, AGENT_ACTOR)
+    c = TestClient(create_app(chain.root, web_dist=False))
+    card = next(a for a in c.get("/api/home").json()["actions"] if a["id"] == "req-R1")
+    assert "Check 0, Check 1 and 2 more are outside tolerance" in card["title"] and "shown" not in card["title"]
+    assert card["why"][0] == "What failed: Check 0: model 0.42 vs reference 0.35, +20 %."
+    assert sum(w.startswith("What failed") for w in card["why"]) == 3 and "And 1 more" in " ".join(card["why"])
+    story = c.get("/api/requirements/R1").json()["story"]
+    assert story["why"].startswith("Check 0: model") and "and 1 more" in story["why"]
+    run = c.get("/api/requirements/R1").json()["sources"][0]["run"]
+    assert len(c.get(f"/api/runs/{run}").json()["failures"]) == 4
+
+
+def test_failure_text_uses_a_true_minus():
+    from datum.api.work import failure_text
+    from datum.model import Failure
+    assert failure_text(Failure(label="x", value=-1.5, error="+5 %")) == "x: found −1.5, +5 %"

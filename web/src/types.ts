@@ -101,6 +101,7 @@ export interface RunDetail extends Omit<RunSummary, "outputs"> {
   inputs: { name: string; used: Value; current: Value; unit: string; status: string; tolerance: string; owner: string | null }[];
   files: { path: string; used: string; current: string | null; status: string }[];
   outputs: { name: string; value: Value; unit: string; owned: boolean }[];
+  failures: { text: string; label: string; error: string; output: string | null }[];
   artefacts: { path: string; sha256: string }[];
   command: string | null; exit_code: number | null; notes: string; log: string; source_sha256: string | null;
   previous: string | null; issues: string[];
