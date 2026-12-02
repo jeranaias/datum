@@ -1,0 +1,11 @@
+Datum
+Copyright 2026 The Datum contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It depends on third-party software distributed under their own licenses:
+pydantic (MIT), Typer (MIT), PyYAML (MIT) and, optionally, openpyxl (MIT)
+for the Excel adapter. None of their code is included in this repository.
+
+The example project in examples/ is fictional. Its names, numbers and
+analyses are invented for demonstration and describe no real product.
