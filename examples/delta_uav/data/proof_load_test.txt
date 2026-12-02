@@ -1,0 +1,2 @@
+Synthetic test record for the example project (fictional).
+Test: wing proof load, 1.5 x limit load, held 30 s. Result: no permanent deformation. PASS.

@@ -1,0 +1,6 @@
+- {id: R1, title: Hand-launchable stall speed, expression: stall_speed_ms, op: '<=', threshold: 14, unit: m/s, margin: {rel: 0.05}}
+- {id: R2, title: Endurance with reserve, expression: endurance_min, op: '>=', threshold: 45, unit: min, margin: {rel: 0.05}}
+- {id: R3, title: Positive static margin, expression: static_margin, op: '>=', threshold: 0.05, unit: MAC, margin: {abs: 0.02}}
+- {id: R4, title: Take-off mass limit, expression: mtow_kg, op: '<=', threshold: 15, unit: kg, margin: {rel: 0.05}}
+- {id: R5, title: Unit cost target, expression: unit_cost_usd, op: '<=', threshold: 4000, unit: USD, margin: {rel: 0.05}}
+- {id: R6, title: Wing proof-load test passed, verification: test, notes: Verified by a test report attached as evidence.}

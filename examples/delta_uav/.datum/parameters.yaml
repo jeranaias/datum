@@ -1,0 +1,22 @@
+# The register. Design inputs are owned by "input"; everything else is owned by the analysis that computes it.
+# Datum rewrites this file when values change (comments are not kept); every change is kept in `history`.
+- {id: payload_mass_kg, name: Payload mass, unit: kg, value: 2.0, tolerance: {abs: 0.01}}
+- {id: battery_mass_kg, name: Battery mass, unit: kg, value: 3.0, tolerance: {abs: 0.01}, variant_values: {long_range: 4.0}}
+- {id: airframe_mass_kg, name: Airframe structure mass, unit: kg, value: 5.0, tolerance: {abs: 0.01}}
+- {id: propulsion_mass_kg, name: Motor ESC and propeller mass, unit: kg, value: 2.0, tolerance: {abs: 0.01}}
+- {id: wing_area_m2, name: Reference wing area, unit: m2, value: 1.5, tolerance: {rel: 0.005}}
+- {id: span_m, name: Wing span, unit: m, value: 2.0, tolerance: {abs: 0.005}}
+- {id: battery_wh_per_kg, name: Battery specific energy, unit: Wh/kg, value: 150, tolerance: {rel: 0.01}}
+- {id: prop_efficiency, name: Propulsive efficiency, unit: '-', value: 0.6, tolerance: {abs: 0.005}}
+- {id: mtow_kg, name: Take-off mass, unit: kg, owner: mass_rollup, tolerance: {abs: 0.02}}
+- {id: cg_x_m, name: CG position aft of apex, unit: m, owner: mass_rollup, tolerance: {abs: 0.002}}
+- {id: cd0, name: Zero-lift drag coefficient, unit: '-', owner: aero_polar, tolerance: {rel: 0.02}}
+- {id: k, name: Induced drag factor, unit: '-', owner: aero_polar, tolerance: {rel: 0.02}}
+- {id: cl_max, name: Maximum lift coefficient, unit: '-', owner: aero_polar, tolerance: {rel: 0.02}}
+- {id: x_np_m, name: Neutral point aft of apex, unit: m, owner: aero_polar, tolerance: {abs: 0.002}}
+- {id: mac_m, name: Mean aerodynamic chord, unit: m, owner: aero_polar, tolerance: {abs: 0.002}}
+- {id: stall_speed_ms, name: Stall speed at MTOW, unit: m/s, owner: performance, tolerance: {rel: 0.01}}
+- {id: endurance_min, name: Endurance at best-endurance speed, unit: min, owner: performance, tolerance: {rel: 0.01}}
+- {id: best_endurance_speed_ms, name: Best-endurance speed, unit: m/s, owner: performance, tolerance: {rel: 0.01}}
+- {id: static_margin, name: Static margin, unit: MAC, owner: stability, tolerance: {abs: 0.005}}
+- {id: unit_cost_usd, name: Unit cost at 50 per year, unit: USD, owner: cost, tolerance: {rel: 0.01}}

@@ -1,0 +1,361 @@
+"""The staleness engine and requirement evaluation. Pure functions over loaded model objects.
+
+Staleness rules
+---------------
+For the latest run of each analysis:
+
+* **param**: a consumed parameter whose used value differs from the current value by more than the
+  parameter's tolerance is STALE. A consumed parameter the run did not record is UNKNOWN, unless the
+  parameter changed after the run (order check), which makes it STALE.
+* **file**: a declared input file whose sha256 differs from the hash the run used is STALE; a missing
+  file is STALE; a file the run did not hash is UNKNOWN unless it was modified after the run (order).
+* **order**: a declared artefact (output file) older than any of the analysis's input files is STALE.
+* **upstream**: an analysis consuming a parameter owned by a stale, upstream-stale or never-run
+  analysis is itself stale (propagated), even if the numbers it used still match.
+
+Requirements evaluate against the latest run of each owning analysis: stale if that run is stale,
+unverified if there is no run or no value, otherwise pass, marginal (inside the margin band) or fail.
+"""
+from __future__ import annotations
+
+import math
+import os
+from dataclasses import dataclass, field
+from typing import Any, Iterable
+
+from . import expr as _expr
+from .model import INPUT_OWNER, Analysis, Evidence, Parameter, Project, Requirement, Run, Tolerance, parse_time
+from .store import DatumError, Store, norm_sha, sha256_file
+
+# --------------------------------------------------------------------------- comparison
+
+
+def _is_num(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def compare(used: Any, current: Any, tol: Tolerance) -> str:
+    """Return ``ok``, ``stale`` or ``unknown`` for a used value against the current one."""
+    if current is None:
+        return "ok" if used is None else "unknown"
+    if used is None:
+        return "unknown"
+    if _is_num(used) and _is_num(current):
+        if math.isnan(used) or math.isnan(current):
+            return "ok" if (math.isnan(used) and math.isnan(current)) else "stale"
+        diff = abs(float(used) - float(current))
+        band = tol.band(float(current))
+        if tol.abs is None and tol.rel is None:
+            band = 1e-12 * max(1.0, abs(float(current)))  # exact, allowing float round-off only
+        return "ok" if diff <= band * (1 + 1e-12) + 1e-15 else "stale"
+    return "ok" if used == current else "stale"
+
+
+def fmt(v: Any) -> str:
+    if v is None:
+        return "-"
+    if _is_num(v):
+        if isinstance(v, int):
+            return str(v)
+        if v == 0:
+            return "0"
+        a = abs(v)
+        if a >= 1e5 or a < 1e-3:
+            return f"{v:.4g}"
+        return f"{v:.4g}" if a < 100 else f"{v:.1f}"
+    s = str(v)
+    return s if len(s) <= 24 else s[:10] + "..." + s[-8:]
+
+
+# --------------------------------------------------------------------------- graph
+
+
+def owners(params: dict[str, Parameter]) -> dict[str, str]:
+    return {pid: p.owner for pid, p in params.items()}
+
+
+def upstream(analysis: Analysis, params: dict[str, Parameter], analyses: dict[str, Analysis]) -> list[str]:
+    ups = []
+    for pid in analysis.consumes:
+        p = params.get(pid)
+        if p and p.owner != INPUT_OWNER and p.owner != analysis.name and p.owner in analyses and p.owner not in ups:
+            ups.append(p.owner)
+    return ups
+
+
+def topo_order(analyses: dict[str, Analysis], params: dict[str, Parameter]) -> list[str]:
+    """Analyses in dependency order (owners before consumers), ties broken by name."""
+    deps = {n: set(upstream(a, params, analyses)) for n, a in analyses.items()}
+    order: list[str] = []
+    ready = sorted(n for n, d in deps.items() if not d)
+    remaining = {n: set(d) for n, d in deps.items() if d}
+    while ready:
+        n = ready.pop(0)
+        order.append(n)
+        newly = []
+        for m, d in remaining.items():
+            d.discard(n)
+            if not d:
+                newly.append(m)
+        for m in newly:
+            del remaining[m]
+        ready = sorted(ready + newly)
+    if remaining:
+        raise DatumError(f"dependency cycle between analyses: {', '.join(sorted(remaining))}")
+    return order
+
+
+def downstream(name: str, analyses: dict[str, Analysis], params: dict[str, Parameter]) -> list[str]:
+    """Every analysis that depends (directly or not) on ``name``."""
+    out: list[str] = []
+    frontier = [name]
+    while frontier:
+        cur = frontier.pop()
+        for n, a in analyses.items():
+            if cur in upstream(a, params, analyses) and n not in out:
+                out.append(n)
+                frontier.append(n)
+    return out
+
+
+# --------------------------------------------------------------------------- staleness
+
+
+@dataclass
+class Check:
+    analysis: str
+    kind: str  # param | file | order | upstream
+    name: str
+    status: str  # ok | stale | unknown
+    used: Any = None
+    current: Any = None
+    tolerance: str = ""
+    detail: str = ""
+
+
+@dataclass
+class AnalysisState:
+    name: str
+    status: str  # ok | stale | upstream | never_run
+    run: Run | None = None
+    checks: list[Check] = field(default_factory=list)
+    causes: list[str] = field(default_factory=list)  # upstream analyses that make this one stale
+
+    @property
+    def is_stale(self) -> bool:
+        return self.status in ("stale", "upstream")
+
+    @property
+    def needs_run(self) -> bool:
+        return self.status != "ok"
+
+    def stale_checks(self) -> list[Check]:
+        return [c for c in self.checks if c.status == "stale"]
+
+
+@dataclass
+class FileInfo:
+    exists: bool
+    sha256: str | None = None
+    mtime: float | None = None
+
+
+class FileCache:
+    def __init__(self, store: Store):
+        self.store = store
+        self._c: dict[str, FileInfo] = {}
+
+    def get(self, rel: str) -> FileInfo:
+        if rel not in self._c:
+            p = self.store.path(rel)
+            if p.is_file():
+                self._c[rel] = FileInfo(True, sha256_file(p), os.stat(p).st_mtime)
+            else:
+                self._c[rel] = FileInfo(False)
+        return self._c[rel]
+
+
+def latest_runs(runs: Iterable[Run]) -> dict[str, Run]:
+    out: dict[str, Run] = {}
+    for r in sorted(runs, key=lambda r: (parse_time(r.time), r.id)):
+        out[r.analysis] = r
+    return out
+
+
+def compute_staleness(project: Project, params: dict[str, Parameter], analyses: dict[str, Analysis],
+                      runs: Iterable[Run], files: FileCache) -> dict[str, AnalysisState]:
+    latest = latest_runs(runs)
+    variant = project.active_variant
+    states: dict[str, AnalysisState] = {}
+    for name in topo_order(analyses, params):
+        a = analyses[name]
+        run = latest.get(name)
+        if run is None:
+            states[name] = AnalysisState(name, "never_run")
+            continue
+        t_run = parse_time(run.time).timestamp()
+        checks: list[Check] = []
+        # parameters
+        for pid in a.consumes:
+            p = params.get(pid)
+            if p is None:
+                checks.append(Check(name, "param", pid, "unknown", detail="not in the register"))
+                continue
+            cur = p.current(variant)
+            tol = p.tolerance.describe(p.unit)
+            if pid in run.inputs:
+                used = run.inputs[pid]
+                st = compare(used, cur, p.tolerance)
+                detail = f"used {fmt(used)}, now {fmt(cur)}" + (f" {p.unit}" if p.unit else "")
+                checks.append(Check(name, "param", pid, st, used, cur, tol, detail))
+            else:
+                changed = p.last_changed()
+                if changed and parse_time(changed).timestamp() > t_run:
+                    checks.append(Check(name, "order", pid, "stale", None, cur, tol,
+                                        f"not recorded by the run; changed {changed} after the run"))
+                else:
+                    checks.append(Check(name, "param", pid, "unknown", None, cur, tol, "not recorded by the run"))
+        # input files
+        newest_input = None
+        for rel in a.files:
+            info = files.get(rel)
+            if info.exists:
+                newest_input = max(newest_input or 0.0, info.mtime or 0.0)
+            if not info.exists:
+                checks.append(Check(name, "file", rel, "stale", run.files.get(rel), None, "sha256", "file missing"))
+            elif rel in run.files:
+                used = norm_sha(run.files[rel])
+                st = "ok" if used == info.sha256 else "stale"
+                checks.append(Check(name, "file", rel, st, used, info.sha256, "sha256",
+                                    "hash matches" if st == "ok" else "file changed since the run"))
+            elif (info.mtime or 0) > t_run:
+                checks.append(Check(name, "order", rel, "stale", None, info.sha256, "sha256",
+                                    "not hashed by the run; modified after the run"))
+            else:
+                checks.append(Check(name, "file", rel, "unknown", None, info.sha256, "sha256", "not hashed by the run"))
+        # order: produced artefacts older than the inputs
+        for rel in a.artefacts:
+            info = files.get(rel)
+            if info.exists and newest_input is not None and (info.mtime or 0) + 1e-6 < newest_input:
+                checks.append(Check(name, "order", rel, "stale", detail="artefact is older than its input files"))
+        direct = any(c.status == "stale" for c in checks)
+        causes = [u for u in upstream(a, params, analyses) if states[u].status != "ok"]
+        for u in causes:
+            checks.append(Check(name, "upstream", u, "stale", detail=f"upstream analysis {u} is {states[u].status}"))
+        status = "stale" if direct else ("upstream" if causes else "ok")
+        states[name] = AnalysisState(name, status, run, checks, causes)
+    return states
+
+
+def matrix(analyses: dict[str, Analysis], states: dict[str, AnalysisState]) -> tuple[list[str], list[str], dict]:
+    """Rows (analyses), columns (inputs: parameters then files) and ``cells[(row, col)] = Check``."""
+    rows = list(states)
+    cols: list[str] = []
+    cells: dict[tuple[str, str], Check] = {}
+    for name in rows:
+        a = analyses[name]
+        for c in [*a.consumes, *a.files]:
+            if c not in cols:
+                cols.append(c)
+        for chk in states[name].checks:
+            if chk.kind in ("param", "file", "order") and chk.name in (*a.consumes, *a.files):
+                cells[(name, chk.name)] = chk
+    return rows, cols, cells
+
+
+# --------------------------------------------------------------------------- requirements
+
+
+@dataclass
+class Source:
+    param: str
+    owner: str
+    run: str | None
+    value: Any
+    status: str  # analysis status or "input"
+
+
+@dataclass
+class ReqResult:
+    req: Requirement
+    status: str  # pass | marginal | fail | stale | unverified
+    value: float | None = None
+    slack: float | None = None  # distance to the threshold on the good side (negative = failing)
+    sources: list[Source] = field(default_factory=list)
+    evidence: list[Evidence] = field(default_factory=list)
+    detail: str = ""
+
+
+def _judge(value: float, req: Requirement) -> tuple[str, float]:
+    t = float(req.threshold)  # type: ignore[arg-type]
+    band = req.margin.band(t)
+    if req.op in ("<=", "<"):
+        slack = t - value
+        ok = value <= t if req.op == "<=" else value < t
+    elif req.op in (">=", ">"):
+        slack = value - t
+        ok = value >= t if req.op == ">=" else value > t
+    elif req.op == "==":
+        slack = band - abs(value - t)
+        return ("pass" if slack >= -1e-12 else "fail"), slack
+    else:  # !=
+        slack = abs(value - t)
+        return ("pass" if slack > 0 else "fail"), slack
+    if not ok:
+        return "fail", slack
+    if band > 0 and slack < band - 1e-12 * max(1.0, abs(t)):
+        return "marginal", slack
+    return "pass", slack
+
+
+def evaluate_requirement(req: Requirement, params: dict[str, Parameter], states: dict[str, AnalysisState],
+                         project: Project, evidence: Iterable[Evidence] = ()) -> ReqResult:
+    evid = [e for e in evidence if e.requirement == req.id]
+    if req.expression is None or req.threshold is None:
+        if not evid:
+            return ReqResult(req, "unverified", detail=f"no {req.verification} evidence recorded", evidence=evid)
+        last = sorted(evid, key=lambda e: parse_time(e.time))[-1]
+        return ReqResult(req, last.result, evidence=evid, detail=f"{req.verification} evidence {last.id}")
+    try:
+        names = _expr.names(req.expression)
+    except DatumError as e:
+        return ReqResult(req, "unverified", detail=str(e), evidence=evid)
+    values: dict[str, Any] = {}
+    sources: list[Source] = []
+    missing: list[str] = []
+    stale: list[str] = []
+    for n in names:
+        p = params.get(n)
+        if p is None:
+            missing.append(f"{n} is not in the register")
+            continue
+        if p.owner == INPUT_OWNER or p.owner not in states:
+            v = p.current(project.active_variant)
+            sources.append(Source(n, p.owner, None, v, "input"))
+            if v is None:
+                missing.append(f"{n} has no value")
+            values[n] = v
+            continue
+        st = states[p.owner]
+        if st.run is None:
+            sources.append(Source(n, p.owner, None, None, st.status))
+            missing.append(f"{p.owner} has never run")
+            continue
+        v = st.run.outputs.get(n)
+        sources.append(Source(n, p.owner, st.run.id, v, st.status))
+        if v is None:
+            missing.append(f"run {st.run.id} has no output {n}")
+            continue
+        values[n] = v
+        if st.is_stale:
+            stale.append(f"{p.owner} ({st.run.id}) is {st.status}")
+    if missing:
+        return ReqResult(req, "unverified", sources=sources, evidence=evid, detail="; ".join(missing))
+    try:
+        value = _expr.evaluate(req.expression, values)
+    except DatumError as e:
+        return ReqResult(req, "unverified", sources=sources, evidence=evid, detail=str(e))
+    verdict, slack = _judge(value, req)
+    if stale:
+        return ReqResult(req, "stale", value, slack, sources, evid, f"would be {verdict}; " + "; ".join(stale))
+    return ReqResult(req, verdict, value, slack, sources, evid)

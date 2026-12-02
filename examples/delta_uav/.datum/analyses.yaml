@@ -1,0 +1,35 @@
+# Each analysis declares its command, what it consumes and what it produces.
+- name: mass_rollup
+  title: Mass and CG roll-up
+  command: python analyses/mass_rollup.py
+  consumes: [payload_mass_kg, battery_mass_kg, airframe_mass_kg, propulsion_mass_kg]
+  files: [data/mass_layout.json]
+  produces: [mtow_kg, cg_x_m]
+- name: aero_polar
+  title: Toy drag polar and neutral point
+  command: python analyses/aero_polar.py
+  consumes: [wing_area_m2, span_m]
+  files: [data/geometry.json]
+  produces: [cd0, k, cl_max, x_np_m, mac_m]
+  artefacts: [out/polar.csv]
+- name: performance
+  title: Stall speed and endurance (writes datum.run.json with plain json, no helper)
+  command: python analyses/performance.py
+  consumes: [mtow_kg, wing_area_m2, cd0, k, cl_max, battery_mass_kg, battery_wh_per_kg, prop_efficiency]
+  produces: [stall_speed_ms, endurance_min, best_endurance_speed_ms]
+- name: stability
+  title: Static margin
+  command: python analyses/stability.py
+  consumes: [cg_x_m, x_np_m, mac_m]
+  produces: [static_margin]
+- name: cost
+  title: Unit cost roll-up (knows nothing about Datum; read with the CSV adapter)
+  command: python analyses/cost.py
+  consumes: [mtow_kg]
+  files: [data/bom.csv]
+  produces: [unit_cost_usd]
+  artefacts: [out/cost.csv]
+  reader:
+    adapter: csv
+    file: out/cost.csv
+    map: {unit_cost_usd: unit_cost_usd}

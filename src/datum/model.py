@@ -1,0 +1,283 @@
+"""Datum data model.
+
+Every object here is a plain pydantic model that round-trips to YAML or JSON. The files under
+``.datum/`` are the source of truth; nothing is stored anywhere else (the SQLite index is a cache
+rebuilt from the files).
+"""
+from __future__ import annotations
+
+import datetime as _dt
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+SCHEMA_VERSION = 1
+INPUT_OWNER = "input"  # owner of parameters set by people (design inputs) rather than by an analysis
+
+
+def now_iso() -> str:
+    """Current UTC time as an ISO-8601 string with seconds precision."""
+    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
+
+
+def parse_time(value: str) -> _dt.datetime:
+    t = _dt.datetime.fromisoformat(value)
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=_dt.timezone.utc)
+    return t
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+# --------------------------------------------------------------------------- actors
+class Actor(_Model):
+    """Who did something. Agents may run and propose; only people approve and issue."""
+
+    kind: Literal["person", "agent"] = "person"
+    name: str
+    model: str | None = None  # for agents: the model or tool version, for an honest audit trail
+
+    @classmethod
+    def parse(cls, text: str) -> "Actor":
+        """Parse ``person:name``, ``agent:name`` or ``agent:name:model`` (bare ``name`` = person)."""
+        parts = text.split(":", 2)
+        if len(parts) == 1:
+            return cls(kind="person", name=parts[0])
+        kind = parts[0].strip().lower()
+        if kind not in ("person", "agent"):
+            raise ValueError(f"actor kind must be 'person' or 'agent', got {parts[0]!r}")
+        return cls(kind=kind, name=parts[1], model=parts[2] if len(parts) > 2 else None)
+
+    def label(self) -> str:
+        s = f"{self.kind}:{self.name}"
+        return f"{s} ({self.model})" if self.model else s
+
+    @property
+    def is_person(self) -> bool:
+        return self.kind == "person"
+
+
+# --------------------------------------------------------------------------- project and configuration
+class RunnerSettings(_Model):
+    """How ``datum run`` executes declared commands."""
+
+    priority: Literal["normal", "low", "idle"] = "low"
+    threads: int = 2  # exported as OMP_NUM_THREADS and friends
+    timeout_s: float | None = None
+    allow_agent_runs: bool = True
+
+
+class Project(_Model):
+    schema_version: int = SCHEMA_VERSION
+    name: str
+    description: str = ""
+    current_issue: str | None = None  # last frozen issue name
+    working_issue: str = "draft"  # label stamped on new runs
+    variants: list[str] = Field(default_factory=lambda: ["baseline"])
+    active_variant: str = "baseline"
+    runner: RunnerSettings = Field(default_factory=RunnerSettings)
+
+
+class Tolerance(_Model):
+    """Allowed difference before a value counts as changed: ok if ``|d| <= max(abs, rel*|current|)``."""
+
+    abs: float | None = None
+    rel: float | None = None
+
+    def band(self, reference: float) -> float:
+        a = self.abs or 0.0
+        r = (self.rel or 0.0) * abs(reference)
+        return max(a, r)
+
+    def describe(self, unit: str = "") -> str:
+        bits = []
+        if self.abs is not None:
+            bits.append(f"+-{self.abs:g}{(' ' + unit) if unit else ''}")
+        if self.rel is not None:
+            bits.append(f"+-{self.rel * 100:g} %")
+        return " or ".join(bits) if bits else "exact"
+
+
+class HistoryEntry(_Model):
+    time: str = Field(default_factory=now_iso)
+    value: Any
+    source: str  # run id, decision id or "set"
+    actor: str | None = None
+    note: str = ""
+
+
+class Parameter(_Model):
+    """A key number: unit, owner (an analysis name or ``input``), tolerance and value history."""
+
+    id: str
+    name: str = ""
+    unit: str = ""
+    value: Any = None
+    owner: str = INPUT_OWNER
+    tolerance: Tolerance = Field(default_factory=Tolerance)
+    description: str = ""
+    variant_values: dict[str, Any] = Field(default_factory=dict)
+    history: list[HistoryEntry] = Field(default_factory=list)
+
+    def current(self, variant: str | None = None) -> Any:
+        if variant and variant in self.variant_values:
+            return self.variant_values[variant]
+        return self.value
+
+    def last_changed(self) -> str | None:
+        return self.history[-1].time if self.history else None
+
+
+class OutputReader(_Model):
+    """Read an analysis's outputs with an adapter when the tool cannot write ``datum.run.json``.
+
+    ``map`` is ``{parameter_id: selector}``; the selector's meaning depends on the adapter
+    (a JSON path, a CSV column, an Excel name, an OpenFOAM field or a log key).
+    """
+
+    adapter: str
+    file: str
+    map: dict[str, str]
+    options: dict[str, Any] = Field(default_factory=dict)
+
+
+class Analysis(_Model):
+    """Anything that turns inputs into outputs: a script, a solver run, a spreadsheet, a manual check."""
+
+    name: str
+    title: str = ""
+    command: str | None = None  # None = manual analysis, recorded with ``datum record``
+    cwd: str = "."
+    consumes: list[str] = Field(default_factory=list)  # parameter ids
+    files: list[str] = Field(default_factory=list)  # input files, hashed (project-relative)
+    produces: list[str] = Field(default_factory=list)  # parameter ids this analysis owns
+    artefacts: list[str] = Field(default_factory=list)  # output files, hashed after a run
+    reader: OutputReader | None = None
+    description: str = ""
+
+
+# --------------------------------------------------------------------------- runs
+class Run(_Model):
+    """One execution of an analysis and exactly what it was built from."""
+
+    id: str
+    analysis: str
+    issue: str | None = None
+    variant: str | None = None
+    time: str = Field(default_factory=now_iso)
+    actor: Actor
+    inputs: dict[str, Any] = Field(default_factory=dict)  # parameter id -> value used
+    files: dict[str, str] = Field(default_factory=dict)  # path -> sha256 of input files used
+    outputs: dict[str, Any] = Field(default_factory=dict)
+    artefacts: dict[str, str] = Field(default_factory=dict)  # path -> sha256 of produced files
+    command: str | None = None
+    exit_code: int | None = None
+    duration_s: float | None = None
+    source_sha256: str | None = None  # hash of the ingested datum.run.json, to refuse duplicates
+    notes: str = ""
+
+
+class RunContract(BaseModel):
+    """The zero-dependency ``datum.run.json`` stanza any tool may write."""
+
+    model_config = ConfigDict(extra="allow")
+
+    analysis: str
+    issue: str | None = None
+    inputs: dict[str, Any] = Field(default_factory=dict)  # may contain "files": {path: sha256}
+    outputs: dict[str, Any] = Field(default_factory=dict)
+    artefacts: dict[str, str] = Field(default_factory=dict)
+    actor: str | dict | None = None
+    time: str | None = None
+    notes: str = ""
+
+
+# --------------------------------------------------------------------------- requirements and evidence
+Op = Literal["<=", "<", ">=", ">", "==", "!="]
+Verification = Literal["analysis", "test", "inspection", "demonstration", "review"]
+
+
+class Requirement(_Model):
+    """A threshold on an expression of parameters, verified by a method.
+
+    ``expression`` is a parameter id or a small arithmetic expression of parameter ids
+    (``+ - * / ** abs min max``). ``margin`` defines the marginal band next to the threshold.
+    """
+
+    id: str
+    title: str
+    expression: str | None = None
+    op: Op = "<="
+    threshold: float | None = None
+    unit: str = ""
+    margin: Tolerance = Field(default_factory=Tolerance)
+    verification: Verification = "analysis"
+    notes: str = ""
+
+    def describe(self) -> str:
+        if self.expression is None:
+            return f"({self.verification})"
+        return f"{self.expression} {self.op} {self.threshold:g}{(' ' + self.unit) if self.unit else ''}"
+
+
+Status = Literal["pass", "marginal", "fail", "stale", "unverified"]
+
+
+class Evidence(_Model):
+    """A manual link from a requirement to proof outside the run graph (a test, an inspection)."""
+
+    id: str
+    requirement: str
+    result: Literal["pass", "fail", "marginal"]
+    file: str | None = None
+    sha256: str | None = None
+    run: str | None = None
+    note: str = ""
+    actor: Actor
+    time: str = Field(default_factory=now_iso)
+
+
+# --------------------------------------------------------------------------- decisions, artefacts, issues
+class Decision(_Model):
+    id: str
+    title: str
+    change: str = ""
+    rationale: str = ""
+    evidence: list[str] = Field(default_factory=list)  # run ids, requirement ids, evidence ids, files
+    affects: list[str] = Field(default_factory=list)  # parameter, analysis or requirement ids
+    set: dict[str, Any] = Field(default_factory=dict)  # parameter values applied on approval
+    status: Literal["proposed", "approved", "rejected"] = "proposed"
+    proposed_by: Actor
+    proposed_at: str = Field(default_factory=now_iso)
+    approved_by: Actor | None = None
+    approved_at: str | None = None
+    resolution_note: str = ""
+
+
+class Artefact(_Model):
+    path: str
+    sha256: str
+    produced_by: str | None = None  # run id
+    kind: str = ""
+
+
+class Issue(_Model):
+    """A frozen configuration: parameters, the runs behind them, file hashes and requirement status."""
+
+    name: str
+    variant: str
+    parent: str | None = None
+    time: str = Field(default_factory=now_iso)
+    actor: Actor
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    runs: dict[str, str] = Field(default_factory=dict)  # analysis -> run id
+    run_hashes: dict[str, str] = Field(default_factory=dict)  # run id -> sha256 of the run file
+    files: dict[str, str] = Field(default_factory=dict)  # input file -> sha256
+    artefacts: list[Artefact] = Field(default_factory=list)
+    requirements: dict[str, str] = Field(default_factory=dict)  # requirement id -> status
+    stale: list[str] = Field(default_factory=list)
+    failing: list[str] = Field(default_factory=list)
+    waiver: str | None = None
+    manifest_sha256: str = ""

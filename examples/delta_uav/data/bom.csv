@@ -1,0 +1,8 @@
+item,qty,unit_cost_usd
+airframe kit,1,900
+motor and ESC,1,350
+propeller,2,40
+battery pack,1,600
+flight controller,1,450
+servos,4,60
+payload mount,1,120

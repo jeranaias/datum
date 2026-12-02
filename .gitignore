@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+# Datum local, rebuildable or transient files
+.datum/index.sqlite
+.datum/tmp/
+datum.run.json
+datum-report.html

@@ -1,0 +1,9 @@
+{
+  "about": "Fictional delta planform and toy aero factors.",
+  "apex_x_m": 0.0,
+  "oswald_e": 0.80,
+  "skin_friction_cf": 0.008,
+  "swet_over_sref": 2.2,
+  "cd_misc": 0.004,
+  "clmax": 0.90
+}
