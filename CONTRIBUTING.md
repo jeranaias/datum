@@ -22,6 +22,18 @@ Run the demo to see the whole loop:
 python examples/delta_uav/demo.py
 ```
 
+The web app lives in `web/` (React 18, Vite, TypeScript, @tanstack/react-table, React Flow
+with dagre). You need Node 18 or later:
+
+```sh
+cd web && npm install
+npm run build      # type-checks, then writes web/dist, which `datum serve` serves
+npm run dev        # Vite dev server on :5173, proxying /api to a `datum serve` on :8851
+```
+
+`python examples/delta_uav/seed.py` builds `.demo/delta_uav`, a fictional project with several
+runs, three decisions and two issues, for working on the pages.
+
 ## Layout
 
 | path | what it is |
@@ -35,13 +47,16 @@ python examples/delta_uav/demo.py
 | `src/datum/adapters/` | output readers: JSON path, CSV column, Excel name, OpenFOAM, key=value log |
 | `src/datum/report.py` | the static HTML report |
 | `src/datum/index.py` | the optional SQLite index |
+| `src/datum/api/` | FastAPI app (`app.py`) and the JSON view builders (`views.py`) behind `datum serve` |
+| `web/src/` | the web app: `pages/` (one file per section), `components/` (UI kit, charts, graph), `api.ts`, `router.tsx` |
 
 ## Rules of the road
 
 - **The files are the truth.** Anything in `.datum/` must be readable, diffable and mergeable
   by people. Caches (the SQLite index) are rebuilt from the files and never committed.
-- **New features go in the service layer first**, with tests, and the CLI calls them. A later
-  MCP server and web UI will call the same methods, so keep presentation out of `service.py`.
+- **New features go in the service layer first**, with tests, and the CLI and the web API call
+  them. The MCP server will call the same methods, so keep presentation out of `service.py`.
+  Every API endpoint needs a test in `tests/test_api.py`.
 - **Humans approve, agents propose.** Approving a decision and issuing a configuration must
   stay human-only. Do not add a bypass.
 - **No real design data.** Examples and test fixtures must be fictional or synthetic. Never

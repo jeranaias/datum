@@ -61,6 +61,35 @@ issues A.1 as a person; has the agent propose a heavier payload (the agent canno
 the person does); shows `datum stale` light up and the A.2 issue refused; re-runs the stale
 analyses in order; passes; issues A.2 and writes `datum-report.html`.
 
+## The web app
+
+`datum serve` opens a local multi-page web app on the same files. Every page has its own address,
+so links into a requirement, run or decision can be shared and bookmarked.
+
+```sh
+uv pip install -e ".[web]"                   # FastAPI + uvicorn
+(cd web && npm install && npm run build)     # builds web/dist (React + Vite + TypeScript)
+python examples/delta_uav/seed.py            # a fictional project with four weeks of history
+datum -C .demo/delta_uav serve --port 8851   # http://127.0.0.1:8851/
+```
+
+| page | what it shows |
+|---|---|
+| Dashboard | status tiles, requirement health with margin bars, a what-changed feed, latest runs, pending decisions, issues, a mini graph |
+| Requirements | table with status chips and margin bars; each requirement has a gauge, the evidence chain (requirement, value, run, inputs), history over issues and its verification method |
+| Graph | interactive dependency graph (pan, zoom, layered layout, stale edges in amber); the side panel shows used vs now, the runs and a re-run button |
+| Parameters | the register with sparklines; each parameter has a history chart with run and issue markers, every consumer with the value it used, and its tolerance |
+| Analyses | command, consumes and produces, a runs timeline and the latest outputs |
+| Runs | inputs used vs current with changes highlighted, outputs, hashes, actor and model, duration and the captured log |
+| Stale | the analysis-by-input matrix and the re-run plan: a dry run first, then confirm |
+| Decisions | propose, approve and reject, with the human-only rule shown and enforced by the server |
+| Issues | manifest, waivers and requirement status at freeze; the freeze form shows its pre-checks and refuses with reasons |
+| Trade | two issues or variants side by side against the requirements, with deltas |
+
+The name box sets who is acting (`person:NAME`, or `agent:NAME:web-ui`). It is sent as the
+`X-Datum-Actor` header, and the server refuses human-only actions from agents with HTTP 403.
+The JSON API under `/api` covers everything the pages do. Screenshots are in `docs/screenshots/`.
+
 Start your own project:
 
 ```sh
@@ -88,6 +117,8 @@ datum status                   # dashboard summary
 | `datum issue NAME [--waive "reason"]` | freeze a configuration (human-only) |
 | `datum report [-o FILE]` | static single-file HTML report: dashboard, requirements with evidence chains, graph, stale matrix, register, decisions, issues |
 | `datum index` | rebuild the optional SQLite index from the files |
+| `datum variant [NAME]` | show or switch the active variant |
+| `datum serve [--port 8851]` | the local web app and JSON API (needs the `web` extra and a built `web/dist`) |
 
 Set who is acting with `--actor person:NAME`, `--actor agent:NAME:MODEL` or `DATUM_ACTOR`.
 
@@ -170,7 +201,8 @@ Phase 2. The two share a look so they feel like one family.
 - **Phase 1 (this release):** data model and plain-file store, run contract and Python helper,
   staleness engine, requirements and evidence, decisions, issue freeze, CLI, static HTML report,
   five adapters, the fictional delta UAV example.
-- **Phase 2:** a local web UI (dashboard, graph, requirements, decisions) and an **MCP server**
+- **Phase 2 (in progress):** the local web app (done: ten pages, JSON API, human-only actions
+  enforced server-side, variant-aware runs). Next: an **MCP server**
   exposing the same operations to agents (`what_is_stale`, `record_run`, `propose_decision`,
   `check_requirement`, ...), with approval and issue still human-only. The OpenTraveler hand-off.
   Domain packs for vessels and production cells. More adapters (sim logs, FEA margins, CAD mass
@@ -178,8 +210,8 @@ Phase 2. The two share a look so they feel like one family.
 - **Phase 3:** trade studies across variants, sensitivity sweeps from recorded runs, runner CPU
   budgets and queues, and an issue evidence pack.
 
-The CLI is a thin shell over `datum.service.Datum`, so the web UI and MCP server will call the
-same service layer.
+The CLI and the web API are thin shells over `datum.service.Datum`, and the MCP server will call
+the same service layer.
 
 ## Licence
 
