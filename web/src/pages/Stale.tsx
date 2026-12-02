@@ -3,7 +3,10 @@ import { changed, post, useApi } from "../api";
 import { Link, enc } from "../router";
 import { fmt, plural } from "../format";
 import type { PlanItem, RunSummary, StaleData } from "../types";
-import { Chip, Dialog, Empty, ErrorBox, PageHead, Panel, Skeleton, Stats, Tag, useActing, useToast } from "../components/ui";
+import { Chip, Dialog, Empty, ErrorBox, PageHead, Panel, Skeleton, Stats, Tabs, Tag, useActing, useToast } from "../components/ui";
+import { ActionCard } from "../components/Actions";
+import { ANALYSIS_WORD, aLabel, pLabel, useLabels, Word } from "../human";
+import type { Home } from "./Dashboard";
 
 export function RerunButton({ analysis, label = "Plan re-run of stale analyses" }: { analysis?: string; label?: string }) {
   const toast = useToast();
@@ -83,18 +86,48 @@ export function RerunButton({ analysis, label = "Plan re-run of stale analyses" 
 
 export function Stale() {
   const { data, error } = useApi<StaleData>("/stale");
+  const home = useApi<Home>("/home");
+  const L = useLabels();
   const [hover, setHover] = useState<string | null>(null);
+  const [tab, setTab] = useState<"why" | "matrix">("why");
   if (error && !data) return <div className="page"><ErrorBox error={error} /></div>;
-  if (!data) return <div className="page"><Skeleton /></div>;
+  if (!data || !home.data) return <div className="page"><Skeleton /></div>;
   const n = (s: string) => data.rows.filter((r) => r.status === s).length;
+  const cards = home.data.actions.filter((a) => a.group === "rerun");
+  const why = (
+    <>
+      {cards.length === 0 ? <Empty title="Nothing needs a re-run" icon="ok">Every analysis used the current values and files.</Empty>
+        : cards.map((c, i) => <ActionCard key={c.id} c={c} n={i + 1} />)}
+      <Panel title="Every analysis" pad={false}>
+        <table className="grid">
+          <thead><tr><th>Analysis</th><th>State</th><th>Why</th></tr></thead>
+          <tbody>
+            {data.rows.map((r) => (
+              <tr key={r.name}>
+                <td><Link to={`/analyses/${enc(r.name)}`} className="strong plain">{aLabel(L, r.name)}</Link> <span className="nm-id num">{r.name}</span></td>
+                <td><Word of="analysis" status={r.status} /></td>
+                <td className="muted">{r.status === "upstream" ? `Waiting on ${r.causes.map((c) => aLabel(L, c).toLowerCase()).join(", ")}.`
+                  : r.status === "baseline" ? (L?.analyses[r.name]?.baseline ?? ANALYSIS_WORD.baseline[1])
+                  : r.status === "stale" ? data.details.filter((d) => d.analysis === r.name && d.kind !== "upstream").slice(0, 2).map((d) => `${d.kind === "file" || d.name.includes("/") ? d.name.split("/").pop() : pLabel(L, d.name)}: ${d.detail}`).join("; ")
+                  : ANALYSIS_WORD[r.status]?.[1] ?? ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Panel>
+    </>
+  );
   return (
     <div className="page">
-      <PageHead title="Stale matrix" sub="What every analysis used against the current value of each input. Hover a cell for used vs now; staleness propagates downstream."
+      <PageHead title="What needs a re-run" sub="Analyses whose results are out of date, and why, in plain words. The full input-by-input grid is under Advanced."
         right={<Stats items={[
-          { v: n("ok"), l: "Current", tone: "ok" }, { v: n("stale"), l: "Stale", tone: n("stale") ? "warn" : "" },
-          { v: n("upstream"), l: "Upstream", tone: n("upstream") ? "warn" : "" }, { v: n("never_run"), l: "Never run" },
-          { v: data.affected_requirements.length, l: "Reqs affected", tone: data.affected_requirements.length ? "warn" : "" },
+          { v: n("ok"), l: "Up to date", tone: "ok" }, { v: n("stale"), l: "Needs re-run", tone: n("stale") ? "warn" : "" },
+          { v: n("upstream"), l: "Waiting on others", tone: n("upstream") ? "warn" : "" },
+          ...(n("baseline") ? [{ v: n("baseline"), l: "Baseline" }] : []), ...(n("unverified") ? [{ v: n("unverified"), l: "Inputs unconfirmed" }] : []),
+          { v: data.affected_requirements.length, l: "Requirements affected", tone: data.affected_requirements.length ? "warn" : "" },
         ]} />} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ v: "why", l: "Why" }, { v: "matrix", l: "Advanced: input matrix" }]} />
+      {tab === "why" ? why : <>
       <Panel title="Analysis × input" pad={false} right={<span className="mx-legend"><span className="c ok">●</span> matches <span className="c stale">●</span> changed <span className="c unknown">?</span> not recorded <span className="c none">·</span> not used</span>}>
         <div className="mx-wrap">
           <table className="mx">
@@ -176,6 +209,7 @@ export function Stale() {
           )}
         </Panel>
       </div>
+      </>}
     </div>
   );
 }

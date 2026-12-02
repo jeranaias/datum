@@ -171,7 +171,7 @@ export function NewDecision() {
   const [change, setChange] = useState("");
   const [why, setWhy] = useState("");
   const [sets, setSets] = useState<{ param: string; value: string }[]>(pre ? [{ param: pre, value: "" }] : []);
-  const [evidence, setEvidence] = useState<string[]>([]);
+  const [evidence, setEvidence] = useState<string[]>(() => (query.get("evidence") ?? "").split(",").filter(Boolean));
   const [busy, setBusy] = useState(false);
   const inputs = useMemo(() => (params.data ?? []).filter((p) => p.owner === "input"), [params.data]);
   const evOptions = useMemo(() => [

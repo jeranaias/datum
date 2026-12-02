@@ -1,7 +1,7 @@
 // Shapes returned by the Datum API (src/datum/api/views.py).
 
 export type Value = number | string | boolean | null | Value[] | { [k: string]: Value };
-export type AnalysisStatus = "ok" | "stale" | "upstream" | "never_run";
+export type AnalysisStatus = "ok" | "stale" | "upstream" | "never_run" | "baseline" | "unverified";
 export type ReqStatus = "pass" | "marginal" | "fail" | "stale" | "unverified";
 
 export interface Actor { kind: "person" | "agent"; name: string; model: string | null; label: string }
@@ -43,6 +43,7 @@ export interface ReqRow {
   id: string; title: string; expression: string | null; op: string; threshold: number | null; unit: string;
   verification: string; margin: Tol & { band: number }; describe: string; status: ReqStatus;
   value: number | null; slack: number | null; detail: string; notes: string; sources: Source[]; evidence: Evidence[];
+  threshold_ref: string | null; provisional: string;
 }
 export interface ChainInput {
   name: string; kind: "param" | "file"; used: Value; current: Value; status: string; detail: string; unit: string;
@@ -52,7 +53,12 @@ export interface ChainLink {
   param: string; owner: string; value: Value; unit: string; status: string; run: RunSummary | null;
   inputs: ChainInput[]; causes: string[];
 }
+export interface ReqStory {
+  word: string; met: boolean; why: string; threshold_text: string; provisional: string;
+  next: { title: string; primary: { label: string; href?: string; action?: string }; card: string; person_only: boolean } | null;
+}
 export interface ReqDetail extends ReqRow {
+  story: ReqStory;
   chain: ChainLink[];
   history: { label: string; time: string | null; status: string; value: number | null }[];
 }
@@ -141,7 +147,7 @@ export interface Summary {
   project: Project; counts: Counts; feed: FeedItem[]; latest_runs: RunSummary[];
   pending_decisions: DecisionSummary[]; issues: IssueSummary[];
   stale: { name: string; status: string; causes: string[]; why: string[] }[];
-  requirements: ReqRow[]; graph: Graph; ripple: Ripple | null;
+  requirements: ReqRow[]; graph: Graph; ripple: Ripple | null; labels: import("./human").Labels;
 }
 
 export interface Ripple {

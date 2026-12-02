@@ -7,8 +7,48 @@ import {
   ActorTag, Chip, Empty, ErrorBox, KV, PageHead, Panel, SearchBox, Seg, Skeleton, Stats, Tag, useToast,
 } from "../components/ui";
 import { Gauge, HistoryChart, MarginBar, type HPoint, type HRef } from "../components/charts";
+import { ChangeDialog, ConfirmDialog, PlanDialog, RecordDialog } from "../components/Actions";
+import { fmtQ, REQ_WORD, Word } from "../human";
+import { navigate } from "../router";
 
 const ORDER: ReqStatus[] = ["fail", "stale", "marginal", "unverified", "pass"];
+
+const OPS: Record<string, string> = { "<=": "≤", ">=": "≥", "==": "=", "!=": "≠", "<": "<", ">": ">" };
+const opSym = (op: string) => OPS[op] ?? op;
+function signedQ(v: number, unit: string): string {
+  if (v === 0) return "0";
+  return (v > 0 ? "+" : "−") + fmtQ(Math.abs(v), unit);
+}
+
+/** Met? Why? What next? The three questions every requirement page answers first. */
+function Story({ r }: { r: ReqDetail }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const st = r.story;
+  const owner = r.sources.find((x) => x.status !== "input")?.owner;
+  const click = () => {
+    const p = st.next?.primary;
+    if (!p) return;
+    if (p.href) navigate(p.href); else setOpen(p.action ?? null);
+  };
+  return (
+    <section className={`story t-${r.status}`}>
+      <div className="story-q"><span className="story-k">Met?</span><Word of="req" status={r.status} /><b className="story-a">{st.met ? "Yes" : r.status === "fail" ? "No" : r.status === "stale" ? "Not known yet" : "Unknown"}</b></div>
+      <div className="story-q"><span className="story-k">Why</span><p>{st.why}{st.provisional && <> The threshold is <b>{st.provisional}</b>.</>}</p></div>
+      <div className="story-q"><span className="story-k">Next</span>
+        {st.next ? (
+          <div className="story-next"><p>{st.next.title}{st.next.person_only && <span className="tag accent person-only">person only</span>}</p>
+            <button className="btn primary" onClick={click}>{st.next.primary.label}</button>
+            {st.next.card !== `req-${r.id}` && <a className="small" href={`/#${st.next.card}`}>See it on the work queue</a>}
+          </div>
+        ) : <p className="muted">Nothing to do{st.met ? ": met on up-to-date evidence." : "."}</p>}
+      </div>
+      {open === "plan" && <PlanDialog focus={owner} onClose={() => setOpen(null)} />}
+      {open === "record" && <RecordDialog analysis={owner ?? ""} onClose={() => setOpen(null)} />}
+      {open === "confirm" && <ConfirmDialog ids={[r.id]} onClose={() => setOpen(null)} />}
+      {open === "change" && <ChangeDialog ids={[r.id]} onClose={() => setOpen(null)} />}
+    </section>
+  );
+}
 
 export function Requirements() {
   const { data, error } = useApi<ReqRow[]>("/requirements");
@@ -25,34 +65,29 @@ export function Requirements() {
   return (
     <div className="page">
       <PageHead title="Requirements" sub="Each requirement evaluated against the latest current run that produces its value, with the margin band next to the threshold."
-        right={<Stats items={ORDER.slice().reverse().map((s) => ({ v: n(s), l: s, tone: s === "pass" ? "ok" : s === "fail" ? (n(s) ? "err" : "") : s === "unverified" ? "" : (n(s) ? "warn" : "") }))} />} />
+        right={<Stats items={ORDER.slice().reverse().map((s) => ({ v: n(s), l: REQ_WORD[s][0], tone: s === "pass" ? "ok" : s === "fail" ? (n(s) ? "err" : "") : s === "unverified" ? "" : (n(s) ? "warn" : "") }))} />} />
       <div className="toolbar">
         <Seg value={status} onChange={(v) => setQuery("status", v === "all" ? null : v)}
-          options={[{ v: "all", l: "All", n: data.length }, ...ORDER.map((s) => ({ v: s, l: s[0].toUpperCase() + s.slice(1), n: n(s) }))]} />
+          options={[{ v: "all", l: "All", n: data.length }, ...ORDER.map((s) => ({ v: s, l: REQ_WORD[s][0], n: n(s) }))]} />
         <SearchBox value={q} onChange={setQ} placeholder="Id, title, expression" />
       </div>
       <div className="card tablewrap">
         <table className="grid reqs">
           <thead><tr>
-            <th>Id</th><th>Requirement</th><th>Criterion</th><th className="r">Value</th><th className="mcol">Margin</th>
-            <th className="r">Slack</th><th>Verified by</th><th>Evidence</th><th>Status</th>
+            <th>Requirement</th><th>Required</th><th className="r">Value</th><th className="mcol">Margin</th>
+            <th className="r">To spare</th><th>Verified by</th><th>Status</th>
           </tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.id} className={`clickable${r.status === "fail" ? " bad" : ""}`}>
-                <td><Link to={`/requirements/${enc(r.id)}`} className="num strong">{r.id}</Link></td>
-                <td><Link to={`/requirements/${enc(r.id)}`} className="plain">{r.title}</Link></td>
-                <td className="num faint">{r.describe}</td>
-                <td className="r"><span className="num strong">{fmt(r.value)}</span> <span className="unit">{r.value !== null ? r.unit : ""}</span></td>
+                <td><Link to={`/requirements/${enc(r.id)}`} className="plain strong">{r.title}</Link> <span className="nm-id num">{r.id}</span>
+                  {r.provisional && <span className="tag neutral small" title={r.provisional}>assumed threshold</span>}</td>
+                <td className="faint">{r.expression ? (r.threshold_ref ? `${opSym(r.op)} ${r.threshold_ref}` : `${opSym(r.op)} ${fmtQ(r.threshold, r.unit)}`) : `by ${r.verification}`}</td>
+                <td className="r"><span className="num strong">{fmtQ(r.value, r.unit)}</span></td>
                 <td className="mcol"><MarginBar value={r.value} threshold={r.threshold} band={r.margin.band} op={r.op} status={r.status} /></td>
-                <td className={`r num${r.slack !== null && r.slack < 0 ? " err-text" : ""}`}>{r.slack !== null ? signed(r.slack) : "–"}</td>
+                <td className={`r num${r.slack !== null && r.slack < 0 ? " err-text" : ""}`}>{r.slack !== null ? signedQ(r.slack, r.unit) : "–"}</td>
                 <td><Tag>{r.verification}</Tag></td>
-                <td className="ev">
-                  {[...new Set(r.sources.filter((s) => s.run).map((s) => s.run!))].map((id) => <Link key={id} to={`/runs/${enc(id)}`} className="num">{id}</Link>)}
-                  {r.evidence.map((e) => <span key={e.id} className="num">{e.id}</span>)}
-                  {!r.sources.some((s) => s.run) && r.evidence.length === 0 && <span className="faint">none</span>}
-                </td>
-                <td><Chip status={r.status} title={r.detail || undefined} /></td>
+                <td><Word of="req" status={r.status} /></td>
               </tr>
             ))}
           </tbody>
@@ -89,9 +124,10 @@ export function RequirementDetail({ id }: { id: string }) {
   return (
     <div className="page">
       <PageHead crumbs={[{ label: "Requirements", to: "/requirements" }]}
-        title={<><span className="num">{r.id}</span> <span className="h-sep">·</span> {r.title}</>}
-        sub={r.detail || (r.expression ? `Evaluated from ${[...new Set(r.sources.map((s) => s.owner))].join(", ")}` : `Verified by ${r.verification}`)}
-        right={<Chip status={r.status} />} />
+        title={<>{r.title} <span className="nm-id num">{r.id}</span></>}
+        sub={r.expression ? `Required: ${r.story.threshold_text}` : `Verified by ${r.verification}`}
+        right={<Word of="req" status={r.status} />} />
+      <Story r={r} />
       <div className="detail-grid">
         <Panel title="Value against threshold" className="gauge-panel">
           <Gauge value={r.value} threshold={r.threshold} band={r.margin.band} op={r.op} status={r.status} unit={r.unit} />
@@ -106,15 +142,16 @@ export function RequirementDetail({ id }: { id: string }) {
             ["Method", <Tag tone="accent">{r.verification}</Tag>],
             ["Expression", r.expression ? <code className="num">{r.expression}</code> : <span className="faint">none (evidence-based)</span>],
             ["Operator", <span className="num">{r.op}</span>],
-            ["Threshold", r.threshold !== null ? <span className="num">{fmt(r.threshold)} {r.unit}</span> : "–"],
+            ["Threshold", r.threshold !== null ? <span className="num">{r.threshold_ref ? <>{r.threshold_ref} = </> : null}{fmtQ(r.threshold, r.unit)}</span> : "–"],
+            ...(r.provisional ? [["Threshold status", <b>{r.provisional}</b>] as [React.ReactNode, React.ReactNode]] : []),
             ["Margin", r.margin.text],
             ["Notes", r.notes || <span className="faint">–</span>],
           ]} />
           <div className="legend-box">
-            <span><i className="ok" /> pass: on the good side, outside the band</span>
-            <span><i className="warn" /> marginal: allowed, but inside the band</span>
-            <span><i className="err" /> fail: on the wrong side</span>
-            <span><i className="neutral" /> stale or unverified: no current run behind it</span>
+            <span><i className="ok" /> Met: on the good side, with margin to spare</span>
+            <span><i className="warn" /> Met, little margin: allowed, but inside the margin band</span>
+            <span><i className="err" /> Not met: on the wrong side</span>
+            <span><i className="neutral" /> Evidence out of date or missing: no up-to-date result behind it yet</span>
           </div>
         </Panel>
       </div>

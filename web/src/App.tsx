@@ -3,6 +3,7 @@ import { setActor, useApi } from "./api";
 import { Link, navigate, useLocation } from "./router";
 import type { Summary } from "./types";
 import { ActingContext, ToastContext, type ActingCtx } from "./components/ui";
+import { GlossaryButton, Intro, LabelsContext } from "./human";
 import { Dashboard } from "./pages/Dashboard";
 import { Requirements, RequirementDetail } from "./pages/Requirements";
 import { GraphPage } from "./pages/GraphPage";
@@ -37,16 +38,16 @@ function nameProblem(n: string): string | null {
 }
 
 const NAV: { to: string; label: string; key: string }[] = [
-  { to: "/", label: "Dashboard", key: "" },
+  { to: "/", label: "Next actions", key: "" },
   { to: "/requirements", label: "Requirements", key: "requirements" },
-  { to: "/graph", label: "Graph", key: "graph" },
-  { to: "/parameters", label: "Parameters", key: "parameters" },
-  { to: "/analyses", label: "Analyses", key: "analyses" },
-  { to: "/runs", label: "Runs", key: "runs" },
-  { to: "/stale", label: "Stale", key: "stale" },
+  { to: "/stale", label: "Needs re-run", key: "stale" },
   { to: "/decisions", label: "Decisions", key: "decisions" },
   { to: "/issues", label: "Issues", key: "issues" },
-  { to: "/trade", label: "Trade", key: "trade" },
+  { to: "/parameters", label: "Key numbers", key: "parameters" },
+  { to: "/analyses", label: "Analyses", key: "analyses" },
+  { to: "/runs", label: "Results", key: "runs" },
+  { to: "/graph", label: "Graph", key: "graph" },
+  { to: "/trade", label: "Compare", key: "trade" },
 ];
 
 export function App() {
@@ -105,9 +106,10 @@ export function App() {
   return (
     <ToastContext.Provider value={show}>
       <ActingContext.Provider value={acting}>
+      <LabelsContext.Provider value={summary.data?.labels ?? null}>
         <div className="app">
           <div className="appbar">
-            <Link to="/" className="brand" title="Dashboard">
+            <Link to="/" className="brand" title="Next actions">
               <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
                 <rect x="1.5" y="1.5" width="15" height="15" rx="3.5" fill="none" stroke="currentColor" strokeWidth="1.3" opacity="0.5" />
                 <path d="M4.5 9h9" stroke="var(--brand-accent)" strokeWidth="1.7" strokeLinecap="round" />
@@ -132,6 +134,7 @@ export function App() {
                 <span className="proj-v">{project.active_variant}</span>
               </span>
             )}
+            <GlossaryButton />
             <button className="theme-toggle" title={`Theme: ${theme}`} aria-label={`Theme: ${theme}`}
               onClick={() => setTheme((t) => (t === "dark" ? "light" : t === "light" ? "system" : "dark"))}>
               {theme === "light" ? (
@@ -169,7 +172,9 @@ export function App() {
             }
           }}>{page}</div>
           {toast && <div className={`toast${toast.err ? " err" : ""}`} role="status">{toast.msg}</div>}
+          <Intro />
         </div>
+      </LabelsContext.Provider>
       </ActingContext.Provider>
     </ToastContext.Provider>
   );

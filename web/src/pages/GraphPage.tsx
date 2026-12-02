@@ -2,14 +2,17 @@ import { useMemo, useState } from "react";
 import { useApi } from "../api";
 import { Link, enc, setQuery } from "../router";
 import { date, fmt, plural } from "../format";
-import type { AnalysisDetail, Graph, GraphNode, ParamDetail, ReqDetail } from "../types";
-import { ActorTag, Chip, ErrorBox, KV, Skeleton, Tag } from "../components/ui";
+import type { AnalysisDetail, Graph, GraphNode, ParamDetail, ReqDetail, Summary } from "../types";
+import { ActorTag, Chip, Dialog, ErrorBox, KV, Skeleton, Tag } from "../components/ui";
+import { RippleHero } from "../components/Ripple";
 import { DepGraph } from "../components/Graph";
 import { Gauge, Spark } from "../components/charts";
 import { RerunButton } from "./Stale";
 
 export function GraphPage({ focus }: { focus: string | null }) {
   const { data, error } = useApi<Graph>("/graph");
+  const sum = useApi<Summary>("/summary");
+  const [explain, setExplain] = useState(false);
   const [q, setQ] = useState("");
   const selected = useMemo(() => data?.nodes.find((n) => n.id === focus) ?? null, [data, focus]);
   if (error && !data) return <div className="page"><ErrorBox error={error} /></div>;
@@ -20,6 +23,11 @@ export function GraphPage({ focus }: { focus: string | null }) {
   return (
     <div className={`split graph-split${selected ? " has-side" : ""}`}>
       <div className="left viewport">
+        {explain && sum.data?.ripple && (
+          <Dialog title="How one change spreads" wide onClose={() => setExplain(false)}>
+            <RippleHero r={sum.data.ripple} reqs={sum.data.requirements} />
+          </Dialog>
+        )}
         <DepGraph graph={data} selected={focus} onSelect={(n) => setQuery("node", n ? n.id : null)} focusKey={String(data.nodes.length)} />
         <div className="viewer-hud">
           <div className="hud-row">
@@ -27,6 +35,7 @@ export function GraphPage({ focus }: { focus: string | null }) {
               <b>Dependency graph</b>
               <span className="faint">{plural(counts.input ?? 0, "input")} · {plural(counts.analysis ?? 0, "analysis", "analyses")} · {plural(counts.output ?? 0, "output")} · {plural(counts.requirement ?? 0, "requirement")}</span>
             </div>
+            {sum.data?.ripple && <button className="btn small" onClick={() => setExplain(true)}>How one change spreads</button>}
             <label className="searchbox hud-search">
               <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="5.6" cy="5.6" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.3" /><path d="M8.8 8.8l3 3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a node" />

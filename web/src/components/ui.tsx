@@ -8,13 +8,22 @@ const TONE: Record<string, string> = {
   ok: "ok", pass: "ok", approved: "ok", current: "ok",
   marginal: "warn", stale: "warn", upstream: "warn", proposed: "warn", order: "warn",
   fail: "err", rejected: "err", missing: "err",
-  never_run: "neutral", unverified: "neutral", superseded: "neutral", unknown: "neutral", file: "neutral",
+  never_run: "neutral", unverified: "neutral", superseded: "neutral", unknown: "neutral", file: "neutral", baseline: "neutral",
   input: "accent", output: "accent",
 };
 const LABEL: Record<string, string> = {
-  never_run: "Never run", upstream: "Upstream stale", ok: "Current", pass: "Pass", fail: "Fail",
-  marginal: "Marginal", stale: "Stale", unverified: "Unverified", proposed: "Proposed", approved: "Approved",
-  rejected: "Rejected", superseded: "Superseded", unknown: "Not recorded", input: "Design input", missing: "Missing",
+  never_run: "Never run", upstream: "Waiting on an earlier re-run", ok: "Up to date", pass: "Met", fail: "Not met",
+  marginal: "Met, little margin", stale: "Out of date", unverified: "Unknown", proposed: "Waiting on a person",
+  approved: "Approved", rejected: "Rejected", superseded: "Older result", unknown: "Not recorded", input: "Design input",
+  missing: "Missing", baseline: "Kept as a baseline", current: "Up to date", order: "Changed after the run",
+};
+const TIP: Record<string, string> = {
+  ok: "Its last run used the current values and files.", pass: "Met on up-to-date evidence, with margin.",
+  marginal: "Met, but inside the margin band.", fail: "Not met on up-to-date evidence.",
+  stale: "Something it depends on changed since the last run.", upstream: "An analysis it depends on needs a re-run first.",
+  never_run: "No result recorded yet.", unverified: "No value or evidence yet (or inputs that can't be confirmed).",
+  baseline: "Out of date on purpose; not counted.", unknown: "The run did not record which value it used.",
+  proposed: "Only a person can approve or reject it.", superseded: "A newer result exists.",
 };
 
 export function tone(status: string): string { return TONE[status] ?? "neutral"; }
@@ -22,7 +31,7 @@ export function statusLabel(status: string): string { return LABEL[status] ?? st
 
 export function Chip({ status, label, small, title }: { status: string; label?: string; small?: boolean; title?: string }) {
   return (
-    <span className={`chip status ${tone(status)}${small ? " small" : ""}`} title={title}>
+    <span className={`chip status ${tone(status)}${small ? " small" : ""}`} title={title ?? TIP[status]}>
       <span className="dot" />{label ?? statusLabel(status)}
     </span>
   );
