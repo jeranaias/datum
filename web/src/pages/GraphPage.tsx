@@ -1,0 +1,158 @@
+import { useMemo, useState } from "react";
+import { useApi } from "../api";
+import { Link, enc, setQuery } from "../router";
+import { date, fmt, plural } from "../format";
+import type { AnalysisDetail, Graph, GraphNode, ParamDetail, ReqDetail } from "../types";
+import { ActorTag, Chip, ErrorBox, KV, Skeleton, Tag } from "../components/ui";
+import { DepGraph } from "../components/Graph";
+import { Gauge, Spark } from "../components/charts";
+import { RerunButton } from "./Stale";
+
+export function GraphPage({ focus }: { focus: string | null }) {
+  const { data, error } = useApi<Graph>("/graph");
+  const [q, setQ] = useState("");
+  const selected = useMemo(() => data?.nodes.find((n) => n.id === focus) ?? null, [data, focus]);
+  if (error && !data) return <div className="page"><ErrorBox error={error} /></div>;
+  if (!data) return <div className="page"><Skeleton /></div>;
+  const counts = data.nodes.reduce<Record<string, number>>((a, n) => { a[n.kind] = (a[n.kind] ?? 0) + 1; return a; }, {});
+  const staleN = data.nodes.filter((n) => (n.kind === "analysis") && n.status !== "ok").length;
+  const hits = q ? data.nodes.filter((n) => n.label.toLowerCase().includes(q.toLowerCase())).slice(0, 8) : [];
+  return (
+    <div className={`split graph-split${selected ? " has-side" : ""}`}>
+      <div className="left viewport">
+        <DepGraph graph={data} selected={focus} onSelect={(n) => setQuery("node", n ? n.id : null)} focusKey={String(data.nodes.length)} />
+        <div className="viewer-hud">
+          <div className="hud-row">
+            <div className="hud-box">
+              <b>Dependency graph</b>
+              <span className="faint">{plural(counts.input ?? 0, "input")} · {plural(counts.analysis ?? 0, "analysis", "analyses")} · {plural(counts.output ?? 0, "output")} · {plural(counts.requirement ?? 0, "requirement")}</span>
+            </div>
+            <label className="searchbox hud-search">
+              <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="5.6" cy="5.6" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.3" /><path d="M8.8 8.8l3 3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a node" />
+              {hits.length > 0 && (
+                <div className="hud-hits">
+                  {hits.map((h) => <button key={h.id} onClick={() => { setQuery("node", h.id); setQ(""); }}><span className={`kd k-${h.kind}`} />{h.label}<span className="faint">{h.kind}</span></button>)}
+                </div>
+              )}
+            </label>
+          </div>
+          <div className="hud-legend">
+            <span><i className="accent" />design input</span><span><i className="ok" />current</span>
+            <span><i className="warn" />stale</span><span><i className="err" />failing</span><span><i className="neutral" />never run / unverified</span>
+            {staleN > 0 && <span className="warn-text">{plural(staleN, "analysis", "analyses")} not current: amber edges show why</span>}
+          </div>
+        </div>
+      </div>
+      {selected && (
+        <aside className="side">
+          <SidePanel node={selected} onClose={() => setQuery("node", null)} />
+        </aside>
+      )}
+    </div>
+  );
+}
+
+function SidePanel({ node, onClose }: { node: GraphNode; onClose: () => void }) {
+  return (
+    <div className="side-in">
+      <header className="side-h">
+        <span className={`kd k-${node.kind}`} />
+        <div className="side-t">
+          <span className="faint small">{node.kind}</span>
+          <b className="num">{node.label}</b>
+        </div>
+        <div className="spacer" />
+        <button className="btn ghost small icon" onClick={onClose} aria-label="Close panel">×</button>
+      </header>
+      {node.kind === "analysis" && <AnalysisSide name={node.ref} />}
+      {(node.kind === "input" || node.kind === "output") && <ParamSide id={node.ref} />}
+      {node.kind === "requirement" && <ReqSide id={node.ref} />}
+      {node.kind === "file" && (
+        <div className="side-b">
+          <KV rows={[["Path", <code className="num">{node.ref}</code>], ["Role", "hashed input file: a changed hash makes its consumers stale"]]} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AnalysisSide({ name }: { name: string }) {
+  const { data } = useApi<AnalysisDetail>(`/analyses/${enc(name)}`);
+  if (!data) return <div className="side-b"><Skeleton rows={4} /></div>;
+  const stale = data.checks.filter((c) => c.status === "stale");
+  return (
+    <div className="side-b">
+      <div className="side-row"><Chip status={data.status} /><Link to={`/analyses/${enc(name)}`} className="btn small">Open analysis</Link></div>
+      {data.title && <p className="muted">{data.title}</p>}
+      <h3>What changed</h3>
+      {stale.length === 0 ? <p className="faint small">{data.status === "never_run" ? "Never run." : "Nothing: every input matches what the latest run used."}</p> : (
+        <div className="diffs">
+          {stale.map((c) => (
+            <div key={c.kind + c.name} className="diff">
+              <span className="num strong">{c.name}</span>
+              <span className="faint small">{c.kind}</span>
+              {c.kind === "param" ? <span className="num"><s>{fmt(c.used)}</s> → <b>{fmt(c.current)}</b></span> : <span className="small">{c.detail}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+      <h3>Runs</h3>
+      <div className="side-runs">
+        {data.runs.slice(0, 6).map((r) => (
+          <Link key={r.id} to={`/runs/${enc(r.id)}`} className="sr">
+            <span className="num">{r.id}</span>{r.variant && r.variant !== "baseline" && <Tag tone="accent">{r.variant}</Tag>}
+            <span className="faint">{date(r.time)}</span>
+            <Chip status={r.status} small />
+          </Link>
+        ))}
+        {data.runs.length === 0 && <span className="faint small">No runs yet.</span>}
+      </div>
+      <h3>Re-run</h3>
+      <RerunButton analysis={name} />
+    </div>
+  );
+}
+
+function ParamSide({ id }: { id: string }) {
+  const { data } = useApi<ParamDetail>(`/parameters/${enc(id)}`);
+  if (!data) return <div className="side-b"><Skeleton rows={4} /></div>;
+  return (
+    <div className="side-b">
+      <div className="side-big"><span className="num">{fmt(data.value)}</span><span className="unit">{data.unit}</span></div>
+      <div className="side-row"><Spark values={data.history.map((h) => h.value)} w={180} h={34} /><Link to={`/parameters/${enc(id)}`} className="btn small">Open parameter</Link></div>
+      <KV rows={[["Name", data.name || "–"], ["Owner", data.owner === "input" ? <Tag tone="accent">design input</Tag> : <Link to={`/analyses/${enc(data.owner)}`}>{data.owner}</Link>], ["Tolerance", data.tolerance.text], ["Changes", data.history.length]]} />
+      <h3>Consumers: used vs now</h3>
+      <div className="diffs">
+        {data.consumer_detail.map((c) => (
+          <Link key={c.analysis} to={`/analyses/${enc(c.analysis)}`} className={`diff s-${c.check}`}>
+            <span className="num strong">{c.analysis}</span>
+            <span className="num">{c.check === "stale" ? <><s>{fmt(c.used)}</s> → <b>{fmt(c.current)}</b></> : fmt(c.used)}</span>
+            <Chip status={c.check === "ok" ? "ok" : c.check} small />
+          </Link>
+        ))}
+        {data.consumer_detail.length === 0 && <span className="faint small">Only requirements read this value.</span>}
+      </div>
+    </div>
+  );
+}
+
+function ReqSide({ id }: { id: string }) {
+  const { data } = useApi<ReqDetail>(`/requirements/${enc(id)}`);
+  if (!data) return <div className="side-b"><Skeleton rows={4} /></div>;
+  return (
+    <div className="side-b">
+      <div className="side-row"><Chip status={data.status} /><Link to={`/requirements/${enc(id)}`} className="btn small">Open requirement</Link></div>
+      <p>{data.title}</p>
+      <Gauge value={data.value} threshold={data.threshold} band={data.margin.band} op={data.op} status={data.status} unit={data.unit} />
+      {data.detail && <p className="muted small">{data.detail}</p>}
+      <h3>Evidence</h3>
+      {data.chain.map((c) => c.run && (
+        <Link key={c.param} to={`/runs/${enc(c.run.id)}`} className="sr">
+          <span className="num">{c.run.id}</span><ActorTag actor={c.run.actor} compact /><Chip status={c.status} small />
+        </Link>
+      ))}
+      {data.evidence.map((e) => <div key={e.id} className="sr"><span className="num">{e.id}</span><span>{e.note}</span><Chip status={e.result} small /></div>)}
+    </div>
+  );
+}
