@@ -26,6 +26,10 @@ from conftest import PERSON, record_all
     (None, 1.0, Tolerance(), "unknown"),
     (1.0, None, Tolerance(), "unknown"),
     (True, 1, Tolerance(), "stale"),                 # bools are not numbers
+    ([1.0, 2.0], [1.01, 2.03], Tolerance(rel=0.02), "ok"),     # vectors: element-wise tolerance
+    ([1.0, 2.0], [1.01, 2.1], Tolerance(rel=0.02), "stale"),
+    ([1.0, 2.0], [1.0, 2.0, 3.0], Tolerance(rel=0.5), "stale"),  # length change is a change
+    ([1.0, None], [1.0, 2.0], Tolerance(), "unknown"),
 ])
 def test_compare(used, current, tol, expected):
     assert compare(used, current, tol) == expected

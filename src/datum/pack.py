@@ -301,11 +301,35 @@ def _staleness(f: Frozen) -> str:
         return ('<div class="statement ok"><div class="st-big">0</div><div><b>0 stale at freeze.</b> '
                 f'Every one of the {len(i.runs)} analyses had a run built from the frozen values and file hashes, '
                 'and no requirement failed.</div></div>')
-    rows = "".join(f"<li><b class=\"mono\">{e(x)}</b> was stale (its latest run did not match the frozen inputs)</li>"
-                   for x in i.stale)
-    rows += "".join(f"<li><b class=\"mono\">{e(x)}</b> failed its requirement</li>" for x in i.failing)
-    return (f'<div class="statement warn"><div class="st-big">{len(i.stale)}</div><div><b>{len(i.stale)} stale and '
-            f'{len(i.failing)} failing at freeze.</b> Issued under the waiver below.<ul>{rows}</ul>'
+    analyses = [x for x in i.stale if not x.startswith("requirement ")]
+    reqs = [x.split(" ", 1)[1] for x in i.stale if x.startswith("requirement ")]
+    would_fail = []
+    for rid in reqs:
+        q = f.s.requirements.get(rid)
+        if q is not None:
+            sl = f.slack(q, f.req_value(q))
+            if sl is not None and sl < 0:
+                would_fail.append(rid)
+    parts = []
+    if analyses:
+        items = "".join(f'<li><b class="mono">{e(x)}</b></li>' for x in analyses)
+        parts.append(f"<p><b>{len(analyses)} analyses were not current</b> (their latest run no longer matched "
+                     f"its inputs, an upstream analysis was stale, or they had never run):</p>"
+                     f'<ul class="cols">{items}</ul>')
+    if reqs:
+        items = "".join(f'<li><b class="mono">{e(x)}</b>'
+                        + (" <span class=\"bad\">fails on its frozen value</span>" if x in would_fail else "")
+                        + "</li>" for x in reqs)
+        parts.append(f"<p><b>{len(reqs)} requirements rested on those analyses</b>, so their status is stale "
+                     f"rather than pass or fail:</p><ul class=\"cols\">{items}</ul>")
+    if i.failing:
+        items = "".join(f'<li><b class="mono">{e(x)}</b></li>' for x in i.failing)
+        parts.append(f"<p><b>{len(i.failing)} requirements failed:</b></p><ul class=\"cols\">{items}</ul>")
+    head = f"{len(analyses)} stale analyses, {len(reqs)} stale requirements and {len(i.failing)} failing at freeze."
+    if would_fail:
+        head += f" {len(would_fail)} of the stale requirements fail on their frozen values."
+    return (f'<div class="statement warn"><div class="st-big">{len(analyses)}</div><div><b>{head}</b> '
+            f'Issued under the waiver below.{"".join(parts)}'
             f'<p class="waiver"><b>Waiver:</b> {e(i.waiver or "none recorded")}</p></div></div>')
 
 
@@ -318,7 +342,9 @@ def _summary(f: Frozen, reqs: list[Requirement]) -> str:
         rows.append(f'<tr><td class="mono strong"><a href="#req-{e(q.id)}">{e(q.id)}</a></td><td>{e(q.title)}</td>'
                     f'<td class="mono faint">{e(q.describe())}</td>'
                     f'<td class="r mono">{num(v)} <span class="unit">{e(q.unit) if v is not None else ""}</span></td>'
-                    f'<td class="r mono">{signed(sl)}</td><td>{e(q.verification)}</td><td>{chip(st)}</td></tr>')
+                    f'<td class="r mono">{signed(sl)}</td><td>{e(q.verification)}</td><td>{chip(st)}'
+                    + ('<div class="bad small">fails on this value</div>' if st == "stale" and sl is not None and sl < 0
+                       else "") + '</td></tr>')
     return f"""
 <section id="summary" class="page-break">
   <h2>1 · Summary</h2>
@@ -605,7 +631,7 @@ background:var(--panel-2);padding:6px 8px;border-bottom:1px solid var(--line)}
 .statement.ok{background:var(--ok-bg);border-color:color-mix(in srgb,var(--ok) 30%,transparent)}
 .statement.warn{background:var(--warn-bg);border-color:var(--warn-line)}
 .st-big{font:800 30px/1 var(--mono);min-width:34px;text-align:center}.statement.ok .st-big{color:var(--ok)}
-.statement.warn .st-big{color:var(--warn)}.statement ul{margin:6px 0;padding-left:18px}.statement p{margin:6px 0 0}
+.statement.warn .st-big{color:var(--warn)}.statement ul{margin:6px 0;padding-left:18px}.statement ul.cols{columns:2;column-gap:24px}.bad{color:var(--err);font-weight:600}.small{font-size:10.5px}.statement p{margin:6px 0 0}
 /* requirement */
 .part-eyebrow{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--text-3);font-weight:650;
 margin-bottom:6px}

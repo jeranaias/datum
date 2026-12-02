@@ -69,9 +69,9 @@ def test_pack_waiver_staleness_and_decisions(issued):
     issued.issue("A.2", PERSON, waive="ground test only")
     html = render(issued.state(), "A.2")
     assert "Issued with a waiver" in html and "ground test only" in html
-    assert "stale and" in html and "0 stale at freeze" not in html
+    assert "stale analyses" in html and "0 stale at freeze" not in html
     for name in issued.state().issues[1].stale:
-        assert f'<b class="mono">{name}</b> was stale' in html
+        assert f'<b class="mono">{name.removeprefix("requirement ")}</b>' in html
     assert "Open at freeze (1)" in html and d.id in html and "Raise a to 2" in html
     assert "Decided since issue A.1 (1)" in html and done.id in html and "not needed" in html
     assert 'class="changed"' in html  # b changed since A.1 in the parameter appendix

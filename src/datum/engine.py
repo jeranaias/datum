@@ -5,7 +5,7 @@ Staleness rules
 For the latest run of each analysis:
 
 * **param**: a consumed parameter whose used value differs from the current value by more than the
-  parameter's tolerance is STALE. A consumed parameter the run did not record is UNKNOWN, unless the
+  parameter's tolerance is STALE (lists are compared element by element with the same tolerance). A consumed parameter the run did not record is UNKNOWN, unless the
   parameter changed after the run (order check), which makes it STALE.
 * **file**: a declared input file whose sha256 differs from the hash the run used is STALE; a missing
   file is STALE; a file the run did not hash is UNKNOWN unless it was modified after the run (order).
@@ -48,6 +48,12 @@ def compare(used: Any, current: Any, tol: Tolerance) -> str:
         if tol.abs is None and tol.rel is None:
             band = 1e-12 * max(1.0, abs(float(current)))  # exact, allowing float round-off only
         return "ok" if diff <= band * (1 + 1e-12) + 1e-15 else "stale"
+    if isinstance(used, (list, tuple)) and isinstance(current, (list, tuple)):
+        # vectors (a polar, a point x/y/z): same length, each element within the tolerance of its own value
+        if len(used) != len(current):
+            return "stale"
+        results = [compare(u, c, tol) for u, c in zip(used, current)]
+        return "stale" if "stale" in results else ("unknown" if "unknown" in results else "ok")
     same_kind = isinstance(used, bool) == isinstance(current, bool)  # True == 1 in Python; not here
     return "ok" if same_kind and used == current else "stale"
 
