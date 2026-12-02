@@ -1,6 +1,6 @@
 // Interactive dependency graph: parameters -> analyses -> outputs -> requirements.
 // React Flow for pan/zoom/minimap, dagre for the layered layout.
-import { memo, useEffect, useMemo } from "react";
+import React, { memo, useEffect, useMemo } from "react";
 import dagre from "@dagrejs/dagre";
 import {
   Background, BackgroundVariant, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider,
@@ -18,12 +18,13 @@ const KIND_LABEL: Record<GraphNode["kind"], string> = {
   input: "input", file: "file", analysis: "analysis", output: "output", requirement: "requirement",
 };
 
-type NData = GraphNode & { selected?: boolean; dim?: boolean; compact?: boolean } & Record<string, unknown>;
+type NData = GraphNode & { selected?: boolean; dim?: boolean; compact?: boolean; wave?: number } & Record<string, unknown>;
 
 const DNode = memo(function DNode({ data }: NodeProps<Node<NData>>) {
   const t = data.kind === "input" ? "accent" : data.kind === "file" ? "neutral" : tone(data.status);
   return (
-    <div className={`gnode k-${data.kind} t-${t}${data.selected ? " sel" : ""}${data.dim ? " dim" : ""}`}
+    <div className={`gnode k-${data.kind} t-${t}${data.selected ? " sel" : ""}${data.dim ? " dim" : ""}${data.wave !== undefined ? ` wave${data.wave === 0 ? " origin" : ""}` : ""}`}
+      style={data.wave !== undefined ? ({ "--d": data.wave } as React.CSSProperties) : undefined}
       title={`${data.label}: ${statusLabel(data.status)}`}>
       <Handle type="target" position={Position.Left} isConnectable={false} />
       <div className="gn-top">
@@ -85,17 +86,27 @@ function neighbours(g: G, id: string): Set<string> {
   return keep;
 }
 
-function Inner({ graph, selected, onSelect, compact, focusKey }: {
+interface Props {
   graph: G; selected?: string | null; onSelect?: (n: GraphNode | null) => void; compact?: boolean; focusKey?: string;
-}) {
+  /** node id -> hops from a changed input; those nodes pulse in a wave, their edges animate */
+  ripple?: Record<string, number>; className?: string;
+}
+
+const LEGIBLE = 0.78; // below this zoom node labels get hard to read; the minimap gives the overview
+
+function Inner({ graph, selected, onSelect, compact, focusKey, ripple }: Props) {
   const base = useMemo(() => layout(graph, compact), [graph, compact]);
   const lit = useMemo(() => (selected ? neighbours(graph, selected) : null), [graph, selected]);
   const nodes = useMemo(() => base.nodes.map((n) => ({
-    ...n, data: { ...n.data, selected: n.id === selected, dim: !!lit && !lit.has(n.id) },
-  })), [base, selected, lit]);
-  const edges = useMemo(() => base.edges.map((e) => ({
-    ...e, className: `${e.className}${lit && !(lit.has(e.source) && lit.has(e.target)) ? " dim" : ""}`,
-  })), [base, lit]);
+    ...n, data: { ...n.data, selected: n.id === selected, dim: !!lit && !lit.has(n.id), wave: ripple?.[n.id] },
+  })), [base, selected, lit, ripple]);
+  const edges = useMemo(() => base.edges.map((e) => {
+    const rip = !!ripple && e.source in ripple && e.target in ripple;
+    return {
+      ...e, animated: e.animated || rip,
+      className: `${e.className}${rip ? " ripple" : ""}${lit && !(lit.has(e.source) && lit.has(e.target)) ? " dim" : ""}`,
+    };
+  }), [base, lit, ripple]);
   const rf = useReactFlow();
   // Fit the selected node and its direct neighbours (a readable zoom); the rest of its lineage stays lit.
   const fitIds = useMemo(() => {
@@ -105,9 +116,22 @@ function Inner({ graph, selected, onSelect, compact, focusKey }: {
     return [...ids].map((id) => ({ id }));
   }, [graph, selected, compact]);
   useEffect(() => {
-    const t = setTimeout(() => rf.fitView({ padding: 0.14, duration: 300, maxZoom: 1.15, nodes: fitIds }), 30);
+    const t = setTimeout(async () => {
+      await rf.fitView({ padding: 0.14, duration: compact ? 0 : 300, maxZoom: 1.15, nodes: fitIds });
+      // Whole-graph fit on a big project shrinks labels below legibility: hold a readable zoom
+      // around the middle of the graph instead, and let the minimap carry the overview.
+      if (!compact && !fitIds && rf.getZoom() < LEGIBLE) {
+        const ns = base.nodes;
+        const xs = ns.map((n) => n.position.x), ys = ns.map((n) => n.position.y);
+        const stale = ns.filter((n) => n.data.kind === "analysis" && n.data.status !== "ok");
+        const focus = stale.length ? stale : ns;
+        const cx = focus.reduce((a, n) => a + n.position.x + (n.width ?? 0) / 2, 0) / focus.length;
+        const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+        rf.setCenter(Math.max(cx, Math.min(...xs) + 500), cy, { zoom: LEGIBLE, duration: 300 });
+      }
+    }, 30);
     return () => clearTimeout(t);
-  }, [rf, focusKey, base, fitIds]);
+  }, [rf, focusKey, base, fitIds, compact]);
   return (
     <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView minZoom={0.15} maxZoom={2.2}
       proOptions={{ hideAttribution: true }} nodesDraggable={false} nodesConnectable={false} elementsSelectable={!compact}
@@ -127,9 +151,9 @@ function Inner({ graph, selected, onSelect, compact, focusKey }: {
   );
 }
 
-export function DepGraph(props: { graph: G; selected?: string | null; onSelect?: (n: GraphNode | null) => void; compact?: boolean; focusKey?: string }) {
+export function DepGraph(props: Props) {
   return (
-    <div className={`depgraph${props.compact ? " compact" : ""}`}>
+    <div className={`depgraph${props.compact ? " compact" : ""}${props.className ? " " + props.className : ""}`}>
       <ReactFlowProvider><Inner {...props} /></ReactFlowProvider>
     </div>
   );

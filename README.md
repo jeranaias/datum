@@ -75,7 +75,7 @@ datum -C .demo/delta_uav serve --port 8851   # http://127.0.0.1:8851/
 
 | page | what it shows |
 |---|---|
-| Dashboard | status tiles, requirement health with margin bars, a what-changed feed, latest runs, pending decisions, issues, a mini graph |
+| Dashboard | the ripple story (latest change, what it made stale, which requirements it reaches), status tiles, requirement health with margin bars, a what-changed feed, analyses, pending decisions, issues, latest runs |
 | Requirements | table with status chips and margin bars; each requirement has a gauge, the evidence chain (requirement, value, run, inputs), history over issues and its verification method |
 | Graph | interactive dependency graph (pan, zoom, layered layout, stale edges in amber); the side panel shows used vs now, the runs and a re-run button |
 | Parameters | the register with sparklines; each parameter has a history chart with run and issue markers, every consumer with the value it used, and its tolerance |
@@ -86,9 +86,28 @@ datum -C .demo/delta_uav serve --port 8851   # http://127.0.0.1:8851/
 | Issues | manifest, waivers and requirement status at freeze; the freeze form shows its pre-checks and refuses with reasons |
 | Trade | two issues or variants side by side against the requirements, with deltas |
 
+![Dashboard: one number changed this morning, and the ripple it sends through the analyses to the requirements](docs/screenshots/dashboard-hero.png)
+
+The dashboard opens on the story Datum exists to tell: the latest change, how many analyses and
+results it made stale, and which requirements now need fresh evidence, with the path pulsing
+through the dependency graph.
+
+| | |
+|---|---|
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Dependency graph](docs/screenshots/graph-selected.png) |
+| Dashboard | Graph, with an analysis selected |
+| ![Requirement detail](docs/screenshots/requirement-detail.png) | ![Stale matrix](docs/screenshots/stale.png) |
+| Requirement: gauge, evidence chain, history over issues | Stale matrix |
+| ![Re-run plan](docs/screenshots/rerun-plan-dialog.png) | ![Human-only refusal](docs/screenshots/human-only-refusal.png) |
+| Re-run: the dry-run plan before anything runs | An agent trying to approve a decision is refused |
+| ![Run detail](docs/screenshots/run-detail.png) | ![Trade view](docs/screenshots/trade.png) |
+| Run: inputs used vs current | Trade view: an issue against a variant |
+
+Every page at desktop and phone width is in `docs/screenshots/`.
+
 The name box sets who is acting (`person:NAME`, or `agent:NAME:web-ui`). It is sent as the
 `X-Datum-Actor` header, and the server refuses human-only actions from agents with HTTP 403.
-The JSON API under `/api` covers everything the pages do. Screenshots are in `docs/screenshots/`.
+The JSON API under `/api` covers everything the pages do.
 
 Start your own project:
 

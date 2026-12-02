@@ -26,7 +26,7 @@ ROUTES = ["/", "/requirements", "/requirements/R1", "/graph", "/graph?node=a:mas
 # One heading or label per page, so a page dropped from the bundle fails the test.
 PAGE_TEXT = ["What changed", "Evidence chain", "Dependency graph", "Value over time", "Input checks for the latest run",
              "Inputs used vs current", "Stale matrix", "Propose a decision", "Approve or reject", "Freeze an issue",
-             "Requirements at freeze", "Trade view", "No page here", "Human-only"]
+             "Requirements at freeze", "Trade view", "No page here", "Human-only", "watch it ripple"]
 
 
 @pytest.fixture

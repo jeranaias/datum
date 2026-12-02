@@ -141,7 +141,13 @@ export interface Summary {
   project: Project; counts: Counts; feed: FeedItem[]; latest_runs: RunSummary[];
   pending_decisions: DecisionSummary[]; issues: IssueSummary[];
   stale: { name: string; status: string; causes: string[]; why: string[] }[];
-  requirements: ReqRow[]; graph: Graph;
+  requirements: ReqRow[]; graph: Graph; ripple: Ripple | null;
+}
+
+export interface Ripple {
+  state: "live" | "resolved"; node: string; kind: "param" | "file"; id: string; from: Value; to: Value; unit: string;
+  time: string | null; actor: string | null; note: string; detail: string;
+  depth: Record<string, number>; analyses: string[]; outputs: string[]; requirements: string[]; others: string[];
 }
 
 export interface TradeSide { label: string; kind: string; name: string; variant: string; time: string | null }
