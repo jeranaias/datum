@@ -177,6 +177,8 @@ def test_spa_served_with_deep_link_fallback(chain, tmp_path):
     c = TestClient(create_app(chain.root, web_dist=dist))
     assert "root" in c.get("/").text
     assert "root" in c.get("/requirements/R1").text  # client-side route
+    assert "root" in c.get("/issues/A.2").text  # route names may contain dots
+    assert c.get("/favicon.ico").status_code == 404
     assert c.get("/assets/app.js").text == "console.log(1)"
     assert c.get("/assets/missing.js").status_code == 404
     assert c.get("/api/summary").status_code == 200

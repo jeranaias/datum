@@ -60,6 +60,9 @@ def find_web_dist() -> Path | None:
     return next((p for p in cands if (p / "index.html").is_file()), None)
 
 
+_ASSET_SUFFIXES = {".js", ".css", ".map", ".png", ".svg", ".ico", ".jpg", ".webp", ".woff", ".woff2", ".json", ".txt"}
+
+
 class SPAStatic(StaticFiles):
     """Static files with an index.html fallback so client-side routes deep-link."""
 
@@ -67,7 +70,9 @@ class SPAStatic(StaticFiles):
         try:
             return await super().get_response(path, scope)
         except StarletteHTTPException as e:
-            if e.status_code == 404 and "." not in Path(path).name:
+            # Route names may contain dots (issue "A.2"); only real asset paths 404.
+            asset = path.startswith("assets/") or Path(path).suffix.lower() in _ASSET_SUFFIXES
+            if e.status_code == 404 and not asset:
                 return await super().get_response("index.html", scope)
             raise
 

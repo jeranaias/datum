@@ -21,7 +21,7 @@ def actor(a: Actor | None) -> dict | None:
 
 
 def tol(t, unit: str = "") -> dict:
-    return {"abs": t.abs, "rel": t.rel, "text": t.describe(unit)}
+    return {"abs": t.abs, "rel": t.rel, "text": t.describe(unit).replace("+-", "±")}  # CLI keeps ASCII
 
 
 def _latest(s: State) -> dict[str, Run]:
@@ -258,7 +258,7 @@ def parameter_detail(s: State, pid: str) -> dict:
     for n in out["consumers"]:
         st = s.analysis_states[n]
         chk = next((c for c in st.checks if c.name == pid), None)
-        used_by_runs = [{"run": r.id, "time": r.time, "used": r.inputs.get(pid)} for r in s.runs
+        used_by_runs = [{"run": r.id, "time": r.time, "used": r.inputs.get(pid), "variant": r.variant} for r in s.runs
                         if r.analysis == n and pid in r.inputs]
         cons.append({"analysis": n, "status": st.status, "run": st.run.id if st.run else None,
                      "used": chk.used if chk else None, "current": out["value"],
@@ -266,9 +266,10 @@ def parameter_detail(s: State, pid: str) -> dict:
                      "detail": chk.detail if chk else "", "runs": used_by_runs})
     out["consumer_detail"] = cons
     out["issues"] = [{"name": i.name, "time": i.time, "value": i.parameters.get(pid)} for i in s.issues]
-    out["runs"] = [{"id": r.id, "time": r.time, "value": r.outputs.get(pid), "actor": actor(r.actor)}
+    out["runs"] = [{"id": r.id, "time": r.time, "value": r.outputs.get(pid), "actor": actor(r.actor), "variant": r.variant}
                    for r in s.runs if r.analysis == p.owner and pid in r.outputs]
     out["decisions"] = [decision_summary(d) for d in s.decisions if pid in d.affects or pid in d.set]
+    out["active_variant"] = s.project.active_variant
     return out
 
 
@@ -400,6 +401,17 @@ def _ref_link(ref: str, s: State) -> dict:
     return {"ref": ref, "kind": "text", "link": None, "label": ref, "status": None}
 
 
+def _value_before(s: State, pid: str, d: Decision) -> Any:
+    """The value a decision changed from: the history entry before the one it wrote, else the current value."""
+    p = s.params.get(pid)
+    if p is None:
+        return None
+    for i, h in enumerate(p.history):
+        if h.source == d.id:
+            return p.history[i - 1].value if i > 0 else None
+    return p.current(s.project.active_variant)
+
+
 def decision_detail(s: State, did: str) -> dict:
     d = next((x for x in s.decisions if x.id == did), None)
     if d is None:
@@ -408,7 +420,7 @@ def decision_detail(s: State, did: str) -> dict:
     out.update(change=d.change, rationale=d.rationale, resolution_note=d.resolution_note,
                evidence_links=[_ref_link(e, s) for e in d.evidence],
                affected=[_ref_link(a, s) for a in d.affects],
-               changes=[{"param": k, "to": v, "unit": _unit(s, k),
+               changes=[{"param": k, "to": v, "unit": _unit(s, k), "from": _value_before(s, k, d),
                          "current": s.params[k].current(s.project.active_variant) if k in s.params else None,
                          "downstream": [n for n, a in s.analyses.items() if k in a.consumes]}
                         for k, v in d.set.items()])
