@@ -1,0 +1,94 @@
+"""The human layer: the work queue, plain-language stories, and the guided record / confirm endpoints."""
+import base64
+import json
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+from fastapi.testclient import TestClient  # noqa: E402
+
+from datum.api.app import create_app  # noqa: E402
+from datum.api.work import fmt_q, humanise  # noqa: E402
+
+from conftest import record_all, write_yaml  # noqa: E402
+
+PERSON = {"X-Datum-Actor": "person:Tess Tester"}
+AGENT = {"X-Datum-Actor": "agent:bot:m1"}
+
+
+@pytest.fixture
+def client(chain):
+    record_all(chain)
+    return TestClient(create_app(chain.root, web_dist=False))
+
+
+def test_formatting_and_labels():
+    assert humanise("wing_area_m2") == "Wing area"  # unit suffix dropped
+    assert fmt_q(0.0412, "fraction") == "4.1 %"
+    assert fmt_q(12345.6, "AUD") == "A$12,346"
+    assert fmt_q(14.304, "kg") == "14.3 kg"
+
+
+def test_home_when_everything_is_current(client):
+    h = client.get("/api/home").json()
+    assert h["actions"] == [] and h["sentence"]["ready"] is True
+    assert h["sentence"]["counts"]["met"] == 2
+    assert client.get("/api/labels").json()["analyses"]["A"]["label"]
+
+
+def test_home_queue_after_a_change(client):
+    client.post("/api/parameters/a", json={"value": 50.0, "reason": "heavier"}, headers=PERSON)
+    h = client.get("/api/home").json()
+    assert h["sentence"]["ready"] is False and "not ready" in h["sentence"]["head"]
+    groups = [a["group"] for a in h["actions"]]
+    assert groups == sorted(groups, key=["fail", "rerun", "person", "housekeeping"].index)  # priority order
+    rerun = next(a for a in h["actions"] if a["group"] == "rerun")
+    assert rerun["analysis"] == "A" and rerun["primary"]["action"] == "plan"
+    assert any("went" in w or "changed" in w for w in rerun["why"] + rerun["changes"])
+    assert h["changes"]["since"] or h["changes"]["earlier"]
+    story = client.get("/api/requirements/R1").json()["story"]
+    assert story["why"] and story["next"] and story["met"] is False
+
+
+def test_record_result_form_and_stanza_and_attachment(client, chain):
+    client.post("/api/parameters/a", json={"value": 2.0}, headers=PERSON)
+    r = client.post("/api/analyses/A/record", json={"outputs": {"x": 99}}, headers=AGENT)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "ok"
+    rid = r.json()["run"]["id"]
+    full = client.get(f"/api/runs/{rid}").json()
+    assert {i["name"]: i["used"] for i in full["inputs"]}["a"] == 2.0
+    assert {o["name"]: o["value"] for o in full["outputs"]}["x"] == 99
+    assert client.get("/api/stale").json()["rows"][0]["status"] == "ok"
+    # unknown output is refused
+    assert client.post("/api/analyses/A/record", json={"outputs": {"nope": 1}}, headers=AGENT).status_code == 409
+    # a datum.run.json stanza is recorded as-is
+    stanza = {"analysis": "B", "inputs": {"x": 99}, "outputs": {"y": 198}}
+    b64 = base64.b64encode(json.dumps(stanza).encode()).decode()
+    r = client.post("/api/analyses/B/record", json={"file_name": "datum.run.json", "file_b64": b64}, headers=AGENT)
+    assert r.status_code == 200 and r.json()["run"]["outputs"]["y"] == 198
+    # any other file is kept as an attachment
+    b64 = base64.b64encode(b"report body").decode()
+    r = client.post("/api/analyses/C/record", json={"outputs": {"z": 197}, "file_name": "report.pdf", "file_b64": b64},
+                    headers=AGENT)
+    assert r.status_code == 200
+    att = list((chain.store.dir / "attachments" / "C").glob("*report.pdf"))
+    assert att and att[0].read_bytes() == b"report body"
+
+
+def test_confirm_and_change_threshold_are_human_only(chain):
+    write_yaml(chain.store.dir / "requirements.yaml", [
+        {"id": "R1", "title": "y limit", "expression": "y", "op": "<=", "threshold": 10, "provisional": "assumed"},
+    ])
+    record_all(chain)
+    c = TestClient(create_app(chain.root, web_dist=False))
+    h = c.get("/api/home").json()
+    assert any(a["group"] == "person" and a["person_only"] for a in h["actions"])
+    assert c.post("/api/requirements/R1/confirm", json={"note": "ok"}, headers=AGENT).status_code == 403
+    assert c.post("/api/requirements/R1/threshold", json={"threshold": 12}, headers=AGENT).status_code == 403
+    assert c.post("/api/requirements/R1/confirm", json={"note": "agreed"}, headers=PERSON).status_code == 200
+    assert c.get("/api/requirements/R1").json()["provisional"] == ""
+    assert c.post("/api/requirements/R1/threshold", json={"threshold": "param:nope"}, headers=PERSON).status_code == 409
+    assert c.post("/api/requirements/R1/threshold", json={"threshold": 12, "note": "relaxed"},
+                  headers=PERSON).json()["threshold"] == 12

@@ -22,7 +22,7 @@ from .. import __version__
 from ..model import Actor
 from ..service import Datum
 from ..store import DatumError, HumanOnly, NotFound
-from . import views
+from . import views, work
 
 NAME_RE = re.compile(r"^[^\W_][\w .,'@()\-]*$", re.UNICODE)
 _lock = threading.Lock()  # one writer at a time; the files are the database
@@ -118,6 +118,23 @@ class EvidenceBody(BaseModel):
     note: str = ""
 
 
+class RecordBody(BaseModel):
+    outputs: dict[str, Any] = Field(default_factory=dict)
+    used_current_inputs: bool = True
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    notes: str = ""
+    file_name: str | None = None
+    file_b64: str | None = None  # the result file, base64 (kept as an artefact, or read as a datum.run.json)
+
+
+class ThresholdBody(BaseModel):
+    threshold: float | str
+    note: str = ""
+
+
+MAX_UPLOAD = 25 * 1024 * 1024
+
+
 def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | None | bool = None) -> FastAPI:
     """``web_dist=False`` disables the UI; ``None`` looks for ``web/dist``."""
     svc = Datum(root)
@@ -156,6 +173,14 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
     @r.get("/graph")
     def graph():
         return views.graph(svc.state())
+
+    @r.get("/home")
+    def home():
+        return work.home(svc.state())
+
+    @r.get("/labels")
+    def labels():
+        return work.labels(svc.state())
 
     @r.get("/requirements")
     def requirements():
@@ -288,6 +313,37 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
         with _lock:
             svc.set_variant(body.variant)
         return views.project(svc.state())
+
+    @r.post("/analyses/{name}/record")
+    def record_result(name: str, body: RecordBody, a: Actor = Depends(who)):
+        data = None
+        if body.file_b64:
+            import base64
+            import binascii
+            try:
+                data = base64.b64decode(body.file_b64, validate=True)
+            except (binascii.Error, ValueError):
+                raise HTTPException(422, "file_b64 is not valid base64") from None
+            if len(data) > MAX_UPLOAD:
+                raise HTTPException(413, "result file is larger than 25 MB; record it with `datum record` instead")
+        with _lock:
+            res = svc.record_result(name, a, body.outputs, used_current_inputs=body.used_current_inputs,
+                                    inputs=body.inputs, notes=body.notes, file_name=body.file_name, file_bytes=data)
+        s = svc.state()
+        return {"run": views.run_summary(res.run, s), "warnings": res.warnings,
+                "status": s.analysis_states[name].status}
+
+    @r.post("/requirements/{rid}/confirm")
+    def confirm_threshold(rid: str, body: NoteBody, a: Actor = Depends(who)):
+        with _lock:
+            svc.confirm_threshold(rid, a, body.note)
+        return views.requirement_detail(svc.state(), rid)
+
+    @r.post("/requirements/{rid}/threshold")
+    def set_threshold(rid: str, body: ThresholdBody, a: Actor = Depends(who)):
+        with _lock:
+            svc.set_threshold(rid, body.threshold, a, body.note)
+        return views.requirement_detail(svc.state(), rid)
 
     @r.post("/requirements/{rid}/evidence")
     def add_evidence(rid: str, body: EvidenceBody, a: Actor = Depends(who)):

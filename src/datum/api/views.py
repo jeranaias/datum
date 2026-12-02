@@ -52,7 +52,7 @@ def project(s: State) -> dict:
 
 
 def counts(s: State) -> dict:
-    a = {k: 0 for k in ("ok", "stale", "upstream", "never_run")}
+    a = {k: 0 for k in ("ok", "stale", "upstream", "never_run", "baseline", "unverified")}
     for st in s.analysis_states.values():
         a[st.status] += 1
     a["total"] = len(s.analysis_states)
@@ -77,18 +77,22 @@ def graph(s: State) -> dict:
     def edge(a: str, b: str, stale: bool) -> None:
         edges.append({"id": f"{a}->{b}", "source": a, "target": b, "stale": stale})
 
+    from .work import alabel, fmt_q, plabel
+
+    def pv(v, p) -> str:
+        return fmt_q(v, p.unit if p else "")
+
     for n in s.order:
         a = s.analyses[n]
         st = s.analysis_states[n]
-        node(f"a:{n}", "analysis", n, st.status, a.title, n)
+        node(f"a:{n}", "analysis", alabel(a), st.status, n, n)
         stale_inputs = {c.name for c in st.checks if c.status == "stale"}
         for pid in a.consumes:
             p = s.params.get(pid)
             if p is None:
                 continue
             if p.owner == INPUT_OWNER or p.owner not in s.analyses:
-                node(f"p:{pid}", "input", pid, "input", f"{fmt(p.current(s.project.active_variant))} {p.unit}".strip(),
-                     pid)
+                node(f"p:{pid}", "input", plabel(p), "input", pv(p.current(s.project.active_variant), p), pid)
             edge(f"p:{pid}", f"a:{n}", pid in stale_inputs or p.owner in st.causes)
         for f in a.files:
             node(f"f:{f}", "file", f.split("/")[-1], "file", f, f)
@@ -96,14 +100,14 @@ def graph(s: State) -> dict:
         for pid in a.produces:
             p = s.params.get(pid)
             v = st.run.outputs.get(pid) if st.run else None
-            node(f"p:{pid}", "output", pid, st.status, f"{fmt(v)} {p.unit if p else ''}".strip(), pid)
+            node(f"p:{pid}", "output", plabel(p, pid), st.status, pv(v, p), pid)
             edge(f"a:{n}", f"p:{pid}", st.is_stale)
     for rid, res in s.results.items():
-        node(f"r:{rid}", "requirement", rid, res.status, res.req.describe(), rid)
+        node(f"r:{rid}", "requirement", res.req.title, res.status, res.req.describe(), rid)
         for src in res.sources:
             if f"p:{src.param}" not in seen:
                 p = s.params[src.param]
-                node(f"p:{src.param}", "input", src.param, "input", f"{fmt(src.value)} {p.unit}".strip(), src.param)
+                node(f"p:{src.param}", "input", plabel(p), "input", pv(src.value, p), src.param)
             edge(f"p:{src.param}", f"r:{rid}", res.status == "stale")
     return {"nodes": nodes, "edges": edges}
 
@@ -156,7 +160,12 @@ def summary(s: State) -> dict:
                        "why": [c.detail for c in st.stale_checks() if c.kind != "upstream"][:3]}
                       for n, st in s.analysis_states.items() if st.status != "ok"],
             "requirements": [req_row(res, s) for res in s.results.values()],
-            "graph": g, "ripple": ripple(s, g)}
+            "graph": g, "ripple": ripple(s, g), "labels": _labels(s)}
+
+
+def _labels(s: State) -> dict:
+    from . import work
+    return work.labels(s)
 
 
 def _reach(g: dict, start: str) -> dict[str, int]:
@@ -269,6 +278,8 @@ def requirement_detail(s: State, rid: str) -> dict:
         raise NotFound(f"unknown requirement {rid!r}")
     res = s.results[rid]
     out = req_row(res, s)
+    from . import work
+    out["story"] = work.requirement_story(s, rid)
     chain = []
     for src in res.sources:
         run = s.run_by_id(src.run) if src.run else None

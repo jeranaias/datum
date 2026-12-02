@@ -127,6 +127,7 @@ class Parameter(_Model):
 
     id: str
     name: str = ""
+    label: str = ""  # short display name ("Take-off mass"); falls back to name, then the humanised id
     unit: str = ""
     value: Any = None
     owner: str = INPUT_OWNER
@@ -162,6 +163,8 @@ class Analysis(_Model):
 
     name: str
     title: str = ""
+    label: str = ""  # short display name ("Flight simulation"); falls back to the humanised name
+    owner: str = ""  # who runs it (a person or team), shown on the work queue
     command: str | None = None  # None = manual analysis, recorded with ``datum record``
     cwd: str = "."
     consumes: list[str] = Field(default_factory=list)  # parameter ids

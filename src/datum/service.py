@@ -392,6 +392,93 @@ class Datum:
         self.store.save_evidence(e)
         return e
 
+    # ----------------------------------------------------------------- requirement thresholds
+    def confirm_threshold(self, rid: str, actor: Actor, note: str = "") -> Requirement:
+        """A person confirms a provisional threshold as it stands. Human-only."""
+        _require_person(actor, "Confirming a requirement threshold")
+        reqs = self.store.load_requirements()
+        q = reqs.get(rid)
+        if q is None:
+            raise NotFound(f"unknown requirement {rid!r}")
+        line = f"Threshold {q.describe()} confirmed by {actor.name} on {now_iso()[:10]}" + (f": {note}" if note else ".")
+        q.provisional = ""
+        q.notes = (q.notes + "\n" if q.notes else "") + line
+        self.store.save_requirements(reqs)
+        return q
+
+    def set_threshold(self, rid: str, threshold: float | str, actor: Actor, note: str = "") -> Requirement:
+        """A person changes a threshold (a number or "param:<id>"); this also confirms it. Human-only."""
+        _require_person(actor, "Changing a requirement threshold")
+        reqs = self.store.load_requirements()
+        q = reqs.get(rid)
+        if q is None:
+            raise NotFound(f"unknown requirement {rid!r}")
+        old = q.describe()
+        new = Requirement.model_validate({**q.model_dump(), "threshold": threshold, "provisional": ""})
+        if new.threshold_ref and new.threshold_ref not in self.store.load_parameters():
+            raise DatumError(f"threshold names unknown parameter {new.threshold_ref!r}")
+        line = f"Threshold changed from {old} to {new.describe()} by {actor.name} on {now_iso()[:10]}" + (
+            f": {note}" if note else ".")
+        new.notes = (q.notes + "\n" if q.notes else "") + line
+        reqs[rid] = new
+        self.store.save_requirements(reqs)
+        return new
+
+    # ----------------------------------------------------------------- record a result from a form
+    def record_result(self, analysis: str, actor: Actor, outputs: dict[str, Any], used_current_inputs: bool = True,
+                      inputs: dict[str, Any] | None = None, notes: str = "", file_name: str | None = None,
+                      file_bytes: bytes | None = None) -> RunResult:
+        """Record a run someone did by hand (or elsewhere): the outputs they read off, optionally a result file.
+
+        With ``used_current_inputs`` the run is stamped with today's values of everything the analysis consumes
+        and today's hashes of its input files, which is what "I ran it on the current design" means. A JSON file
+        that is itself a ``datum.run.json`` stanza is recorded as it is. Any other file is kept under
+        ``.datum/attachments/`` and hashed as an artefact of the run.
+        """
+        a = self.store.load_analyses().get(analysis)
+        if a is None:
+            raise NotFound(f"unknown analysis {analysis!r}")
+        artefacts: dict[str, str] = {}
+        if file_bytes is not None:
+            name = "".join(c if c.isalnum() or c in "._-" else "_" for c in (file_name or "result"))[:120] or "result"
+            if name.lower().endswith(".json"):
+                try:
+                    stanza = json.loads(file_bytes.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    stanza = None
+                if isinstance(stanza, dict) and "outputs" in stanza:
+                    stanza.setdefault("analysis", analysis)
+                    if stanza["analysis"] != analysis:
+                        raise DatumError(f"the file is a run of {stanza['analysis']!r}, not {analysis!r}")
+                    if notes:
+                        stanza["notes"] = " ".join(x for x in (stanza.get("notes", ""), notes) if x)
+                    return self.record(stanza, actor)
+            folder = self.store.dir / "attachments" / analysis
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f"{now_iso()[:19].replace(':', '').replace('-', '')}-{name}"
+            path.write_bytes(file_bytes)
+            artefacts[self.store.rel(path)] = sha256_bytes(file_bytes)
+        if not outputs:
+            raise DatumError("give at least one output value (or a datum.run.json file)")
+        unknown = [k for k in outputs if k not in a.produces]
+        if unknown:
+            raise DatumError(f"{analysis} does not produce {', '.join(unknown)}")
+        used: dict[str, Any] = {}
+        if used_current_inputs:
+            params = self.store.load_parameters()
+            variant = self.store.load_project().active_variant
+            used = {pid: params[pid].current(variant) for pid in a.consumes if pid in params}
+            files = {}
+            for rel in a.files:
+                p = self.store.path(rel)
+                if p.is_file():
+                    files[rel] = sha256_file(p)
+            if files:
+                used["files"] = files
+        used.update(inputs or {})
+        return self.record({"analysis": analysis, "inputs": used, "outputs": outputs, "artefacts": artefacts,
+                            "notes": notes or "recorded from the web form"}, actor)
+
     # ----------------------------------------------------------------- issue (freeze)
     def issue_precheck(self, variant: str | None = None) -> dict[str, Any]:
         """What would stop an issue right now: stale or never-run analyses, stale or failing requirements."""
