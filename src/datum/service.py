@@ -20,7 +20,7 @@ from . import engine
 from .adapters import read_all
 from .model import (INPUT_OWNER, Actor, Analysis, Artefact, Decision, Evidence, HistoryEntry, Issue, Parameter,
                     Project, Requirement, Run, RunContract, now_iso)
-from .store import DatumError, Store, find_root, norm_sha, sha256_bytes, sha256_file
+from .store import DatumError, HumanOnly, NotFound, Store, find_root, norm_sha, sha256_bytes, sha256_file
 
 
 @dataclass
@@ -67,7 +67,7 @@ class RunResult:
 
 def _require_person(actor: Actor, what: str) -> None:
     if not actor.is_person:
-        raise DatumError(f"{what} is human-only; {actor.label()} is an agent "
+        raise HumanOnly(f"{what} is human-only; {actor.label()} is an agent "
                          f"(agents may run analyses and propose decisions)")
 
 
@@ -99,17 +99,7 @@ class Datum:
 
     # ----------------------------------------------------------------- state
     def state(self) -> State:
-        st = self.store
-        project = st.load_project()
-        params = st.load_parameters()
-        analyses = st.load_analyses()
-        reqs = st.load_requirements()
-        runs = st.load_runs()
-        evidence = st.load_evidence()
-        states = engine.compute_staleness(project, params, analyses, runs, engine.FileCache(st))
-        results = {rid: engine.evaluate_requirement(r, params, states, project, evidence) for rid, r in reqs.items()}
-        return State(project, params, analyses, reqs, runs, states, results, st.load_decisions(), evidence,
-                     st.load_issues(), list(states))
+        return self.state_for(None)
 
     # ----------------------------------------------------------------- parameters
     def set_parameter(self, pid: str, value: Any, actor: Actor, note: str = "", source: str = "set",
@@ -145,7 +135,7 @@ class Datum:
     # ----------------------------------------------------------------- runs
     def record(self, payload: dict | str | os.PathLike, actor: Actor | None = None, *, command: str | None = None,
                exit_code: int | None = None, duration_s: float | None = None, extra_artefacts: dict | None = None,
-               notes: str = "") -> RunResult:
+               notes: str = "", check_duplicate: bool = True) -> RunResult:
         """Ingest a ``datum.run.json`` stanza (a dict or a file path) as a new run."""
         source_sha = None
         if not isinstance(payload, dict):
@@ -164,7 +154,7 @@ class Datum:
             raise DatumError(f"unknown analysis {c.analysis!r} (declared: {', '.join(analyses) or 'none'})")
         a = analyses[c.analysis]
         runs = self.store.load_runs()
-        if source_sha and any(r.source_sha256 == source_sha for r in runs):
+        if check_duplicate and source_sha and any(r.source_sha256 == source_sha for r in runs):
             raise DatumError("this run file has already been recorded")
         inputs = dict(c.inputs)
         files = inputs.pop("files", None) or {}
@@ -227,7 +217,7 @@ class Datum:
     def _analysis(self, name: str) -> Analysis:
         analyses = self.store.load_analyses()
         if name not in analyses:
-            raise DatumError(f"unknown analysis {name!r}")
+            raise NotFound(f"unknown analysis {name!r}")
         return analyses[name]
 
     def _snapshot(self, a: Analysis) -> tuple[dict, dict]:
@@ -302,7 +292,8 @@ class Datum:
             raise DatumError(f"{a.name}: command exited {proc.returncode}; no run recorded\n{tail}")
         arts = self._hash_artefacts(a)
         if run_file.exists():
-            res = self.record(run_file, actor, command=a.command, exit_code=0, duration_s=dt, extra_artefacts=arts)
+            res = self.record(run_file, actor, command=a.command, exit_code=0, duration_s=dt, extra_artefacts=arts,
+                              check_duplicate=False)  # a fresh run may legitimately repeat an earlier stanza
             run_file.unlink()
         elif a.reader is not None:
             payload = self._read_outputs(a, inputs, files)
@@ -313,6 +304,10 @@ class Datum:
             raise DatumError(f"{a.name}: command finished but wrote no datum.run.json and the analysis has "
                              f"no reader")
         res.stdout, res.stderr = proc.stdout, proc.stderr
+        log = "\n".join(x for x in (proc.stdout.strip(), proc.stderr.strip()) if x)
+        if log:
+            res.run.log = log[-8000:]
+            self.store._write_json(self.store.run_file(res.run), res.run)
         return res
 
     def rerun_plan(self, include_never_run: bool = True) -> list[str]:
@@ -358,7 +353,7 @@ class Datum:
         for d in self.store.load_decisions():
             if d.id == did:
                 return d
-        raise DatumError(f"unknown decision {did!r}")
+        raise NotFound(f"unknown decision {did!r}")
 
     def approve(self, did: str, actor: Actor, note: str = "") -> Decision:
         _require_person(actor, "Approving a decision")
@@ -397,18 +392,27 @@ class Datum:
         return e
 
     # ----------------------------------------------------------------- issue (freeze)
+    def issue_precheck(self, variant: str | None = None) -> dict[str, Any]:
+        """What would stop an issue right now: stale or never-run analyses, stale or failing requirements."""
+        s = self.state_for(variant)
+        stale = [n for n, a in s.analysis_states.items() if a.status != "ok"]
+        stale_reqs = [r for r, res in s.results.items() if res.status == "stale"]
+        failing = [r for r, res in s.results.items() if res.status == "fail"]
+        return {"variant": s.project.active_variant, "stale": stale, "stale_requirements": stale_reqs,
+                "failing": failing,
+                "marginal": [r for r, res in s.results.items() if res.status == "marginal"],
+                "unverified": [r for r, res in s.results.items() if res.status == "unverified"],
+                "ok": not (stale or stale_reqs or failing)}
+
     def issue(self, name: str, actor: Actor, waive: str | None = None, variant: str | None = None) -> Issue:
         _require_person(actor, "Issuing a configuration")
         if self.store.issue_file(name).exists():
             raise DatumError(f"issue {name} already exists; issues are immutable")
         project = self.store.load_project()
-        if variant:
-            if variant not in project.variants:
-                raise DatumError(f"unknown variant {variant!r} (have {', '.join(project.variants)})")
-            if variant != project.active_variant:
-                project.active_variant = variant
-                self.store.save_project(project)
-        s = self.state()
+        if variant and variant not in project.variants:
+            raise DatumError(f"unknown variant {variant!r} (have {', '.join(project.variants)})")
+        s = self.state_for(variant)
+        project = s.project  # active_variant reflects the variant being issued
         stale = [n for n, a in s.analysis_states.items() if a.status != "ok"]
         stale += [f"requirement {r}" for r, res in s.results.items() if res.status == "stale"]
         failing = [r for r, res in s.results.items() if res.status == "fail"]
@@ -419,7 +423,7 @@ class Datum:
             if failing:
                 bits.append("failing: " + ", ".join(failing))
             raise DatumError(f"refusing to issue {name}: " + "; ".join(bits) + ' (fix, or --waive "reason")')
-        latest = engine.latest_runs(s.runs)
+        latest = engine.latest_runs(s.runs, project.active_variant, project.variants[0])
         files: dict[str, str] = {}
         artefacts: list[Artefact] = []
         for a in s.analyses.values():
@@ -442,10 +446,35 @@ class Datum:
         body = json.dumps(issue.model_dump(mode="json", exclude={"manifest_sha256"}), sort_keys=True)
         issue.manifest_sha256 = sha256_bytes(body.encode("utf-8"))
         self.store.save_issue(issue)
-        project = self.store.load_project()
-        project.current_issue = name
-        self.store.save_project(project)
+        saved = self.store.load_project()
+        saved.current_issue = name
+        saved.active_variant = project.active_variant
+        self.store.save_project(saved)
         return issue
+
+    # ----------------------------------------------------------------- variants
+    def set_variant(self, variant: str, actor: Actor | None = None) -> Project:
+        project = self.store.load_project()
+        if variant not in project.variants:
+            raise DatumError(f"unknown variant {variant!r} (have {', '.join(project.variants)})")
+        project.active_variant = variant
+        self.store.save_project(project)
+        return project
+
+    def state_for(self, variant: str | None = None) -> State:
+        """State computed as if ``variant`` were active (nothing is saved)."""
+        project = self.store.load_project()
+        if variant is not None:
+            if variant not in project.variants:
+                raise DatumError(f"unknown variant {variant!r}")
+            project.active_variant = variant
+        st = self.store
+        params, analyses, reqs = st.load_parameters(), st.load_analyses(), st.load_requirements()
+        runs, evidence = st.load_runs(), st.load_evidence()
+        states = engine.compute_staleness(project, params, analyses, runs, engine.FileCache(st))
+        results = {rid: engine.evaluate_requirement(r, params, states, project, evidence) for rid, r in reqs.items()}
+        return State(project, params, analyses, reqs, runs, states, results, st.load_decisions(), evidence,
+                     st.load_issues(), list(states))
 
     # ----------------------------------------------------------------- outputs
     def report(self, out: str | os.PathLike | None = None) -> Path:

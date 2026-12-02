@@ -10,3 +10,4 @@ dist/
 .datum/tmp/
 datum.run.json
 datum-report.html
+.demo/

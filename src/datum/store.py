@@ -35,6 +35,14 @@ class DatumError(Exception):
     """A user-facing error (bad input, refused operation)."""
 
 
+class HumanOnly(DatumError):
+    """An agent tried an action reserved for people (approving decisions, issuing configurations)."""
+
+
+class NotFound(DatumError):
+    """Something asked for by id does not exist."""
+
+
 def sha256_file(path: str | os.PathLike) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:

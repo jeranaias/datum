@@ -176,17 +176,21 @@ class FileCache:
         return self._c[rel]
 
 
-def latest_runs(runs: Iterable[Run]) -> dict[str, Run]:
+def latest_runs(runs: Iterable[Run], variant: str | None = None, default_variant: str | None = None) -> dict[str, Run]:
+    """Latest run per analysis; with ``variant``, only runs made for that variant (runs without a variant
+    count as the default variant)."""
     out: dict[str, Run] = {}
     for r in sorted(runs, key=lambda r: (parse_time(r.time), r.id)):
+        if variant is not None and (r.variant or default_variant) != variant:
+            continue
         out[r.analysis] = r
     return out
 
 
 def compute_staleness(project: Project, params: dict[str, Parameter], analyses: dict[str, Analysis],
                       runs: Iterable[Run], files: FileCache) -> dict[str, AnalysisState]:
-    latest = latest_runs(runs)
     variant = project.active_variant
+    latest = latest_runs(runs, variant, project.variants[0] if project.variants else None)
     states: dict[str, AnalysisState] = {}
     for name in topo_order(analyses, params):
         a = analyses[name]

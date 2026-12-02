@@ -51,7 +51,8 @@ def record_all(d: Datum, actor: Actor = AGENT) -> None:
     from datum.store import sha256_file
     p = d.store.load_parameters()
     h = sha256_file(d.root / "data" / "in.txt")
-    a, b = p["a"].value, p["b"].value
+    v = d.store.load_project().active_variant
+    a, b = p["a"].current(v), p["b"].current(v)
     x = a + b
     d.record({"analysis": "A", "inputs": {"a": a, "b": b, "files": {"data/in.txt": h}}, "outputs": {"x": x}}, actor)
     y = 2 * x

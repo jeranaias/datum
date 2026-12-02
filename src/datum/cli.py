@@ -279,6 +279,40 @@ def index():
     typer.echo(f"wrote {_d().index()}")
 
 
+@app.command()
+@_guard
+def variant(name: Optional[str] = typer.Argument(None, help="Variant to make active (omit to list).")):
+    """List variants or switch the active one. Runs are recorded per variant."""
+    d = _d()
+    if name:
+        p = d.set_variant(name)
+        typer.echo(f"active variant: {p.active_variant}")
+    else:
+        p = d.store.load_project()
+        for v in p.variants:
+            typer.echo(("* " if v == p.active_variant else "  ") + v)
+
+
+@app.command()
+@_guard
+def serve(port: int = typer.Option(8851, "--port", "-p"), host: str = typer.Option("127.0.0.1", "--host"),
+          web_dist: Optional[Path] = typer.Option(None, "--web-dist", help="Built web UI folder (default: web/dist).")):
+    """Serve the web UI and JSON API (needs the web extra: pip install "datum[web]")."""
+    try:
+        import uvicorn
+
+        from .api import create_app
+    except ImportError:
+        _fail('the web UI needs FastAPI and uvicorn: pip install "datum[web]"')
+        return
+    d = _d()
+    application = create_app(d.root, web_dist=web_dist)
+    has_ui = any(getattr(rt, "name", "") == "web" for rt in application.routes)
+    typer.echo(f"Datum serving {d.root} on http://{host}:{port}/" + ("" if has_ui else
+               "  (API only: build the UI with 'npm run build' in web/)"))
+    uvicorn.run(application, host=host, port=port, log_level="warning")
+
+
 # --------------------------------------------------------------------------- decisions
 def _kv(items: list[str]) -> dict[str, Any]:
     out = {}

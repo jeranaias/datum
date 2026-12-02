@@ -15,9 +15,19 @@ SCHEMA_VERSION = 1
 INPUT_OWNER = "input"  # owner of parameters set by people (design inputs) rather than by an analysis
 
 
+_CLOCK: _dt.datetime | None = None  # set by set_clock() for seeding and tests; None = real time
+
+
+def set_clock(when: _dt.datetime | None) -> None:
+    """Pin the clock used for new timestamps (``None`` restores real time). For seeding examples and tests."""
+    global _CLOCK
+    _CLOCK = when if when is None or when.tzinfo else when.replace(tzinfo=_dt.timezone.utc)
+
+
 def now_iso() -> str:
     """Current UTC time as an ISO-8601 string with millisecond precision."""
-    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="milliseconds")
+    t = _CLOCK or _dt.datetime.now(_dt.timezone.utc)
+    return t.isoformat(timespec="milliseconds")
 
 
 def parse_time(value: str) -> _dt.datetime:
@@ -177,6 +187,7 @@ class Run(_Model):
     duration_s: float | None = None
     source_sha256: str | None = None  # hash of the ingested datum.run.json, to refuse duplicates
     notes: str = ""
+    log: str = ""  # tail of the command's output when run by `datum run`
 
 
 class RunContract(BaseModel):

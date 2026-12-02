@@ -81,5 +81,11 @@ def test_issue_variant(chain):
     record_all(chain)
     with pytest.raises(DatumError, match="unknown variant"):
         chain.issue("A.1", PERSON, variant="nope")
+    # runs are per variant: baseline runs do not verify the heavy variant
+    with pytest.raises(DatumError, match="never run"):
+        chain.issue("A.1", PERSON, variant="heavy")
+    chain.set_variant("heavy")
+    record_all(chain)  # now recorded while heavy is active
     i = chain.issue("A.1", PERSON, variant="heavy")
-    assert i.variant == "heavy"
+    assert i.variant == "heavy" and set(i.runs.values()) == {"A-0002", "B-0002", "C-0002"}
+    assert chain.state_for("baseline").analysis_states["A"].run.id == "A-0001"
