@@ -133,10 +133,10 @@ def stale(as_json: bool = typer.Option(False, "--json", help="Machine-readable o
         typer.echo(json.dumps(out, indent=2, default=str))
     else:
         short = {c: f"c{i + 1}" for i, c in enumerate(cols)}
-        sym = {"ok": "ok", "stale": "STALE", "unknown": "?"}
+        sym = {"ok": "ok", "stale": "STALE", "unknown": "?", "unverified": "new"}
         body = []
         for r in rows:
-            body.append([r] + [sym[cells[(r, c)].status] if (r, c) in cells else "." for c in cols]
+            body.append([r] + [sym.get(cells[(r, c)].status, cells[(r, c)].status) if (r, c) in cells else "." for c in cols]
                         + [s.analysis_states[r].status])
         typer.echo(table(["analysis", *short.values(), "status"], body))
         typer.echo("")

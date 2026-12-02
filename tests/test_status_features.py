@@ -43,6 +43,11 @@ def test_value_first_recorded_after_the_run_is_unverified_not_stale(chain):
     assert c.status == "unverified" and not c.is_stale and not c.needs_run
     assert "C" not in s.stale and "C" not in chain.rerun_plan()
     assert s.results["R2"].status in ("pass", "marginal")  # verdict, not stale
+    from typer.testing import CliRunner
+    from datum.cli import app
+    res = CliRunner().invoke(app, ["--root", str(chain.root), "stale"])  # the matrix shows it, without crashing
+    assert res.exit_code == 0, res.output
+    assert "new" in res.output and "unverified" in res.output
 
 
 def test_value_that_really_changed_after_the_run_is_stale(chain):
