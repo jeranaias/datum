@@ -107,7 +107,7 @@ def test_unrecorded_input_unknown_then_order_stale(chain):
     assert [c.status for c in st.checks if c.name == "x"] == ["unknown"]
     assert st.status == "ok"
     # now the input changes after the run: the order check makes it stale
-    time.sleep(1.1)
+    time.sleep(0.05)
     chain.set_parameter("x", 9.0, PERSON, force=True)
     st = chain.state().analysis_states["B"]
     assert [c.kind for c in st.checks if c.name == "x"] == ["order"] and st.status == "stale"

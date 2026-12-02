@@ -16,8 +16,8 @@ INPUT_OWNER = "input"  # owner of parameters set by people (design inputs) rathe
 
 
 def now_iso() -> str:
-    """Current UTC time as an ISO-8601 string with seconds precision."""
-    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
+    """Current UTC time as an ISO-8601 string with millisecond precision."""
+    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="milliseconds")
 
 
 def parse_time(value: str) -> _dt.datetime:
