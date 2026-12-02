@@ -38,12 +38,19 @@ live in your repository next to the analyses:
   (a person, or an agent and its model) and what it produced.
 - **Staleness:** a run is stale if an input it used now differs beyond tolerance, or an input
   file's hash changed, or its outputs are older than its inputs. Staleness propagates downstream.
+  A value first recorded after a run is **unverified history** (shown grey, not counted as stale),
+  and an analysis kept out of date on purpose can be marked a **baseline** with its reason.
+  Text inputs can be compared ignoring case, spaces and punctuation.
 - **Requirements:** each requirement evaluates against the latest run and shows **pass**,
-  **marginal** (inside the margin band), **fail**, **stale** or **unverified**.
+  **marginal** (inside the margin band), **fail**, **stale** or **unverified**. A threshold can
+  reference another parameter (`threshold: "param:max_takeoff_mass_kg"`), and an agreed-later
+  threshold can be marked provisional until a person confirms it.
 - **Decisions:** a change with its driving evidence and what it affects. Agents may propose;
   only a person approves.
 - **Issues:** freezing a configuration hashes everything and refuses if anything is stale or
-  failing, unless a person records a waiver with a reason.
+  failing, unless a person records a waiver with a reason. An issue made outside Datum can be
+  mirrored with `datum issue import A.2 --record FILE` (hashed, labelled "imported", never a
+  stand-in for a person's sign-off).
 
 **Humans approve decisions and issue configurations; agents can run analyses and propose.**
 Every run and proposal is labelled with who made it, so the audit trail stays honest.
@@ -75,35 +82,40 @@ datum -C .demo/delta_uav serve --port 8851   # http://127.0.0.1:8851/
 
 | page | what it shows |
 |---|---|
-| Dashboard | the ripple story (latest change, what it made stale, which requirements it reaches), status tiles, requirement health with margin bars, a what-changed feed, analyses, pending decisions, issues, latest runs |
-| Requirements | table with status chips and margin bars; each requirement has a gauge, the evidence chain (requirement, value, run, inputs), history over issues and its verification method |
-| Graph | interactive dependency graph (pan, zoom, layered layout, stale edges in amber); the side panel shows used vs now, the runs and a re-run button |
+| Next actions (home) | one sentence on whether the next issue can be signed off, each part a link; a prioritised work queue (requirements not met, then out-of-date evidence, then what only a person can do, then housekeeping), each card saying what, why and who with one main button; requirements at a glance; what changed since the last issue, in sentences |
+| Requirements | plain status words and margin bars; each requirement opens with Met? / Why / What next, then a gauge, the evidence chain (requirement, value, run, inputs), history over issues and its verification method |
+| Graph | "How one change spreads" explainer, and the interactive dependency graph (pan, zoom, layered layout, stale edges in amber); the side panel shows used vs now, the runs and a re-run button |
 | Parameters | the register with sparklines; each parameter has a history chart with run and issue markers, every consumer with the value it used, and its tolerance |
 | Analyses | command, consumes and produces, a runs timeline and the latest outputs |
 | Runs | inputs used vs current with changes highlighted, outputs, hashes, actor and model, duration and the captured log |
-| Stale | the analysis-by-input matrix and the re-run plan: a dry run first, then confirm |
+| Needs re-run | what is out of date and why, in sentences; the analysis-by-input matrix is under "Advanced"; the re-run plan is a dry run first, then confirm |
 | Decisions | propose, approve and reject, with the human-only rule shown and enforced by the server |
 | Issues | manifest, waivers and requirement status at freeze; the freeze form shows its pre-checks and refuses with reasons |
 | Trade | two issues or variants side by side against the requirements, with deltas |
 
-![Dashboard: one number changed this morning, and the ripple it sends through the analyses to the requirements](docs/screenshots/dashboard-hero.png)
+![Home: whether the next issue can be signed off, and the work queue that gets it there](docs/screenshots/home.png)
 
-The dashboard opens on the story Datum exists to tell: the latest change, how many analyses and
-results it made stale, and which requirements now need fresh evidence, with the path pulsing
-through the dependency graph.
+The home page is a work queue. It answers "what should I do next, and why?" before anything else:
+one sentence on whether the next issue can be signed off, then the actions that would get it there,
+in priority order, each with the requirements it affects, who should do it and one obvious button.
+Buttons open guided panels (a re-run plan, a record-a-result form with file drop, a confirm dialog)
+rather than dead ends. Labels are human names with ids shown small; a "?" in the bar opens a
+glossary, and first-time visitors get a short dismissible intro.
 
 | | |
 |---|---|
-| ![Dashboard](docs/screenshots/dashboard.png) | ![Dependency graph](docs/screenshots/graph-selected.png) |
-| Dashboard | Graph, with an analysis selected |
-| ![Requirement detail](docs/screenshots/requirement-detail.png) | ![Stale matrix](docs/screenshots/stale.png) |
-| Requirement: gauge, evidence chain, history over issues | Stale matrix |
+| ![Requirement detail](docs/screenshots/requirement-detail.png) | ![Record a new result](docs/screenshots/record-result.png) |
+| Requirement: Met? / Why / What next, then the gauge and evidence chain | Record a new result: drop a file or type the values |
+| ![Needs re-run](docs/screenshots/stale.png) | ![How one change spreads](docs/screenshots/ripple-explainer.png) |
+| Needs re-run: what is out of date and why | How one change spreads (on the Graph page) |
+| ![Dependency graph](docs/screenshots/graph-selected.png) | ![Input matrix](docs/screenshots/stale-matrix.png) |
+| Graph, with an analysis selected | Advanced: the analysis-by-input matrix |
 | ![Re-run plan](docs/screenshots/rerun-plan-dialog.png) | ![Human-only refusal](docs/screenshots/human-only-refusal.png) |
 | Re-run: the dry-run plan before anything runs | An agent trying to approve a decision is refused |
 | ![Run detail](docs/screenshots/run-detail.png) | ![Trade view](docs/screenshots/trade.png) |
 | Run: inputs used vs current | Trade view: an issue against a variant |
 
-Every page at desktop and phone width is in `docs/screenshots/`.
+Every page at desktop and phone width is in `docs/screenshots/` (all captured in dark mode).
 
 The name box sets who is acting (`person:NAME`, or `agent:NAME:web-ui`). It is sent as the
 `X-Datum-Actor` header, and the server refuses human-only actions from agents with HTTP 403.

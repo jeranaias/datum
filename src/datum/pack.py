@@ -609,6 +609,7 @@ CSS = r"""
 --warn:#a85f00;--warn-bg:#fff3dd;--warn-line:#f0c27a;--err:#b4362c;--err-bg:#fbe4e1;--err-line:#efb3ab;--ink:#0c1118;
 --violet:#8b5cd6;--mono:ui-monospace,"SF Mono","Cascadia Mono","Segoe UI Mono",Menlo,Consolas,monospace;
 --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+@media screen and (prefers-color-scheme:dark){:root{--bg:#0b0f14;--paper:#121820;--panel-2:#18202a;--panel-3:#1e2732;--line:#26303c;--line-strong:#364250;--text:#e6ebf0;--text-2:#a9b4c0;--text-3:#76828f;--accent:#6aa3ff;--accent-bg:#14243d;--ok:#4cc38a;--ok-bg:#11291e;--warn:#e5a64a;--warn-bg:#2a2010;--warn-line:#6b4d1e;--err:#ff7b6e;--err-bg:#2e1614;--err-line:#6e2c26;--ink:#05080c}}
 *{box-sizing:border-box}html{background:var(--bg)}
 body{margin:0;color:var(--text);font:13px/1.5 var(--sans);-webkit-font-smoothing:antialiased;
 -webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -708,7 +709,7 @@ border-left:6px solid var(--line-strong);border-right:0}
 .hist{width:100%;display:block}.h-grid{stroke:var(--line)}.h-ax{fill:var(--text-3);font:9.5px var(--mono)}
 .h-thr{stroke:var(--err);stroke-dasharray:5 4;stroke-width:1.3}.h-band{stroke:var(--warn);stroke-dasharray:2 3}
 .h-thr-l{fill:var(--err);font:600 10px var(--sans)}.h-line{fill:none;stroke:var(--accent);stroke-width:2}
-.h-pt{fill:#fff;stroke:var(--accent);stroke-width:2}.h-pt.s-pass{stroke:var(--ok)}.h-pt.s-marginal{stroke:var(--warn)}
+.h-pt{fill:var(--paper);stroke:var(--accent);stroke-width:2}.h-pt.s-pass{stroke:var(--ok)}.h-pt.s-marginal{stroke:var(--warn)}
 .h-pt.s-fail{stroke:var(--err)}.h-pt.this{fill:var(--accent)}.h-x{fill:var(--text-3);font:10px var(--mono)}
 .h-x.this{fill:var(--accent);font-weight:700}
 /* decisions */
