@@ -182,3 +182,26 @@ def test_spa_served_with_deep_link_fallback(chain, tmp_path):
     assert c.get("/assets/app.js").text == "console.log(1)"
     assert c.get("/assets/missing.js").status_code == 404
     assert c.get("/api/summary").status_code == 200
+
+
+def test_summary_ripple_story(chain):
+    record_all(chain)
+    c = TestClient(create_app(chain.root, web_dist=False))
+    # nothing changed since the runs: no story yet
+    assert c.get("/api/summary").json()["ripple"] is None
+    # change an input: the story is live and follows the graph to both requirements
+    c.post("/api/parameters/a", json={"value": 1.5, "reason": "weighed"}, headers=PERSON)
+    r = c.get("/api/summary").json()["ripple"]
+    assert r["state"] == "live" and r["kind"] == "param" and r["id"] == "a"
+    assert (r["from"], r["to"], r["unit"]) == (1.0, 1.5, "kg")
+    assert r["analyses"] == ["A", "B", "C"] and sorted(r["requirements"]) == ["R1", "R2"]
+    assert r["depth"]["p:a"] == 0 and r["depth"]["a:A"] == 1 and r["depth"]["r:R2"] > r["depth"]["a:A"]
+    assert r["note"] == "weighed" and r["actor"].startswith("person:")
+    # a changed file is a second root; the parameter reaches as far, so it stays the headline
+    (chain.root / "data" / "in.txt").write_text("two\n", encoding="utf-8")
+    r = c.get("/api/summary").json()["ripple"]
+    assert r["others"] == ["data/in.txt"]
+    # record fresh runs of everything: the story turns into the resolved last change
+    record_all(chain)
+    r = c.get("/api/summary").json()["ripple"]
+    assert r["state"] == "resolved" and r["id"] == "a" and r["others"] == []

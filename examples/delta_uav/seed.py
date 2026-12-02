@@ -9,6 +9,7 @@ clock so the charts have time on their x axes:
   week 3  agent proposes a bigger wing, a person rejects it; better cells; issue A.2
   week 4  bench-tested propeller efficiency (endurance goes marginal); a supplier re-quotes the BOM
           (cost goes stale); the agent proposes a heavier battery, awaiting approval
+  day 26  the production motor weighs in heavy and is not yet re-run: the dashboard's ripple story
 
 Usage:  python examples/delta_uav/seed.py [--out DIR]   then   datum -C DIR serve
 """
@@ -117,6 +118,9 @@ def seed(out: Path) -> Path:
               rationale="With the bench-tested propeller efficiency R2 endurance is marginal (inside the 5 % "
                         "band). 0.3 kg more battery buys about 4 minutes.",
               evidence=["R2", "performance-0006"], affects=["R2", "R4"], set_values={"battery_mass_kg": 3.3})
+    c.day(1, 9)
+    # the morning's news, not yet re-run: the dashboard shows it rippling through the graph
+    d.set_parameter("propulsion_mass_kg", 2.14, BEN, note="weighed the production motor and ESC: 140 g over catalogue")
     set_clock(None)
     return out
 

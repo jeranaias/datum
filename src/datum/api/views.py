@@ -147,6 +147,7 @@ def feed(s: State, limit: int = 30) -> list[dict]:
 
 def summary(s: State) -> dict:
     runs = sorted(s.runs, key=lambda r: parse_time(r.time), reverse=True)
+    g = graph(s)
     return {"project": project(s), "counts": counts(s), "feed": feed(s),
             "latest_runs": [run_summary(r, s) for r in runs[:8]],
             "pending_decisions": [decision_summary(d) for d in s.decisions if d.status == "proposed"],
@@ -155,7 +156,83 @@ def summary(s: State) -> dict:
                        "why": [c.detail for c in st.stale_checks() if c.kind != "upstream"][:3]}
                       for n, st in s.analysis_states.items() if st.status != "ok"],
             "requirements": [req_row(res, s) for res in s.results.values()],
-            "graph": graph(s)}
+            "graph": g, "ripple": ripple(s, g)}
+
+
+def _reach(g: dict, start: str) -> dict[str, int]:
+    """Breadth-first depth of every graph node reachable downstream of ``start``."""
+    out_edges: dict[str, list[str]] = {}
+    for e in g["edges"]:
+        out_edges.setdefault(e["source"], []).append(e["target"])
+    depth = {start: 0}
+    frontier = [start]
+    while frontier:
+        nxt = []
+        for n in frontier:
+            for m in out_edges.get(n, []):
+                if m not in depth:
+                    depth[m] = depth[n] + 1
+                    nxt.append(m)
+        frontier = nxt
+    return depth
+
+
+def ripple(s: State, g: dict) -> dict | None:
+    """The 'change one number, watch it ripple' story for the dashboard.
+
+    Live: the stale root (a changed input or file) with the widest reach. Otherwise the most recent
+    design-input change, already re-run ("resolved"). Each carries the downstream path in the graph.
+    """
+    kinds = {n["id"]: n["kind"] for n in g["nodes"]}
+    roots: dict[str, dict] = {}
+    for n, st in s.analysis_states.items():
+        if st.status != "stale":
+            continue
+        for c in st.checks:
+            if c.status != "stale" or c.kind not in ("param", "file"):
+                continue
+            nid = f"p:{c.name}" if c.kind == "param" else f"f:{c.name}"
+            if nid in roots or nid not in kinds:
+                continue
+            o: dict[str, Any] = {"node": nid, "kind": c.kind, "id": c.name, "from": c.used, "to": c.current,
+                                 "unit": "", "time": None, "actor": None, "note": "", "detail": c.detail}
+            if c.kind == "param":
+                p = s.params[c.name]
+                o["unit"] = p.unit
+                if p.history:
+                    h = p.history[-1]
+                    o.update(time=h.time, actor=h.actor, note=h.note or "")
+            else:
+                o["from"], o["to"] = (str(c.used or "")[:10], str(c.current or "")[:10])
+            roots[nid] = o
+    state = "live"
+    if not roots:
+        state = "resolved"
+        best = None
+        for p in s.params.values():
+            if p.owner != INPUT_OWNER:
+                continue
+            for i, h in enumerate(p.history):
+                if h.source == "initial" or i == 0:
+                    continue
+                if best is None or parse_time(h.time) > parse_time(best[1].time):
+                    best = (p, h, p.history[i - 1])
+        if best is None:
+            return None
+        p, h, prev = best
+        roots[f"p:{p.id}"] = {"node": f"p:{p.id}", "kind": "param", "id": p.id, "from": prev.value, "to": h.value,
+                               "unit": p.unit, "time": h.time, "actor": h.actor, "note": h.note or "", "detail": ""}
+
+    def story(o: dict) -> dict:
+        depth = _reach(g, o["node"])
+        by = lambda k: [n.split(":", 1)[1] for n in depth if kinds.get(n) == k]  # noqa: E731
+        return {**o, "depth": depth, "analyses": by("analysis"), "outputs": by("output"),
+                "requirements": by("requirement")}
+
+    stories = [story(o) for o in roots.values()]
+    stories.sort(key=lambda x: (len(x["requirements"]), len(x["analyses"]), x["time"] or ""), reverse=True)
+    top = stories[0]
+    return {"state": state, **top, "others": [x["id"] for x in stories[1:]]}
 
 
 # --------------------------------------------------------------------------- requirements
