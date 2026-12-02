@@ -6,6 +6,7 @@
   command: python analyses/mass_rollup.py
   consumes: [payload_mass_kg, battery_mass_kg, airframe_mass_kg, propulsion_mass_kg]
   files: [data/mass_layout.json]
+  file_labels: {data/mass_layout.json: mass and balance layout}
   produces: [mtow_kg, cg_x_m]
 - name: aero_polar
   label: Aero polar
@@ -14,6 +15,7 @@
   command: python analyses/aero_polar.py
   consumes: [wing_area_m2, span_m]
   files: [data/geometry.json]
+  file_labels: {data/geometry.json: wing geometry}
   produces: [cd0, k, cl_max, x_np_m, mac_m]
   artefacts: [out/polar.csv]
 - name: performance
@@ -37,6 +39,7 @@
   command: python analyses/cost.py
   consumes: [mtow_kg]
   files: [data/bom.csv]
+  file_labels: {data/bom.csv: bill of materials}
   produces: [unit_cost_usd]
   artefacts: [out/cost.csv]
   reader:

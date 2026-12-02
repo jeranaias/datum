@@ -130,6 +130,7 @@ def labels(s: State) -> dict:
         "analyses": {n: {"label": alabel(a), "owner": a.owner, "baseline": a.baseline}
                      for n, a in s.analyses.items()},
         "requirements": {rid: {"label": q.title, "provisional": q.provisional} for rid, q in s.requirements.items()},
+        "files": file_labels(s),
     }
 
 
@@ -178,11 +179,36 @@ def _would_fail(res: ReqResult) -> bool:
     return res.status == "fail" or (res.status == "stale" and res.slack is not None and res.slack < 0)
 
 
-def _changes(s: State, name: str) -> list[str]:
-    """Why an analysis needs a re-run, as sentences."""
+def file_labels(s: State) -> dict[str, str]:
+    """Every declared file label in the project (a file read by several analyses keeps one description)."""
+    out: dict[str, str] = {}
+    for a in s.analyses.values():
+        for k, v in a.file_labels.items():
+            out.setdefault(k, v)
+    return out
+
+
+def _file_words(paths: list[str], fl: dict[str, str]) -> str:
+    """Labelled files by description; unlabelled ones counted, never named (names go in the detail)."""
+    named = list(dict.fromkeys(fl[p] for p in paths if p in fl))
+    rest = len([p for p in paths if p not in fl])
+    if rest:
+        named.append(("1 other input file" if rest == 1 else f"{rest} other input files") if named
+                     else ("an input file" if rest == 1 else f"{rest} input files"))
+    return _list(named, 4)
+
+
+def _changes(s: State, name: str, detail: bool = False) -> list[str]:
+    """Why an analysis needs a re-run, as sentences. ``detail`` adds the file names and times."""
     st = s.analysis_states[name]
+    fl = file_labels(s)
     out: list[str] = []
-    files_newer = []
+    changed, missing, newer, extra = [], [], [], []
+
+    def named(path: str) -> str:
+        base = os.path.basename(path)
+        return f"{fl[path]} ({base})" if path in fl else base
+
     for c in st.checks:
         if c.status != "stale":
             continue
@@ -194,20 +220,25 @@ def _changes(s: State, name: str) -> list[str]:
             out.append(f"{plabel(p, c.name)} changed to {fmt_q(c.current, p.unit)} after the run"
                        + (f" (it was {fmt_q(c.used, p.unit)})" if c.used is not None else ""))
         elif c.kind == "file":
-            out.append(f"input file {os.path.basename(c.name)} " + ("is missing" if c.detail == "file missing"
-                                                                    else "changed since the run"))
+            (missing if c.detail == "file missing" else changed).append(c.name)
+            extra.append(f"{named(c.name)}: {c.detail}")
         elif c.kind == "order" and "artefact" not in c.detail:
-            files_newer.append(os.path.basename(c.name))
-    if files_newer:
-        out.append(("input file " if len(files_newer) == 1 else "input files ")
-                   + ", ".join(files_newer) + (" was" if len(files_newer) == 1 else " were") + " modified after the run")
+            newer.append(c.name)
+            extra.append(f"{named(c.name)}: {c.detail}")
+        elif c.kind == "order":
+            extra.append(f"result file {os.path.basename(c.name)}: {c.detail}")
+    for ps, verb in ((changed, ("changed", "changed")), (missing, ("is missing", "are missing")),
+                     (newer, ("was updated after the run", "were updated after the run"))):
+        if not ps:
+            continue
+        labelled = any(p in fl for p in ps)
+        many = len({fl.get(p, p) for p in ps}) > 1
+        out.append(("the " if labelled else "") + _file_words(ps, fl) + " " + verb[1 if many else 0])
     if not out and st.status == "never_run":
         out.append("it has never been run")
-    if not out:
-        arts = [os.path.basename(c.name) for c in st.checks if c.status == "stale" and "artefact" in c.detail]
-        if arts:
-            out.append("its result files are older than its inputs (" + ", ".join(arts[:3]) + ")")
-    return out
+    if not out and any(c.status == "stale" and "artefact" in c.detail for c in st.checks):
+        out.append("its result files are older than its inputs")
+    return out + extra if detail else out
 
 
 def _list(words: list[str], n: int = 4) -> str:
@@ -298,7 +329,7 @@ def actions(s: State) -> list[dict]:
             "title": f"Run {lower_first(lab)} for the first time" if st.status == "never_run"
                      else f"Re-run {lower_first(lab)}",
             "why": why, "owner": a.owner or "not assigned", "person_only": False, "analysis": n,
-            "changes": changes,
+            "changes": _changes(s, n, detail=True),
             "affects": [{"id": r, "label": results[r].req.title, "link": f"/requirements/{r}"} for r in reqs],
             "primary": {"label": "Plan re-run", "action": "plan"},
             "secondary": [{"label": "Record new result", "action": "record", "analysis": n},

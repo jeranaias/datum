@@ -169,6 +169,7 @@ class Analysis(_Model):
     cwd: str = "."
     consumes: list[str] = Field(default_factory=list)  # parameter ids
     files: list[str] = Field(default_factory=list)  # input files, hashed (project-relative)
+    file_labels: dict[str, str] = Field(default_factory=dict)  # path -> what it is ("aerodynamic model")
     produces: list[str] = Field(default_factory=list)  # parameter ids this analysis owns
     artefacts: list[str] = Field(default_factory=list)  # output files, hashed after a run
     reader: OutputReader | None = None

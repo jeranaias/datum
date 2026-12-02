@@ -5,7 +5,7 @@ import { fmt, plural } from "../format";
 import type { PlanItem, RunSummary, StaleData } from "../types";
 import { Chip, Dialog, Empty, ErrorBox, PageHead, Panel, Skeleton, Stats, Tabs, Tag, useActing, useToast } from "../components/ui";
 import { ActionCard } from "../components/Actions";
-import { ANALYSIS_WORD, aLabel, pLabel, useLabels, Word } from "../human";
+import { ANALYSIS_WORD, aLabel, fLabel, pLabel, useLabels, Word } from "../human";
 import type { Home } from "./Dashboard";
 
 export function RerunButton({ analysis, label = "Plan re-run of stale analyses" }: { analysis?: string; label?: string }) {
@@ -108,7 +108,7 @@ export function Stale() {
                 <td><Word of="analysis" status={r.status} /></td>
                 <td className="muted">{r.status === "upstream" ? `Waiting on ${r.causes.map((c) => aLabel(L, c).toLowerCase()).join(", ")}.`
                   : r.status === "baseline" ? (L?.analyses[r.name]?.baseline ?? ANALYSIS_WORD.baseline[1])
-                  : r.status === "stale" ? data.details.filter((d) => d.analysis === r.name && d.kind !== "upstream").slice(0, 2).map((d) => `${d.kind === "file" || d.name.includes("/") ? d.name.split("/").pop() : pLabel(L, d.name)}: ${d.detail}`).join("; ")
+                  : r.status === "stale" ? data.details.filter((d) => d.analysis === r.name && d.kind !== "upstream").slice(0, 2).map((d) => (d.kind === "file" || d.name.includes("/") || d.name.includes(".") ? `the ${fLabel(L, d.name)} changed` : `${pLabel(L, d.name)}: ${d.detail}`)).join("; ")
                   : ANALYSIS_WORD[r.status]?.[1] ?? ""}</td>
               </tr>
             ))}

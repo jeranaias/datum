@@ -39,7 +39,7 @@ export function ActionCard({ c, n }: { c: ActionCardData; n: number }) {
         <ul className="act-why">{c.why.map((w, i) => <li key={i}>{w}</li>)}</ul>
         {showChanges && c.changes && c.changes.length > 0 && (
           <div className="act-changes">
-            <b>Everything that changed since its last run</b>
+            <b>Everything that changed since its last run, with file names</b>
             <ul>{c.changes.map((x, i) => <li key={i}>{x}</li>)}</ul>
             {c.analysis && <Link to={`/analyses/${enc(c.analysis)}`} className="small">Open the analysis for the full input list</Link>}
           </div>

@@ -92,3 +92,22 @@ def test_confirm_and_change_threshold_are_human_only(chain):
     assert c.post("/api/requirements/R1/threshold", json={"threshold": "param:nope"}, headers=PERSON).status_code == 409
     assert c.post("/api/requirements/R1/threshold", json={"threshold": 12, "note": "relaxed"},
                   headers=PERSON).json()["threshold"] == 12
+
+
+def test_cards_describe_files_by_label_and_keep_names_in_detail(chain):
+    import yaml
+    p = chain.store.dir / "analyses.yaml"
+    an = yaml.safe_load(p.read_text(encoding="utf-8"))
+    an[0]["file_labels"] = {"data/in.txt": "wing geometry"}
+    write_yaml(p, an)
+    record_all(chain)
+    (chain.root / "data" / "in.txt").write_text("changed\n", encoding="utf-8")
+    c = TestClient(create_app(chain.root, web_dist=False))
+    card = next(a for a in c.get("/api/home").json()["actions"] if a.get("analysis") == "A")
+    assert "the wing geometry changed" in card["why"][0] and "in.txt" not in " ".join(card["why"])
+    assert any("wing geometry (in.txt)" in x for x in card["changes"])  # names only in the detail toggle
+    assert c.get("/api/labels").json()["files"] == {"data/in.txt": "wing geometry"}
+    an[0]["file_labels"] = {}
+    write_yaml(p, an)
+    card = next(a for a in c.get("/api/home").json()["actions"] if a.get("analysis") == "A")
+    assert "an input file changed" in card["why"][0] and "in.txt" not in " ".join(card["why"])

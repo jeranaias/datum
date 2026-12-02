@@ -4,7 +4,7 @@
 import { Link, enc } from "../router";
 import { date, fmt, plural } from "../format";
 import type { Ripple, ReqRow } from "../types";
-import { aLabel, fmtQ, pLabel, rLabel, useLabels, Word } from "../human";
+import { aLabel, fLabel, fmtQ, pLabel, rLabel, useLabels, Word } from "../human";
 
 const SHOW = 5;
 
@@ -27,7 +27,7 @@ export function RipplePath({ r, reqs }: { r: Ripple; reqs: ReqRow[] }) {
     <div className="rp" aria-label={`Ripple from ${r.id} through ${r.analyses.length} analyses to ${r.requirements.length} requirements`}>
       <Col k="changed" d={0} more={0} items={[
         <Link key="c" to={r.kind === "param" ? `/parameters/${enc(r.id)}` : "/stale"} className="rp-node rp-origin">
-          <b>{r.kind === "param" ? pLabel(L, r.id) : r.id.split("/").pop()}</b>
+          <b>{r.kind === "param" ? pLabel(L, r.id) : fLabel(L, r.id)}</b>
           {r.kind === "param" && <span className="num">{fmtQ(r.from as number, r.unit)} → {fmtQ(r.to as number, r.unit)}</span>}
         </Link>,
       ]} />
@@ -47,7 +47,7 @@ export function RippleHero({ r, reqs }: { r: Ripple; reqs: ReqRow[] }) {
   const L = useLabels();
   const live = r.state === "live";
   const who = r.actor?.replace(/^(person|agent):/, "");
-  const what = r.kind === "param" ? pLabel(L, r.id) : r.id.split("/").pop();
+  const what = r.kind === "param" ? pLabel(L, r.id) : fLabel(L, r.id);
   return (
     <section className={`hero ${live ? "live" : "resolved"}`}>
       <div className="hero-story">
@@ -59,7 +59,7 @@ export function RippleHero({ r, reqs }: { r: Ripple; reqs: ReqRow[] }) {
         <p className="hero-sentence">
           {r.kind === "param"
             ? <><b>{what}</b> changed from <b className="num">{fmtQ(r.from as number, r.unit)}</b> to <b className="num">{fmtQ(r.to as number, r.unit)}</b>. </>
-            : <>The file <b>{what}</b> changed. </>}
+            : <>The <b>{what}</b> changed. </>}
           {live
             ? <>{plural(r.analyses.length, "analysis", "analyses")} now need a re-run, so the evidence for {plural(r.requirements.length, "requirement")} is out of date until they do.</>
             : <>{plural(r.analyses.length, "analysis", "analyses")} were re-run and {plural(r.requirements.length, "requirement")} re-checked.</>}
@@ -68,7 +68,7 @@ export function RippleHero({ r, reqs }: { r: Ripple; reqs: ReqRow[] }) {
         <div className="hero-actions">
           {live && <Link to="/" className="btn primary">See what to do next</Link>}
           <Link to={`/graph?node=${enc(r.node)}`} className="btn">Show it in the full graph</Link>
-          {r.others.length > 0 && <span className="faint small">also changed: {r.others.map((o) => (L?.params[o]?.label ?? o.split("/").pop())).join(", ")}</span>}
+          {r.others.length > 0 && <span className="faint small">also changed: {r.others.map((o) => (L?.params[o]?.label ?? fLabel(L, o))).join(", ")}</span>}
         </div>
         <span className="sr-only">{fmt(r.outputs.length)} results affected</span>
       </div>

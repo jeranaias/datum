@@ -10,6 +10,7 @@ export interface Labels {
   params: Record<string, { label: string; unit: string; owner: string }>;
   analyses: Record<string, { label: string; owner: string; baseline: string | null }>;
   requirements: Record<string, { label: string; provisional: string }>;
+  files?: Record<string, string>;
 }
 export const LabelsContext = createContext<Labels | null>(null);
 export function useLabels(): Labels | null { return useContext(LabelsContext); }
@@ -29,6 +30,8 @@ export function humanise(id: string): string {
 export function pLabel(L: Labels | null, id: string): string { return L?.params[id]?.label ?? humanise(id); }
 export function aLabel(L: Labels | null, id: string): string { return L?.analyses[id]?.label ?? humanise(id); }
 export function rLabel(L: Labels | null, id: string): string { return L?.requirements[id]?.label ?? id; }
+/** A file's description ("aerodynamic model"); the file name only when nobody labelled it. */
+export function fLabel(L: Labels | null, path: string): string { return L?.files?.[path] ?? path.split("/").pop() ?? path; }
 
 /** A name for an id: the label first, the id small beside it (or only in the tooltip with `quiet`). */
 export function Name({ kind, id, quiet, link = true }: { kind: "p" | "a" | "r"; id: string; quiet?: boolean; link?: boolean }) {
