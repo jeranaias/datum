@@ -1,13 +1,14 @@
 import { useMemo, useState } from "react";
 import { changed, post, useApi } from "../api";
 import { Link, enc, setQuery, useLocation } from "../router";
-import { date, fmt, signed } from "../format";
+import { fmt, signed } from "../format";
 import type { ReqDetail, ReqRow, ReqStatus } from "../types";
 import {
-  ActorTag, Chip, Empty, ErrorBox, KV, PageHead, Panel, SearchBox, Seg, Skeleton, Stats, Tag, useToast,
+  Chip, Empty, ErrorBox, KV, PageHead, Panel, SearchBox, Seg, Skeleton, Stats, Tag, useToast,
 } from "../components/ui";
 import { Gauge, HistoryChart, MarginBar, type HPoint, type HRef } from "../components/charts";
 import { ChangeDialog, ConfirmDialog, PlanDialog, RecordDialog } from "../components/Actions";
+import { EvidenceChain } from "../components/EvidenceChain";
 import { fmtQ, REQ_WORD, Word } from "../human";
 import { navigate } from "../router";
 
@@ -145,6 +146,7 @@ export function RequirementDetail({ id }: { id: string }) {
             ["Threshold", r.threshold !== null ? <span className="num">{r.threshold_ref ? <>{r.threshold_ref} = </> : null}{fmtQ(r.threshold, r.unit)}</span> : "–"],
             ...(r.provisional ? [["Threshold status", <b>{r.provisional}</b>] as [React.ReactNode, React.ReactNode]] : []),
             ["Margin", r.margin.text],
+            ...(r.what_turns_green ? [[r.status === "pass" ? "Margin status" : "What turns it green", <b>{r.what_turns_green}</b>] as [React.ReactNode, React.ReactNode]] : []),
             ["Notes", r.notes || <span className="faint">–</span>],
           ]} />
           <div className="legend-box">
@@ -156,73 +158,17 @@ export function RequirementDetail({ id }: { id: string }) {
         </Panel>
       </div>
 
-      <Panel title="Evidence chain" right={<span className="faint">requirement → runs → inputs → parameters</span>}>
-        {r.chain.length === 0 && r.evidence.length === 0 ? <Empty title="No evidence yet">Attach a test report below, or define an expression that a run produces.</Empty> : null}
-        {r.chain.length > 0 && (
-          <div className="chain">
-            <div className="ch-col">
-              <div className={`ch-node req t-${r.status}`}>
-                <span className="ch-k">requirement</span>
-                <b className="num">{r.id}</b>
-                <span className="num">{fmt(r.value)} {r.unit}</span>
-                <Chip status={r.status} small />
-              </div>
-            </div>
-            <div className="ch-links">
-              {r.chain.map((c) => (
-                <div key={c.param} className="ch-row">
-                  <div className="ch-arrow" />
-                  <Link to={`/parameters/${enc(c.param)}`} className={`ch-node param`}>
-                    <span className="ch-k">value</span>
-                    <b className="num">{c.param}</b>
-                    <span className="num">{fmt(c.value)} {c.unit}</span>
-                  </Link>
-                  <div className="ch-arrow" />
-                  {c.run ? (
-                    <Link to={`/runs/${enc(c.run.id)}`} className={`ch-node run t-${c.status}`}>
-                      <span className="ch-k">run of {c.owner}</span>
-                      <b className="num">{c.run.id}</b>
-                      <span className="ch-meta"><ActorTag actor={c.run.actor} compact /> <span className="faint">{date(c.run.time)}</span></span>
-                      <Chip status={c.status} small />
-                    </Link>
-                  ) : (
-                    <div className="ch-node run t-input"><span className="ch-k">design input</span><b>{c.owner}</b></div>
-                  )}
-                  {c.inputs.length > 0 && <div className="ch-arrow" />}
-                  {c.inputs.length > 0 && (
-                    <div className="ch-inputs">
-                      {c.inputs.map((i) => (
-                        <Link key={i.name} to={i.kind === "file" ? `/analyses/${enc(c.owner)}` : `/parameters/${enc(i.name)}`} className={`ch-in s-${i.status}`} title={i.detail}>
-                          <span className="ch-in-n num">{i.name}</span>
-                          <span className="ch-in-v num">
-                            {i.kind === "file" ? (i.status === "ok" ? "hash matches" : i.detail) :
-                              i.status === "stale" ? <>used {fmt(i.used)} <b>→ now {fmt(i.current)}</b></> : <>{fmt(i.used)} {i.unit}</>}
-                          </span>
-                          <span className={`ch-in-s ${i.status}`} />
-                        </Link>
-                      ))}
-                      {c.causes.length > 0 && <div className="ch-cause warn-text">upstream stale: {c.causes.join(", ")}</div>}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-        {r.evidence.length > 0 && (
-          <div className="ev-list">
-            {r.evidence.map((e) => (
-              <div key={e.id} className="ev-item">
-                <Chip status={e.result} small />
-                <b className="num">{e.id}</b>
-                <span>{e.note}</span>
-                {e.file && <span className="num faint">{e.file}</span>}
-                <span className="spacer" />
-                <ActorTag actor={e.actor} compact /><span className="faint">{date(e.time)}</span>
-              </div>
-            ))}
-          </div>
-        )}
+      {r.failures && r.failures.length > 0 && (
+        <Panel title={`Failing checks (${r.failures.length})`} className="fail-panel"
+          right={r.sources[0]?.run && <Link to={`/runs/${enc(r.sources[0].run)}`} className="btn ghost small">Open backing run {r.sources[0].run}</Link>}>
+          <ul className="fail-list">
+            {r.failures.map((f, i) => <li key={i}>{f.text}</li>)}
+          </ul>
+        </Panel>
+      )}
+
+      <Panel title="Evidence chain" right={<span className="faint">requirement → analysis run → input files &amp; values → issue</span>}>
+        <EvidenceChain req={r} chain={r.chain} evidence={r.evidence} />
       </Panel>
 
       <div className="detail-grid">

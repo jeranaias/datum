@@ -5,7 +5,7 @@ import pytest
 import yaml
 
 from datum.engine import compare
-from datum.model import Actor, Requirement, Tolerance, set_clock
+from datum.model import Requirement, Tolerance, set_clock
 from datum.pack import render
 from datum.store import DatumError
 

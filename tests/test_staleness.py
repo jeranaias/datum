@@ -118,7 +118,6 @@ def test_unrecorded_input_unknown_then_order_stale(chain):
 
 
 def test_artefact_older_than_input_is_order_stale(chain):
-    from datum.store import Store
     import yaml
     path = chain.store.dir / "analyses.yaml"
     data = yaml.safe_load(path.read_text())

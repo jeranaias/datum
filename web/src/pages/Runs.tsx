@@ -80,7 +80,10 @@ export function RunDetail({ id }: { id: string }) {
               ))}
               {r.files.map((f) => (
                 <tr key={f.path} className={f.status !== "ok" ? "changed" : ""}>
-                  <td className="num strong">{f.path}</td>
+                  <td>
+                    <span className="strong">{f.label || f.path}</span>
+                    {f.label && f.label !== f.path && <span className="nm-id num"> {f.path}</span>}
+                  </td>
                   <td className="r"><Hash value={f.used} n={12} /></td>
                   <td className="r">{f.status === "ok" ? <Hash value={f.current} n={12} /> : <span className="diff-new"><Hash value={f.current} n={12} /></span>}</td>
                   <td className="num faint">sha256</td>

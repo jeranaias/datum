@@ -108,7 +108,8 @@ export function App() {
       <ActingContext.Provider value={acting}>
       <LabelsContext.Provider value={summary.data?.labels ?? null}>
         <div className="app">
-          <div className="appbar">
+          <a href="#main-content" className="skip-link">Skip to main content</a>
+          <header className="appbar">
             <Link to="/" className="brand" title="Next actions">
               <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
                 <rect x="1.5" y="1.5" width="15" height="15" rx="3.5" fill="none" stroke="currentColor" strokeWidth="1.3" opacity="0.5" />
@@ -159,18 +160,18 @@ export function App() {
               <input value={name} aria-label="Name" aria-invalid={!!problem}
                 onChange={(e) => { setName(e.target.value); try { localStorage.setItem(NAME_KEY, e.target.value); } catch { /* blocked */ } }}
                 onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") (e.target as HTMLInputElement).blur(); }} />
-            </label>
-          </div>
+              </label>
+          </header>
           {summary.error && !summary.data && (
             <div className="banner err">The Datum API is not reachable ({summary.error}). Start it with <code>datum serve</code>.</div>
           )}
-          <div className="main" onClick={(e) => {
+          <main id="main-content" className="main" onClick={(e) => {
             // plain <a href="/..."> inside rendered text: keep it in the app
             const a = (e.target as HTMLElement).closest("a");
             if (a && a.getAttribute("href")?.startsWith("/") && !a.hasAttribute("download") && !a.target && !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey) {
               e.preventDefault(); navigate(a.getAttribute("href")!);
             }
-          }}>{page}</div>
+          }}>{page}</main>
           {toast && <div className={`toast${toast.err ? " err" : ""}`} role="status">{toast.msg}</div>}
           <Intro />
         </div>

@@ -4,10 +4,11 @@ import { Link, enc, setQuery } from "../router";
 import { date, fmt, plural } from "../format";
 import type { AnalysisDetail, Graph, GraphNode, ParamDetail, ReqDetail, Summary } from "../types";
 import { ActorTag, Chip, Dialog, ErrorBox, KV, Skeleton, Tag } from "../components/ui";
-import { RippleHero } from "../components/Ripple";
+import { RippleHero, simulateRipple } from "../components/Ripple";
 import { DepGraph } from "../components/Graph";
 import { Gauge, Spark } from "../components/charts";
 import { RerunButton } from "./Stale";
+import { aLabel, pLabel, useLabels } from "../human";
 
 export function GraphPage({ focus }: { focus: string | null }) {
   const { data, error } = useApi<Graph>("/graph");
@@ -15,30 +16,38 @@ export function GraphPage({ focus }: { focus: string | null }) {
   const [explain, setExplain] = useState(false);
   const [q, setQ] = useState("");
   const selected = useMemo(() => data?.nodes.find((n) => n.id === focus) ?? null, [data, focus]);
+  const rippleDepth = useMemo(() => {
+    if (!data) return undefined;
+    if (selected && (selected.kind === "input" || selected.kind === "file")) {
+      return simulateRipple(data, selected.id)?.depth;
+    }
+    if (sum.data?.ripple?.state === "live") return sum.data.ripple.depth;
+    return undefined;
+  }, [data, selected, sum.data]);
   if (error && !data) return <div className="page"><ErrorBox error={error} /></div>;
   if (!data) return <div className="page"><Skeleton /></div>;
   const counts = data.nodes.reduce<Record<string, number>>((a, n) => { a[n.kind] = (a[n.kind] ?? 0) + 1; return a; }, {});
-  const staleN = data.nodes.filter((n) => (n.kind === "analysis") && n.status !== "ok").length;
-  const hits = q ? data.nodes.filter((n) => n.label.toLowerCase().includes(q.toLowerCase())).slice(0, 8) : [];
+  const staleN = data.nodes.filter((n) => n.kind === "analysis" && n.status !== "ok" && n.status !== "baseline").length;
+  const hits = q ? data.nodes.filter((n) => `${n.label} ${n.ref} ${n.sub}`.toLowerCase().includes(q.toLowerCase())).slice(0, 8) : [];
   return (
     <div className={`split graph-split${selected ? " has-side" : ""}`}>
       <div className="left viewport">
-        {explain && sum.data?.ripple && (
+        {explain && sum.data && (
           <Dialog title="How one change spreads" wide onClose={() => setExplain(false)}>
-            <RippleHero r={sum.data.ripple} reqs={sum.data.requirements} />
+            <RippleHero r={sum.data.ripple} reqs={sum.data.requirements} graph={data} />
           </Dialog>
         )}
-        <DepGraph graph={data} selected={focus} onSelect={(n) => setQuery("node", n ? n.id : null)} focusKey={String(data.nodes.length)} />
+        <DepGraph graph={data} selected={focus} ripple={rippleDepth} onSelect={(n) => setQuery("node", n ? n.id : null)} focusKey={String(data.nodes.length)} />
         <div className="viewer-hud">
           <div className="hud-row">
             <div className="hud-box">
               <b>Dependency graph</b>
               <span className="faint">{plural(counts.input ?? 0, "input")} · {plural(counts.analysis ?? 0, "analysis", "analyses")} · {plural(counts.output ?? 0, "output")} · {plural(counts.requirement ?? 0, "requirement")}</span>
             </div>
-            {sum.data?.ripple && <button className="btn small" onClick={() => setExplain(true)}>How one change spreads</button>}
+            {sum.data && <button className="btn small" onClick={() => setExplain(true)}>How one change spreads</button>}
             <label className="searchbox hud-search">
               <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="5.6" cy="5.6" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.3" /><path d="M8.8 8.8l3 3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a node" />
+              <input value={q} aria-label="Find a node in the dependency graph" onChange={(e) => setQ(e.target.value)} placeholder="Find a node" />
               {hits.length > 0 && (
                 <div className="hud-hits">
                   {hits.map((h) => <button key={h.id} onClick={() => { setQuery("node", h.id); setQ(""); }}><span className={`kd k-${h.kind}`} />{h.label}<span className="faint">{h.kind}</span></button>)}
@@ -88,6 +97,7 @@ function SidePanel({ node, onClose }: { node: GraphNode; onClose: () => void }) 
 
 function AnalysisSide({ name }: { name: string }) {
   const { data } = useApi<AnalysisDetail>(`/analyses/${enc(name)}`);
+  const L = useLabels();
   if (!data) return <div className="side-b"><Skeleton rows={4} /></div>;
   const stale = data.checks.filter((c) => c.status === "stale");
   return (
@@ -99,7 +109,7 @@ function AnalysisSide({ name }: { name: string }) {
         <div className="diffs">
           {stale.map((c) => (
             <div key={c.kind + c.name} className="diff">
-              <span className="num strong">{c.name}</span>
+              <span className="strong">{c.kind === "param" ? pLabel(L, c.name) : c.name}</span>
               <span className="faint small">{c.kind}</span>
               {c.kind === "param" ? <span className="num"><s>{fmt(c.used)}</s> → <b>{fmt(c.current)}</b></span> : <span className="small">{c.detail}</span>}
             </div>
@@ -125,17 +135,18 @@ function AnalysisSide({ name }: { name: string }) {
 
 function ParamSide({ id }: { id: string }) {
   const { data } = useApi<ParamDetail>(`/parameters/${enc(id)}`);
+  const L = useLabels();
   if (!data) return <div className="side-b"><Skeleton rows={4} /></div>;
   return (
     <div className="side-b">
       <div className="side-big"><span className="num">{fmt(data.value)}</span><span className="unit">{data.unit}</span></div>
       <div className="side-row"><Spark values={data.history.map((h) => h.value)} w={180} h={34} /><Link to={`/parameters/${enc(id)}`} className="btn small">Open parameter</Link></div>
-      <KV rows={[["Name", data.name || "–"], ["Owner", data.owner === "input" ? <Tag tone="accent">design input</Tag> : <Link to={`/analyses/${enc(data.owner)}`}>{data.owner}</Link>], ["Tolerance", data.tolerance.text], ["Changes", data.history.length]]} />
+      <KV rows={[["Name", data.name || "–"], ["Owner", data.owner === "input" ? <Tag tone="accent">design input</Tag> : <Link to={`/analyses/${enc(data.owner)}`}>{aLabel(L, data.owner)}</Link>], ["Tolerance", data.tolerance.text], ["Changes", data.history.length]]} />
       <h3>Consumers: used vs now</h3>
       <div className="diffs">
         {data.consumer_detail.map((c) => (
           <Link key={c.analysis} to={`/analyses/${enc(c.analysis)}`} className={`diff s-${c.check}`}>
-            <span className="num strong">{c.analysis}</span>
+            <span className="strong">{aLabel(L, c.analysis)}</span>
             <span className="num">{c.check === "stale" ? <><s>{fmt(c.used)}</s> → <b>{fmt(c.current)}</b></> : fmt(c.used)}</span>
             <Chip status={c.check === "ok" ? "ok" : c.check} small />
           </Link>

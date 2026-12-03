@@ -11,7 +11,7 @@ import type { Graph as G, GraphNode } from "../types";
 import { statusLabel, tone } from "./ui";
 
 const SIZE: Record<GraphNode["kind"], [number, number]> = {
-  input: [184, 58], file: [184, 56], analysis: [216, 66], output: [184, 58], requirement: [204, 62],
+  input: [224, 72], file: [228, 72], analysis: [244, 78], output: [224, 72], requirement: [242, 78],
 };
 
 const KIND_LABEL: Record<GraphNode["kind"], string> = {
@@ -45,7 +45,7 @@ const nodeTypes = { d: DNode };
 
 export function layout(g: G, compact = false): { nodes: Node<NData>[]; edges: Edge[] } {
   const dg = new dagre.graphlib.Graph();
-  dg.setGraph({ rankdir: "LR", nodesep: compact ? 10 : 18, ranksep: compact ? 60 : 90, marginx: 20, marginy: 20 });
+  dg.setGraph({ rankdir: "LR", nodesep: compact ? 12 : 22, ranksep: compact ? 64 : 96, marginx: 24, marginy: 24 });
   dg.setDefaultEdgeLabel(() => ({}));
   for (const n of g.nodes) {
     const [w, h] = SIZE[n.kind];
@@ -123,7 +123,7 @@ function Inner({ graph, selected, onSelect, compact, focusKey, ripple }: Props) 
       if (!compact && !fitIds && rf.getZoom() < LEGIBLE) {
         const ns = base.nodes;
         const xs = ns.map((n) => n.position.x), ys = ns.map((n) => n.position.y);
-        const stale = ns.filter((n) => n.data.kind === "analysis" && n.data.status !== "ok");
+        const stale = ns.filter((n) => n.data.kind === "analysis" && n.data.status !== "ok" && n.data.status !== "baseline");
         const focus = stale.length ? stale : ns;
         const cx = focus.reduce((a, n) => a + n.position.x + (n.width ?? 0) / 2, 0) / focus.length;
         const cy = (Math.min(...ys) + Math.max(...ys)) / 2;

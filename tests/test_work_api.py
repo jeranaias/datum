@@ -137,3 +137,33 @@ def test_failure_text_uses_a_true_minus():
     from datum.api.work import failure_text
     from datum.model import Failure
     assert failure_text(Failure(label="x", value=-1.5, error="+5 %")) == "x: found −1.5, +5 %"
+
+
+def test_requirement_chain_issues_what_turns_green_and_graph_labels(chain):
+    import yaml
+
+    p = chain.store.dir / "analyses.yaml"
+    an = yaml.safe_load(p.read_text(encoding="utf-8"))
+    an[0]["file_labels"] = {"data/in.txt": "wing geometry"}
+    write_yaml(p, an)
+    record_all(chain)
+    c = TestClient(create_app(chain.root, web_dist=False))
+    # Ready sentence links to /issues/freeze (not /issues/new)
+    h = c.get("/api/home").json()
+    assert h["sentence"]["ready"] is True and h["sentence"]["parts"][0]["link"] == "/issues/freeze"
+    # Freeze issue A.1 and verify chain includes issue + file label
+    assert c.post("/api/issues", json={"name": "A.1"}, headers=PERSON).status_code == 200
+    r1 = c.get("/api/requirements/R1").json()
+    assert r1["what_turns_green"].startswith("Met with")
+    assert r1["chain"][0]["issues"] == ["A.1"]
+    # Graph uses human file labels
+    g = c.get("/api/graph").json()
+    fnode = next(n for n in g["nodes"] if n["kind"] == "file")
+    assert fnode["label"] == "wing geometry" and fnode["sub"] == "data/in.txt"
+    # Failing requirement explains what turns it green
+    c.post("/api/parameters/a", json={"value": 50.0, "reason": "heavy"}, headers=PERSON)
+    r1_stale = c.get("/api/requirements/R1").json()
+    assert "Re-run" in r1_stale["what_turns_green"]
+    record_all(chain)
+    r1_fail = c.get("/api/requirements/R1").json()
+    assert r1_fail["status"] == "fail" and "Reduce by" in r1_fail["what_turns_green"]

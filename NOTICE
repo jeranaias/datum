@@ -4,8 +4,10 @@ Copyright 2026 The Datum contributors
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
 It depends on third-party software distributed under their own licenses:
-pydantic (MIT), Typer (MIT), PyYAML (MIT) and, optionally, openpyxl (MIT)
-for the Excel adapter. None of their code is included in this repository.
+pydantic (MIT), Typer (MIT), PyYAML (MIT), and optionally openpyxl (MIT) for
+the Excel adapter, FastAPI (MIT) and uvicorn (BSD-3-Clause) for `datum serve`,
+and React, Vite, @xyflow/react, @tanstack/react-table and @dagrejs/dagre (all
+MIT) in the web UI. None of their source code is committed in this repository.
 
 The example project in examples/ is fictional. Its names, numbers and
 analyses are invented for demonstration and describe no real product.

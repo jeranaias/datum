@@ -82,9 +82,9 @@ datum -C .demo/delta_uav serve --port 8851   # http://127.0.0.1:8851/
 
 | page | what it shows |
 |---|---|
-| Next actions (home) | one sentence on whether the next issue can be signed off, each part a link; a prioritised work queue (requirements not met, then out-of-date evidence, then what only a person can do, then housekeeping), each card saying what, why and who with one main button; requirements at a glance; what changed since the last issue, in sentences |
-| Requirements | plain status words and margin bars; each requirement opens with Met? / Why / What next, then a gauge, the evidence chain (requirement, value, run, inputs), history over issues and its verification method |
-| Graph | "How one change spreads" explainer, and the interactive dependency graph (pan, zoom, layered layout, stale edges in amber); the side panel shows used vs now, the runs and a re-run button |
+| Next actions (home) | one status sentence on whether the next issue can be signed off; the live ripple hero (what goes stale when an input changes, plus an interactive "Try changing" preview); a prioritised work queue; requirement cards with pass/fail, margin bars, failing checks and what turns each green; an interactive evidence chain (`requirement -> analysis run -> input files -> issue`); and balanced run history and what-changed feeds |
+| Requirements | plain status words and margin bars; each requirement opens with Met? / Why / What next, then a gauge, failing checks (when recorded), the 4-stage evidence chain (`requirement -> analysis run -> input files -> issue`), history over issues and its verification method |
+| Graph | "How one change spreads" explainer, and the interactive dependency graph (pan, zoom, layered layout with 2-line wrapped human labels, stale edges in amber); the side panel shows used vs now, the runs and a re-run button |
 | Parameters | the register with sparklines; each parameter has a history chart with run and issue markers, every consumer with the value it used, and its tolerance |
 | Analyses | command, consumes and produces, a runs timeline and the latest outputs |
 | Runs | inputs used vs current with changes highlighted, outputs, hashes, actor and model, duration and the captured log |
@@ -93,23 +93,18 @@ datum -C .demo/delta_uav serve --port 8851   # http://127.0.0.1:8851/
 | Issues | manifest, waivers and requirement status at freeze; the freeze form shows its pre-checks and refuses with reasons |
 | Trade | two issues or variants side by side against the requirements, with deltas |
 
-![Home: whether the next issue can be signed off, and the work queue that gets it there](docs/screenshots/home.png)
+![Home: status sentence, live change ripple, and the prioritised work queue](docs/screenshots/home.png)
 
-The home page is a work queue. It answers "what should I do next, and why?" before anything else:
-one sentence on whether the next issue can be signed off, then the actions that would get it there,
-in priority order, each with the requirements it affects, who should do it and one obvious button.
-Buttons open guided panels (a re-run plan, a record-a-result form with file drop, a confirm dialog)
-rather than dead ends. Labels are human names with ids shown small; a "?" in the bar opens a
-glossary, and first-time visitors get a short dismissible intro.
+The home page tells the full readiness story in one flow: one sentence on whether the next issue can be signed off, the **live ripple** showing what goes stale when an input changes (with an interactive "Try changing" simulator for demos), the prioritised **work queue**, **requirement cards** showing pass/fail and what turns each green, an interactive **evidence chain** (`requirement -> analysis run -> input files -> issue`), and balanced **run history** and **what changed** panels. Buttons open guided panels (a re-run plan, a record-a-result form with file drop, a confirm dialog) rather than dead ends. Labels are human names with ids shown small; a "?" in the bar opens a glossary, and first-time visitors get a short dismissible intro.
 
 | | |
 |---|---|
+| ![Requirement cards and live evidence chain](docs/screenshots/dashboard-evidence.png) | ![Live ripple preview](docs/screenshots/ripple-explainer.png) |
+| Dashboard: requirement cards ("what turns it green") and 4-stage evidence chain | Live ripple preview: see what goes stale if any input changes |
 | ![Requirement detail](docs/screenshots/requirement-detail.png) | ![Record a new result](docs/screenshots/record-result.png) |
 | Requirement: Met? / Why / What next, then the gauge and evidence chain | Record a new result: drop a file or type the values |
-| ![Needs re-run](docs/screenshots/stale.png) | ![How one change spreads](docs/screenshots/ripple-explainer.png) |
-| Needs re-run: what is out of date and why | How one change spreads (on the Graph page) |
-| ![Dependency graph](docs/screenshots/graph-selected.png) | ![Input matrix](docs/screenshots/stale-matrix.png) |
-| Graph, with an analysis selected | Advanced: the analysis-by-input matrix |
+| ![Needs re-run](docs/screenshots/stale.png) | ![Dependency graph](docs/screenshots/graph-selected.png) |
+| Needs re-run: what is out of date and why | Graph, with an analysis selected and human labels |
 | ![Re-run plan](docs/screenshots/rerun-plan-dialog.png) | ![Human-only refusal](docs/screenshots/human-only-refusal.png) |
 | Re-run: the dry-run plan before anything runs | An agent trying to approve a decision is refused |
 | ![Run detail](docs/screenshots/run-detail.png) | ![Trade view](docs/screenshots/trade.png) |
@@ -173,8 +168,17 @@ datum status                   # dashboard summary
 | `datum index` | rebuild the optional SQLite index from the files |
 | `datum variant [NAME]` | show or switch the active variant |
 | `datum serve [--port 8851]` | the local web app and JSON API (needs the `web` extra and a built `web/dist`) |
+| `datum mcp` | zero-dependency JSON-RPC stdio MCP server for AI agents (read, rerun, record, propose; approve/issue stay human-only) |
 
 Set who is acting with `--actor person:NAME`, `--actor agent:NAME:MODEL` or `DATUM_ACTOR`.
+
+### MCP server for AI agents
+
+`datum --actor agent:design-bot:model-name mcp` starts a local stdio JSON-RPC 2.0 MCP server over the
+same `datum.service.Datum` layer with zero extra dependencies. It exposes six agent-safe tools:
+`what_is_stale`, `claim_rerun` (dry run by default), `record_run`, `propose_decision`,
+`check_requirement` and `get_parameter`. Approving decisions and freezing issues are deliberately not
+exposed as MCP tools — those remain human-only.
 
 ## The run contract
 
@@ -265,12 +269,12 @@ Phase 2. The two share a look so they feel like one family.
 - **Phase 1 (this release):** data model and plain-file store, run contract and Python helper,
   staleness engine, requirements and evidence, decisions, issue freeze, CLI, static HTML report,
   five adapters, the fictional delta UAV example.
-- **Phase 2 (in progress):** the local web app (done: ten pages, JSON API, human-only actions
-  enforced server-side, variant-aware runs). Next: an **MCP server**
-  exposing the same operations to agents (`what_is_stale`, `record_run`, `propose_decision`,
-  `check_requirement`, ...), with approval and issue still human-only. The OpenTraveler hand-off.
-  Domain packs for vessels and production cells. More adapters (sim logs, FEA margins, CAD mass
-  properties).
+- **Phase 2 (in progress):** the local web app (done: ten pages, JSON API, live ripple simulator,
+  4-stage evidence chain, human-only actions enforced server-side, variant-aware runs) and the
+  zero-dependency stdio **MCP server** (`datum mcp`: `what_is_stale`, `claim_rerun`, `record_run`,
+  `propose_decision`, `check_requirement`, `get_parameter`, with approval and issue still
+  human-only). Next: the OpenTraveler hand-off, domain packs for vessels and production cells, and
+  more adapters (sim logs, FEA margins, CAD mass properties).
 - **Phase 3:** trade studies across variants, sensitivity sweeps from recorded runs, runner CPU
   budgets and queues. (The issue evidence pack was pulled forward and ships now.)
 

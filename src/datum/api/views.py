@@ -77,7 +77,8 @@ def graph(s: State) -> dict:
     def edge(a: str, b: str, stale: bool) -> None:
         edges.append({"id": f"{a}->{b}", "source": a, "target": b, "stale": stale})
 
-    from .work import alabel, fmt_q, plabel
+    from .work import alabel, file_labels, fmt_q, plabel
+    fl = file_labels(s)
 
     def pv(v, p) -> str:
         return fmt_q(v, p.unit if p else "")
@@ -85,23 +86,24 @@ def graph(s: State) -> dict:
     for n in s.order:
         a = s.analyses[n]
         st = s.analysis_states[n]
+        is_baseline = st.status == "baseline"
         node(f"a:{n}", "analysis", alabel(a), st.status, n, n)
-        stale_inputs = {c.name for c in st.checks if c.status == "stale"}
+        stale_inputs = set() if is_baseline else {c.name for c in st.checks if c.status == "stale"}
         for pid in a.consumes:
             p = s.params.get(pid)
             if p is None:
                 continue
             if p.owner == INPUT_OWNER or p.owner not in s.analyses:
                 node(f"p:{pid}", "input", plabel(p), "input", pv(p.current(s.project.active_variant), p), pid)
-            edge(f"p:{pid}", f"a:{n}", pid in stale_inputs or p.owner in st.causes)
+            edge(f"p:{pid}", f"a:{n}", (not is_baseline) and (pid in stale_inputs or p.owner in st.causes))
         for f in a.files:
-            node(f"f:{f}", "file", f.split("/")[-1], "file", f, f)
+            node(f"f:{f}", "file", fl.get(f, f.split("/")[-1]), "file", f, f)
             edge(f"f:{f}", f"a:{n}", f in stale_inputs)
         for pid in a.produces:
             p = s.params.get(pid)
             v = st.run.outputs.get(pid) if st.run else None
             node(f"p:{pid}", "output", plabel(p, pid), st.status, pv(v, p), pid)
-            edge(f"a:{n}", f"p:{pid}", st.is_stale)
+            edge(f"a:{n}", f"p:{pid}", st.is_stale and not is_baseline)
     for rid, res in s.results.items():
         node(f"r:{rid}", "requirement", res.req.title, res.status, res.req.describe(), rid)
         for src in res.sources:
@@ -247,18 +249,54 @@ def ripple(s: State, g: dict) -> dict | None:
 # --------------------------------------------------------------------------- requirements
 
 
+def _chain_for(s: State, res: engine.ReqResult) -> list[dict]:
+    """Evidence chain from requirement -> value -> analysis run -> input params & files -> frozen issue(s)."""
+    from . import work
+
+    fl = work.file_labels(s)
+    chain = []
+    for src in res.sources:
+        run = s.run_by_id(src.run) if src.run else None
+        st = s.analysis_states.get(src.owner)
+        inputs = []
+        if run and st:
+            for c in st.checks:
+                if c.kind in ("param", "file", "order"):
+                    is_file = "/" in c.name or c.kind == "file"
+                    label = fl.get(c.name, c.name.split("/")[-1]) if is_file else work.plabel(s.params.get(c.name), c.name)
+                    inputs.append({"name": c.name, "label": label, "kind": "file" if is_file else "param",
+                                   "used": c.used, "current": c.current, "status": c.status, "detail": c.detail,
+                                   "unit": _unit(s, c.name),
+                                   "owner": s.params[c.name].owner if c.name in s.params else None})
+        issues = [i.name for i in s.issues if run and run.id in i.runs.values()]
+        chain.append({"param": src.param, "param_label": work.plabel(s.params.get(src.param), src.param),
+                      "owner": src.owner,
+                      "owner_label": work.alabel(s.analyses.get(src.owner), src.owner) if src.owner in s.analyses else src.owner,
+                      "value": src.value, "unit": _unit(s, src.param),
+                      "status": src.status, "run": run_summary(run, s) if run else None, "inputs": inputs,
+                      "causes": st.causes if st else [], "issues": issues,
+                      "working_issue": s.project.working_issue})
+    return chain
+
+
 def req_row(res: engine.ReqResult, s: State) -> dict:
+    from . import work
+
     q = res.req
     t = res.threshold if res.threshold is not None else (q.threshold if isinstance(q.threshold, (int, float)) else None)
     band = q.margin.band(t) if t is not None else 0.0
+    fails = work._failures(s, res)
     return {"id": q.id, "title": q.title, "expression": q.expression, "op": q.op, "threshold": t,
             "threshold_ref": q.threshold_ref, "provisional": q.provisional,
             "unit": q.unit, "verification": q.verification, "margin": {**tol(q.margin, q.unit), "band": band},
             "describe": q.describe(), "status": res.status, "value": res.value, "slack": res.slack,
             "detail": res.detail, "notes": q.notes,
+            "what_turns_green": work.what_turns_green(s, res),
+            "failures": [{"text": work.failure_text(f), **f.model_dump()} for f in fails],
             "sources": [{"param": x.param, "owner": x.owner, "run": x.run, "value": x.value, "status": x.status,
                          "unit": _unit(s, x.param)} for x in res.sources],
-            "evidence": [evidence_j(e) for e in res.evidence]}
+            "evidence": [evidence_j(e) for e in res.evidence],
+            "chain": _chain_for(s, res)}
 
 
 def evidence_j(e: Evidence) -> dict:
@@ -280,22 +318,6 @@ def requirement_detail(s: State, rid: str) -> dict:
     out = req_row(res, s)
     from . import work
     out["story"] = work.requirement_story(s, rid)
-    chain = []
-    for src in res.sources:
-        run = s.run_by_id(src.run) if src.run else None
-        st = s.analysis_states.get(src.owner)
-        inputs = []
-        if run and st:
-            for c in st.checks:
-                if c.kind in ("param", "file", "order"):
-                    inputs.append({"name": c.name, "kind": "file" if "/" in c.name or c.kind == "file" else "param",
-                                   "used": c.used, "current": c.current, "status": c.status, "detail": c.detail,
-                                   "unit": _unit(s, c.name),
-                                   "owner": s.params[c.name].owner if c.name in s.params else None})
-        chain.append({"param": src.param, "owner": src.owner, "value": src.value, "unit": _unit(s, src.param),
-                      "status": src.status, "run": run_summary(run, s) if run else None, "inputs": inputs,
-                      "causes": st.causes if st else []})
-    out["chain"] = chain
     # history over issues: re-evaluate the expression from each issue's runs
     hist = []
     if res.req.expression:
@@ -413,13 +435,14 @@ def run_detail(s: State, run_id: str, store: Store) -> dict:
         status = compare(v, cur, p.tolerance) if p else "unknown"
         inputs.append({"name": k, "used": v, "current": cur, "unit": p.unit if p else "", "status": status,
                        "tolerance": p.tolerance.describe(p.unit) if p else "", "owner": p.owner if p else None})
+    from .work import failure_text, file_labels
+    fl = file_labels(s)
     files = []
     for path, h in r.files.items():
         fp = store.path(path)
         cur = sha256_file(fp) if fp.is_file() else None
-        files.append({"path": path, "used": norm_sha(h), "current": cur,
+        files.append({"path": path, "label": fl.get(path, path.split("/")[-1]), "used": norm_sha(h), "current": cur,
                       "status": "ok" if cur == norm_sha(h) else ("stale" if cur else "missing")})
-    from .work import failure_text
     out["failures"] = [{"text": failure_text(f), **f.model_dump()} for f in r.failures]
     out.update(inputs=inputs, files=files, command=r.command, exit_code=r.exit_code, notes=r.notes, log=r.log,
                outputs=[{"name": k, "value": v, "unit": _unit(s, k),

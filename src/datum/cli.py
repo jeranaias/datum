@@ -341,6 +341,18 @@ def serve(port: int = typer.Option(8851, "--port", "-p"), host: str = typer.Opti
     uvicorn.run(application, host=host, port=port, log_level="warning")
 
 
+@app.command()
+@_guard
+def mcp():
+    """Run the local MCP stdio server for AI agents (read, rerun, record, propose; approve/issue stay human-only)."""
+    from .mcp import serve_stdio
+
+    a = _actor()
+    if a.is_person and not _opts["actor"]:
+        a = Actor(kind="agent", name="mcp-agent", model="mcp")
+    serve_stdio(root=_d().root, actor=a)
+
+
 # --------------------------------------------------------------------------- decisions
 def _kv(items: list[str]) -> dict[str, Any]:
     out = {}

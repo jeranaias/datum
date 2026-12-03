@@ -39,19 +39,24 @@ export interface Evidence {
   id: string; requirement: string; result: string; file: string | null; sha256: string | null;
   run: string | null; note: string; actor: Actor; time: string;
 }
+export interface FailureItem {
+  text: string; label: string; error: string; output: string | null;
+  value?: Value; expected?: Value; unit?: string; value_label?: string; expected_label?: string;
+}
 export interface ReqRow {
   id: string; title: string; expression: string | null; op: string; threshold: number | null; unit: string;
   verification: string; margin: Tol & { band: number }; describe: string; status: ReqStatus;
   value: number | null; slack: number | null; detail: string; notes: string; sources: Source[]; evidence: Evidence[];
   threshold_ref: string | null; provisional: string;
+  what_turns_green?: string; failures?: FailureItem[]; chain?: ChainLink[];
 }
 export interface ChainInput {
-  name: string; kind: "param" | "file"; used: Value; current: Value; status: string; detail: string; unit: string;
+  name: string; label?: string; kind: "param" | "file"; used: Value; current: Value; status: string; detail: string; unit: string;
   owner: string | null;
 }
 export interface ChainLink {
-  param: string; owner: string; value: Value; unit: string; status: string; run: RunSummary | null;
-  inputs: ChainInput[]; causes: string[];
+  param: string; param_label?: string; owner: string; owner_label?: string; value: Value; unit: string; status: string; run: RunSummary | null;
+  inputs: ChainInput[]; causes: string[]; issues?: string[]; working_issue?: string;
 }
 export interface ReqStory {
   word: string; met: boolean; why: string; threshold_text: string; provisional: string;
@@ -99,7 +104,7 @@ export interface AnalysisDetail extends AnalysisRow {
 
 export interface RunDetail extends Omit<RunSummary, "outputs"> {
   inputs: { name: string; used: Value; current: Value; unit: string; status: string; tolerance: string; owner: string | null }[];
-  files: { path: string; used: string; current: string | null; status: string }[];
+  files: { path: string; label?: string; used: string; current: string | null; status: string }[];
   outputs: { name: string; value: Value; unit: string; owned: boolean }[];
   failures: { text: string; label: string; error: string; output: string | null }[];
   artefacts: { path: string; sha256: string }[];

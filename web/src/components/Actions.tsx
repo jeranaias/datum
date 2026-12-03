@@ -23,7 +23,7 @@ export const GROUP_TITLE: Record<string, [string, string]> = {
 };
 
 /** One card: what to do, why, who, and one obvious button. */
-export function ActionCard({ c, n }: { c: ActionCardData; n: number }) {
+export function ActionCard({ c, n, primaryCta = true }: { c: ActionCardData; n: number; primaryCta?: boolean }) {
   const [open, setOpen] = useState<ActionBtn["action"] | null>(null);
   const [showChanges, setShowChanges] = useState(false);
   const click = (b: ActionBtn) => {
@@ -54,7 +54,7 @@ export function ActionCard({ c, n }: { c: ActionCardData; n: number }) {
         </div>
       </div>
       <div className="act-btns">
-        <button className="btn primary" onClick={() => click(c.primary)}>{c.primary.label}</button>
+        <button className={`btn ${primaryCta ? "primary" : "accent-outline"}`} onClick={() => click(c.primary)}>{c.primary.label}</button>
         {c.secondary.map((b) => (
           <button key={b.label} className="btn" onClick={() => click(b)}>{b.action === "changes" && showChanges ? "Hide changes" : b.label}</button>
         ))}
@@ -196,7 +196,9 @@ export function RecordDialog({ analysis: initial, onClose }: { analysis: string;
         </label>
         <div className={`drop${drag ? " on" : ""}`} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files[0]; if (f) void take(f); }}
-          onClick={() => input.current?.click()} role="button" tabIndex={0}>
+          onClick={() => input.current?.click()}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.current?.click(); } }}
+          role="button" tabIndex={0} aria-label="Drop result file or choose file">
           <input ref={input} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void take(f); }} />
           {file ? <><b>{file.name}</b> <span className="faint">({Math.round(file.size / 1024)} kB)</span>
             <div className="small">{file.stanza ? "Datum run file: its values and inputs will be recorded as written." : "Kept with the run as its result file, with its hash."}</div></>

@@ -47,8 +47,9 @@ runs, three decisions and two issues, for working on the pages.
 | `src/datum/adapters/` | output readers: JSON path, CSV column, Excel name, OpenFOAM, key=value log |
 | `src/datum/report.py` | the static HTML report |
 | `src/datum/index.py` | the optional SQLite index |
-| `src/datum/api/` | FastAPI app (`app.py`) and the JSON view builders (`views.py`) behind `datum serve` |
-| `web/src/` | the web app: `pages/` (one file per section), `components/` (UI kit, charts, graph), `api.ts`, `router.tsx` |
+| `src/datum/api/` | FastAPI app (`app.py`), JSON view builders (`views.py`) and human work queue (`work.py`) behind `datum serve` |
+| `src/datum/mcp.py` | zero-dependency JSON-RPC stdio MCP server (`datum mcp`) over `service.py` |
+| `web/src/` | the web app: `pages/` (one file per section), `components/` (UI kit, charts, graph, ripple, evidence chain), `api.ts`, `router.tsx` |
 
 ## Rules of the road
 
@@ -60,10 +61,12 @@ runs, three decisions and two issues, for working on the pages.
 - **Humans approve, agents propose.** Approving a decision and issuing a configuration must
   stay human-only. Do not add a bypass.
 - **No real design data.** Examples and test fixtures must be fictional or synthetic. Never
-  commit a client's, employer's or partner's names, part numbers, values or file paths.
+  commit a client's, employer's or partner's names, part numbers, values, local file paths, personal
+  email addresses, or private session URLs.
 - **Adapters stay small:** one file, a `read(path, selector, **options)` function, and a test
   with synthetic data. No heavy dependencies in the core; optional ones go in an extra.
-- Keep the suite fast (seconds, not minutes) and green: `pytest -q`.
+- Keep the suite, linter and web build green before opening a PR:
+  `pytest -q`, `ruff check .`, and `(cd web && npm run typecheck && npm run build)`.
 
 ## Commit and pull request style
 

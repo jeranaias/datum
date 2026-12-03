@@ -1,14 +1,21 @@
-// Home: a work queue. What state the design is in (one sentence), what to do next (prioritised cards with
-// one obvious button each), the requirements at a glance, and what changed, in sentences.
-import { useState } from "react";
+// Demo-ready home dashboard:
+// 1. One clear readiness status sentence
+// 2. Live ripple hero (what goes stale when an input changes, plus interactive preview)
+// 3. Prioritised work queue (what to do next)
+// 4. Requirement cards with pass/fail, failures, margin bar, and what turns each green
+// 5. Interactive evidence chain (requirement -> analysis run -> input files -> issue)
+// 6. Balanced Run history & What changed panels (zero vertical gap)
+import { useMemo, useState } from "react";
 import { useApi } from "../api";
 import { Link, enc } from "../router";
-import { date, plural } from "../format";
-import type { Summary } from "../types";
-import { ErrorBox, Panel, Skeleton } from "../components/ui";
+import { date, duration, fmt, plural } from "../format";
+import type { ReqRow, ReqStatus, Summary } from "../types";
+import { ActorTag, Chip, ErrorBox, Panel, Seg, Skeleton, Tag } from "../components/ui";
 import { MarginBar } from "../components/charts";
 import { ActionCard, GROUP_TITLE, type ActionCardData } from "../components/Actions";
-import { fmtQ, Word } from "../human";
+import { EvidenceChain } from "../components/EvidenceChain";
+import { RippleHero } from "../components/Ripple";
+import { aLabel, fmtQ, pLabel, REQ_WORD, useLabels, Word } from "../human";
 
 interface Part { text: string; link: string; tone: string }
 interface ChangeGroup { kind: string; actor: string; time: string; text: string; note: string; link: string; items: { time: string; text: string; link: string; ref: string }[] }
@@ -61,55 +68,204 @@ function Changes({ groups, empty }: { groups: ChangeGroup[]; empty: string }) {
   );
 }
 
+function ReqCard({ r, traced, onTrace }: { r: ReqRow; traced: boolean; onTrace: () => void }) {
+  const fails = r.failures ?? [];
+  const runId = r.chain?.[0]?.run?.id;
+  const issues = r.chain?.[0]?.issues ?? [];
+  return (
+    <article className={`rcard s-${r.status}${traced ? " traced" : ""}`}>
+      <div className="rc-top">
+        <div className="rc-title">
+          <Link to={`/requirements/${enc(r.id)}`} className="plain strong">{r.title}</Link>
+          <span className="nm-id num">{r.id}</span>
+          {r.provisional && <span className="tag neutral small" title={r.provisional}>assumed</span>}
+        </div>
+        <Word of="req" status={r.status} small />
+      </div>
+      <div className="rc-vals">
+        <span className="rc-num num">{r.value !== null ? fmtQ(r.value, r.unit) : "–"}</span>
+        <span className="faint small">
+          {r.expression ? `req ${r.op} ${r.threshold_ref ? r.threshold_ref : fmtQ(r.threshold, r.unit)}` : `by ${r.verification}`}
+        </span>
+      </div>
+      <MarginBar value={r.value} threshold={r.threshold} band={r.margin.band} op={r.op} status={r.status} />
+      {fails.length > 0 && (
+        <ul className="rc-fails">
+          {fails.slice(0, 2).map((f, i) => <li key={i}>{f.text}</li>)}
+          {fails.length > 2 && <li className="faint">+{fails.length - 2} more failing checks</li>}
+        </ul>
+      )}
+      {r.what_turns_green && (
+        <div className={`rc-green s-${r.status}`}>
+          <span className="rc-green-k">{r.status === "pass" ? "Margin:" : "Turns green:"}</span>{" "}
+          <span>{r.what_turns_green}</span>
+        </div>
+      )}
+      <div className="rc-foot">
+        <span className="faint small num">
+          {runId ? <Link to={`/runs/${enc(runId)}`} className="faint">{runId}</Link> : r.verification}
+          {issues.length > 0 && <> · <Link to={`/issues/${enc(issues[issues.length - 1])}`} className="ok-text">Issue {issues[issues.length - 1]}</Link></>}
+        </span>
+        <div className="rc-links">
+          <button type="button" className={`btn ghost small${traced ? " on" : ""}`} aria-pressed={traced} onClick={onTrace}>
+            {traced ? "Tracing chain" : "Trace chain"}
+          </button>
+          <Link to={`/requirements/${enc(r.id)}`} className="small">Details →</Link>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 export function Dashboard() {
   const home = useApi<Home>("/home");
   const sum = useApi<Summary>("/summary");
+  const L = useLabels();
   const [earlier, setEarlier] = useState(false);
+  const [reqFilter, setReqFilter] = useState<"all" | ReqStatus>("all");
+  const [traceId, setTraceId] = useState<string | null>(null);
+
   const err = home.error ?? sum.error;
+  const reqs = useMemo(() => sum.data?.requirements ?? [], [sum.data]);
+
+  const defaultTrace = useMemo(() => {
+    const interesting = reqs.find((r) => (r.status === "fail" || r.status === "stale") && (r.chain?.length ?? 0) > 0)
+      ?? reqs.find((r) => (r.chain?.length ?? 0) > 0)
+      ?? reqs[0];
+    return interesting?.id ?? null;
+  }, [reqs]);
+
+  const activeReq = useMemo(() => {
+    const id = traceId ?? defaultTrace;
+    return reqs.find((r) => r.id === id) ?? reqs[0] ?? null;
+  }, [reqs, traceId, defaultTrace]);
+
+  const filteredReqs = useMemo(() => {
+    const order: Record<string, number> = { fail: 0, stale: 1, marginal: 2, unverified: 3, pass: 4 };
+    return reqs
+      .filter((r) => reqFilter === "all" || r.status === reqFilter)
+      .slice()
+      .sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
+  }, [reqs, reqFilter]);
+
   if (err && !home.data) return <div className="page"><ErrorBox error={err} /></div>;
   if (!home.data || !sum.data) return <div className="page"><Skeleton rows={10} /></div>;
+
   const h = home.data, s = sum.data;
   const groups = (["fail", "rerun", "person", "housekeeping"] as const).map((g) => [g, h.actions.filter((a) => a.group === g)] as const).filter(([, l]) => l.length);
   let n = 0;
   const c = h.sentence.counts;
+  const countReq = (st: ReqStatus) => reqs.filter((r) => r.status === st).length;
+
   return (
     <div className="page home">
       <div className="home-head">
         <div>
-          <div className="eyebrow">{s.project.name}{s.project.current_issue && <> · last issue <Link to={`/issues/${enc(s.project.current_issue)}`} className="num">{s.project.current_issue}</Link></>}</div>
+          <div className="eyebrow">{s.project.name}{s.project.current_issue && <> · last issue <Link to={`/issues/${enc(s.project.current_issue)}`} className="num">{s.project.current_issue}</Link></>} · variant <span className="num">{s.project.active_variant}</span></div>
           <h1 className="home-title">What to do next</h1>
         </div>
         <div className="home-score" title="Requirements met on up-to-date evidence">
           <b className="num">{c.met}</b><span>of {c.total} requirements met</span>
+          {c.not_met > 0 && <span className="tag err num">{c.not_met} not met</span>}
+          {c.out_of_date > 0 && <span className="tag warn num">{c.out_of_date} stale</span>}
         </div>
       </div>
+
       <Sentence s={h.sentence} />
 
+      <RippleHero r={s.ripple} reqs={s.requirements} graph={s.graph} onDashboard />
+
       <section className="queue" aria-label="Next actions">
-        {groups.length === 0 && <div className="act act-ok"><div className="act-body"><h3 className="act-title">Nothing to do: every requirement is met on up-to-date evidence.</h3>
-          <p className="muted">A person can sign off the next issue.</p></div><div className="act-btns"><Link to="/issues/freeze" className="btn primary">Sign off an issue</Link></div></div>}
+        {groups.length === 0 && (
+          <div className="act act-ok">
+            <div className="act-body">
+              <h3 className="act-title">Nothing to do: every requirement is met on up-to-date evidence.</h3>
+              <p className="muted">A person can sign off the next issue.</p>
+            </div>
+            <div className="act-btns"><Link to="/issues/freeze" className="btn primary">Sign off an issue</Link></div>
+          </div>
+        )}
         {groups.map(([g, list]) => (
           <div key={g} className="q-group" id={`group-${g}`}>
             <div className="q-head"><h2>{GROUP_TITLE[g][0]} <span className="q-n">{list.length}</span></h2><span className="faint">{GROUP_TITLE[g][1]}</span></div>
-            {list.map((a) => <ActionCard key={a.id} c={a} n={++n} />)}
+            {list.map((a) => <ActionCard key={a.id} c={a} n={++n} primaryCta={n === 1} />)}
           </div>
         ))}
       </section>
 
-      <div className="home-cols">
-        <Panel title="Requirements" right={<Link to="/requirements" className="btn ghost small">All requirements</Link>}>
-          <div className="req-list">
-            {s.requirements.map((r) => (
-              <Link key={r.id} to={`/requirements/${enc(r.id)}`} className="rq">
-                <span className="rq-t">{r.title}{r.provisional && <span className="tag neutral small" title={r.provisional}>assumed threshold</span>}</span>
-                <span className="rq-v num">{r.value !== null ? fmtQ(r.value, r.unit) : "–"}</span>
-                <MarginBar value={r.value} threshold={r.threshold} band={r.margin.band} op={r.op} status={r.status} />
-                <Word of="req" status={r.status} small />
-              </Link>
-            ))}
+      <Panel title="Requirements — status &amp; what turns each green" right={
+        <div className="rc-toolbar">
+          <Seg small value={reqFilter} onChange={setReqFilter} options={[
+            { v: "all", l: "All", n: reqs.length },
+            ...(countReq("fail") ? [{ v: "fail" as const, l: REQ_WORD.fail[0], n: countReq("fail") }] : []),
+            ...(countReq("stale") ? [{ v: "stale" as const, l: "Stale", n: countReq("stale") }] : []),
+            ...(countReq("marginal") ? [{ v: "marginal" as const, l: "Marginal", n: countReq("marginal") }] : []),
+            { v: "pass" as const, l: REQ_WORD.pass[0], n: countReq("pass") },
+          ]} />
+          <Link to="/requirements" className="btn ghost small">All requirements</Link>
+        </div>
+      }>
+        <div className="rc-grid">
+          {filteredReqs.map((r) => (
+            <ReqCard key={r.id} r={r} traced={activeReq?.id === r.id} onTrace={() => setTraceId(r.id)} />
+          ))}
+        </div>
+      </Panel>
+
+      {activeReq && (
+        <Panel title="Evidence chain" right={
+          <div className="rc-toolbar">
+            <label className="rp-sim">
+              <span className="faint small">Requirement:</span>
+              <select className="select small" aria-label="Select requirement to trace evidence chain"
+                value={activeReq.id} onChange={(e) => setTraceId(e.target.value)}>
+                {reqs.map((r) => (
+                  <option key={r.id} value={r.id}>{r.id} · {r.title} ({REQ_WORD[r.status]?.[0] ?? r.status})</option>
+                ))}
+              </select>
+            </label>
+            <Link to={`/requirements/${enc(activeReq.id)}`} className="btn ghost small">Full requirement</Link>
           </div>
+        }>
+          <p className="muted small ev-sub">
+            Live provenance from <b>requirement</b> → <b>analysis run</b> → <b>input files &amp; values</b> → <b>frozen issue</b>. Click any card above to switch.
+          </p>
+          <EvidenceChain req={activeReq} chain={activeReq.chain ?? []} evidence={activeReq.evidence} compact />
         </Panel>
-        <Panel title="What changed" right={<span className="faint small">newest first</span>}>
+      )}
+
+      <div className="home-cols">
+        <Panel title="Run history" className="home-col-panel" right={<Link to="/runs" className="btn ghost small">All {plural(s.counts.runs, "run")}</Link>}>
+          {s.latest_runs.length === 0 ? <p className="muted">No runs recorded yet.</p> : (
+            <ol className="run-hist">
+              {s.latest_runs.map((r) => (
+                <li key={r.id} className="rh-item">
+                  <div className="rh-head">
+                    <Link to={`/runs/${enc(r.id)}`} className="strong plain">{aLabel(L, r.analysis)}</Link>
+                    <Link to={`/runs/${enc(r.id)}`} className="nm-id num">{r.id}</Link>
+                    {r.variant && r.variant !== "baseline" && <Tag tone="accent">{r.variant}</Tag>}
+                    <span className="spacer" />
+                    <Chip status={r.status} small />
+                  </div>
+                  <div className="rh-meta">
+                    <ActorTag actor={r.actor} />
+                    <span className="faint small">{date(r.time)}</span>
+                    {r.duration_s !== null && <span className="faint small num">{duration(r.duration_s)}</span>}
+                    {r.issue && <span className="tag neutral small num">{r.issue}</span>}
+                  </div>
+                  {Object.keys(r.outputs).length > 0 && (
+                    <div className="rh-outs">
+                      {Object.entries(r.outputs).slice(0, 3).map(([k, v]) => (
+                        <span key={k} className="rh-out"><span className="faint">{pLabel(L, k)}:</span> <b className="num">{fmtQ(v, L?.params[k]?.unit) || fmt(v)}</b></span>
+                      ))}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+        </Panel>
+        <Panel title="What changed" className="home-col-panel" right={<span className="faint small">newest first</span>}>
           {h.changes.since_issue && <h3 className="chg-h">Since issue {h.changes.since_issue}{h.changes.since_issue_time && <span className="faint"> ({date(h.changes.since_issue_time)})</span>}</h3>}
           <Changes groups={h.changes.since} empty={h.changes.since_issue ? `Nothing has changed since ${h.changes.since_issue}.` : "Nothing recorded yet."} />
           {h.changes.earlier.length > 0 && (

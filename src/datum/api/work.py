@@ -283,6 +283,39 @@ def failure_text(f) -> str:
     return f"{f.label}: {body}" if body else f.label
 
 
+def what_turns_green(s: State, res: ReqResult) -> str:
+    """One plain sentence explaining what turns this requirement green (or confirming its margin)."""
+    q = res.req
+    thr = threshold_text(q, res, s)
+    if res.status == "pass":
+        if res.slack is not None and q.expression:
+            return f"Met with {fmt_q(abs(res.slack), q.unit)} to spare"
+        return "Met on up-to-date evidence"
+    if res.status == "marginal":
+        if res.slack is not None and q.expression:
+            return f"Met, inside margin band ({fmt_q(abs(res.slack), q.unit)} from threshold)"
+        return "Met, inside the margin band"
+    if res.status == "fail":
+        fails = _failures(s, res)
+        if fails:
+            n = len(fails)
+            return f"Fix {n} failing check{'s' if n != 1 else ''} (worst: {fails[0].label}) or revise threshold"
+        if res.slack is not None and q.expression:
+            gap = fmt_q(abs(res.slack), q.unit)
+            if q.op in ("<=", "<"):
+                return f"Reduce by {gap} ({thr}) or revise threshold"
+            if q.op in (">=", ">"):
+                return f"Increase by {gap} ({thr}) or revise threshold"
+        return "Change the design or revise the requirement threshold"
+    if res.status == "stale":
+        roots = [lower_first(alabel(s.analyses.get(r), r)) for r in _req_roots(res, s.analysis_states)]
+        base = f"Re-run {_list(roots, 3)} to refresh evidence" if roots else "Re-run the backing analysis"
+        return base + (" (not met on previous value)" if _would_fail(res) else "")
+    if q.expression is None:
+        return f"Attach {q.verification} evidence to verify"
+    return "Record a run for the backing analysis to verify"
+
+
 # --------------------------------------------------------------------------- the work queue
 def actions(s: State) -> list[dict]:
     states, results = s.analysis_states, s.results
@@ -475,7 +508,7 @@ def status_sentence(s: State, cards: list[dict]) -> dict:
         head = f"{target} is ready to sign off" if target != "The next issue" else "Ready to sign off"
         tail = f"all {total} requirements are met on up-to-date evidence" + (
             f"; {n_dec} decision{'s' if n_dec != 1 else ''} still open" if n_dec else "")
-        parts = [{"text": tail, "link": "/issues/new", "tone": "ok"}]
+        parts = [{"text": tail, "link": "/issues/freeze", "tone": "ok"}]
     else:
         head = f"{target} is not ready to sign off"
     met = sum(1 for r in res.values() if r.status in ("pass", "marginal"))
