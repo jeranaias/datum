@@ -4,16 +4,18 @@ Every screenshot and animation in this folder comes from a live run of `datum se
 
 | File | Route | Dimensions | What it shows |
 |---|---|---|---|
-| `hero-readiness.png` | `/readiness` | 1440×960 | 4-pillar Release Readiness wall (`Aircraft`, `Software & model`, `Drawings`, `Build & manufacturing`), progress rails, margin bars, hard-gate badge, and release-gate verdict |
-| `demo-walkthrough.gif` | 8-screen tour | 1200×750 | Animated tour from Next actions ripple -> 4-pillar readiness -> Evidence Drawer -> Needs re-run -> Dependency graph -> Decision awaiting approval -> Freeze & Audited Waiver -> Issue Evidence Pack |
-| `evidence-drawer.png` | `/readiness?req=M2` | 1440×960 | Slide-over Evidence Drawer showing failing physics checks and vertical 4-stage Evidence Chain |
+| `hero-readiness.png` | `/readiness` | 1440×900 | 4-pillar Release Readiness wall (`Aircraft`, `Software & model`, `Drawings`, `Build & manufacturing`), progress rails, margin bars, hard-gate badge, and release-gate verdict |
+| `demo-walkthrough.gif` | 10-screen tour | 1200×750 | Animated tour from Next actions ripple -> 4-pillar readiness -> Evidence Drawer -> Needs re-run -> Dependency graph -> Requirements -> Run provenance -> Decision awaiting approval -> Freeze & Audited Waiver -> Issue Evidence Pack |
+| `evidence-drawer.png` | `/readiness?req=M2` | 1440×900 | Slide-over Evidence Drawer showing failing physics checks and vertical 4-stage Evidence Chain |
 | `next-actions.png` | `/?nointro=1` | 1440×900 | Home / Next actions dashboard with 4-pillar readiness strip, live ripple hero, and prioritized work queue |
 | `needs-rerun.png` | `/stale` | 1440×900 | Plain-language staleness breakdown and one-click re-run plan |
-| `dependency-graph.png` | `/graph?node=a:mass_rollup` | 1440×900 | Layered React Flow dependency graph with amber stale paths and inspection side panel |
-| `requirement-detail.png` | `/requirements/R2` | 1440×900 | Requirement detail page: Met? / Why / Next summary, margin gauge, verification metadata, and evidence chain |
-| `decisions.png` | `/decisions/D-0003` | 1440×900 | Agent-proposed battery change awaiting human approval, with predicted staleness ripple |
+| `dependency-graph.png` | `/graph?node=a:mass_rollup` | 1440×900 | Layered React Flow dependency graph with amber stale paths, compact status badges, and inspection side panel |
+| `requirements-list.png` | `/requirements` | 1440×900 | Requirements register showing all 12 requirements with thresholds, inline margin bars, slack, and statuses |
+| `requirement-detail.png` | `/requirements/R2` | 1440×900 | Requirement detail page: Met? / Why / Next summary, radial margin gauge, verification metadata, and evidence chain |
+| `run-provenance.png` | `/runs/mass_rollup-0003` | 1440×900 | Run provenance: inputs used vs current (highlighting changed motor mass), input-file SHA-256 verification, actor, command, outputs, and captured log |
+| `decisions.png` | `/decisions/D-0003` | 1440×900 | Agent-proposed battery change awaiting human approval, with predicted staleness ripple and impacted requirements |
 | `freeze-waiver.png` | `/issues/freeze` | 1440×900 | 4-pillar release pre-checks blocking a clean freeze and the human-only Audited Waiver form |
 | `trade-compare.png` | `/trade?a=issue:A.2&b=variant:long_range` | 1440×900 | Side-by-side trade comparison of frozen Issue `A.2` against the `long_range` variant |
 | `evidence-pack.png` | `/api/issues/A.2/pack` | 1440×900 | Self-contained A4 HTML/PDF Issue Evidence Pack cover with manifest SHA-256 and pass/fail counters |
 
-All PNG files are palette-optimized (`optimize=True`, level 9) and verified to contain only core PNG chunks (`IHDR`, `PLTE`, `IDAT`, `IEND`).
+All PNG files are palette-optimized (`optimize=True`, level 9, `< 400 KB`) at a consistent `1440×900` dark-mode viewport and verified to contain only core PNG chunks (`IHDR`, `PLTE`, `IDAT`, `IEND`). `demo-walkthrough.gif` is `< 3 MB` with zero GIF comment blocks.

@@ -7,7 +7,7 @@ Datum tracks a hardware design's key parameters, analysis runs, verification evi
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![Local-first: plain files](https://img.shields.io/badge/storage-plain%20YAML%20%26%20JSON-2d6a4f)
 
-<img alt="Datum 4-pillar Release Readiness wall on the fictional Example delta UAV demo project: Aircraft stale, Software & model, Drawings, and Build & manufacturing checks with progress rails, margin bars, hard-gate badge, and release-gate verdict" src="docs/images/hero-readiness.png" width="900">
+<img alt="Datum 4-pillar Release Readiness wall on the fictional Example delta UAV demo project: Aircraft (5 stale), Software & model (1 red), Drawings (1 red), and Build & manufacturing (2 red) with progress rails, margin bars, hard-gate badge, and release-gate verdict" src="docs/images/hero-readiness.png" width="900">
 
 <sub>Release Readiness wall captured live from the fictional <a href="examples/delta_uav/README.md">Example delta UAV</a> demo dataset (<code>examples/delta_uav/seed.py</code>).</sub>
 
@@ -47,10 +47,11 @@ uv pip install -e ".[web]"
 ```sh
 datum init --name "My vehicle" my_vehicle && cd my_vehicle
 # declare .datum/parameters.yaml, analyses.yaml, and requirements.yaml (see examples/delta_uav/.datum/)
-datum rerun --stale --yes      # run analyses in dependency order
+datum rerun --stale --yes      # run commands & collect adapters in dependency order
 datum status                   # 4-pillar summary + analysis table
 datum issue precheck           # exit 0 ready, exit 3 blocked
 datum issue A.1                # freeze configuration A.1 (human-only)
+datum migrate --dry-run        # upgrade an existing v1 project to v2 without touching history
 ```
 
 <details>
@@ -110,9 +111,9 @@ Full formal semantics and file schemas are in [docs/CONCEPTS.md](docs/CONCEPTS.m
 
 ## Feature tour
 
-<img alt="Animated walkthrough of the Datum web UI on the fictional Example delta UAV: Next Actions live ripple, 4-pillar Release Readiness, Evidence Drawer, Needs Re-run, Dependency Graph, Decision awaiting human approval, Release Gate and Audited Waiver form, and frozen Issue Evidence Pack" src="docs/images/demo-walkthrough.gif" width="900">
+<img alt="Animated 10-screen walkthrough of the Datum web UI on the fictional Example delta UAV: Next Actions live ripple, 4-pillar Release Readiness, Evidence Drawer, Needs Re-run, Dependency Graph, Requirements register with thresholds, Run Provenance, Decision awaiting human approval, Release Gate and Audited Waiver form, and frozen Issue Evidence Pack" src="docs/images/demo-walkthrough.gif" width="900">
 
-<sub>Eight-screen tour recorded directly from <code>datum serve</code> on the fictional <code>Example delta UAV</code> demo dataset (no mock-ups).</sub>
+<sub>Ten-screen tour recorded directly from <code>datum serve</code> on the fictional <code>Example delta UAV</code> demo dataset (consistent 1440×900 dark-mode UI, zero mock-ups).</sub>
 
 ### 1. Four-pillar Release Readiness & Evidence Drawer
 
@@ -132,10 +133,12 @@ The home dashboard (`/`), Needs re-run (`/stale`), and Graph (`/graph`) explain 
 
 | | |
 |---|---|
-| ![Needs re-run: plain-language staleness causes and Plan re-run controls](docs/images/needs-rerun.png) | ![Dependency graph with Mass and CG selected and amber stale edges](docs/images/dependency-graph.png) |
+| ![Needs re-run: plain-language staleness causes and Plan re-run controls](docs/images/needs-rerun.png) | ![Dependency graph with Mass and CG selected, crisp node badges, and amber stale edges](docs/images/dependency-graph.png) |
 | **Needs re-run (`/stale`):** plain-language causes, dry-run re-run plan, and Advanced input matrix | **Dependency graph (`/graph`):** interactive layered DAG with amber stale edges and node inspector |
-| ![Requirement detail with radial margin gauge and 4-stage evidence chain](docs/images/requirement-detail.png) | ![Trade compare: Issue A.2 side by side with Variant long_range](docs/images/trade-compare.png) |
-| **Requirement detail (`/requirements/R2`):** Met? / Why / Next summary, margin gauge, and evidence chain | **Compare (`/trade`):** two frozen issues or variants side by side against all requirements with deltas |
+| ![Requirements register showing all 12 requirements with thresholds, margin bars, and slack](docs/images/requirements-list.png) | ![Requirement detail with radial margin gauge and 4-stage evidence chain](docs/images/requirement-detail.png) |
+| **Requirements (`/requirements`):** every requirement with threshold, inline margin bar, slack, and status | **Requirement detail (`/requirements/R2`):** Met? / Why / Next summary, radial gauge, and evidence chain |
+| ![Run provenance detail for mass_rollup-0003 showing inputs used vs current, SHA-256 file hashes, actor, command, outputs, and log](docs/images/run-provenance.png) | ![Trade compare: Issue A.2 side by side with Variant long_range](docs/images/trade-compare.png) |
+| **Run provenance (`/runs/mass_rollup-0003`):** exact inputs used vs current, file SHA-256 hashes, actor, command, outputs, and log | **Compare (`/trade`):** two frozen issues or variants side by side against all requirements with deltas |
 
 ### 3. Human-only decisions, release gating & audited waivers
 
@@ -204,8 +207,8 @@ datum.record({"stall_speed_ms": vs})
 
 **Implemented and verified today:**
 
-- Plain-file `.datum/` store (schema v1 and v2 compatible), strict Pydantic models, safe AST expression evaluator, and optional SQLite index.
-- Staleness engine (parameter tolerances, vectors, normalized text, input-file and `files_glob` SHA-256 hashing, artefact order, upstream propagation, baselines, unverified history) and dependency-ordered low-priority runner (`tolerate_exit_codes`).
+- Plain-file `.datum/` store (schema v1 and v2 compatible, with zero-loss `datum migrate`), strict Pydantic models, safe AST expression evaluator, and optional SQLite index.
+- Staleness engine (parameter tolerances, vectors, normalized text, input-file and `files_glob` SHA-256 hashing, artefact order, upstream propagation, baselines, unverified history) and dependency-ordered low-priority runner (`datum rerun --stale [--domain PILLAR]`, automatic adapter collection, `tolerate_exit_codes`).
 - 4-pillar release gating, non-waivable hard gates, immutable SHA-256 audited waivers, evidence-file staleness, 5 output adapters + 4 rich verification importers (`datum import`, `datum evidence import`).
 - 11-page local React/TypeScript web UI (`datum serve`, zero external CDNs), deterministic offline A4 Issue Evidence Pack (`datum issue pack`), static HTML report (`datum report`), and zero-dependency stdio MCP server (`datum mcp`).
 

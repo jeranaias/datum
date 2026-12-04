@@ -58,7 +58,7 @@ Staleness is computed deterministically by pure functions in `src/datum/engine.p
    - **`unverified` history:** if a parameter was not recorded by an older run and was first added to the register *after* that run, Datum marks the check `unverified` (never fabricating false staleness).
    - **`baseline`:** an analysis explicitly tagged with `baseline: "reason"` in `analyses.yaml` still displays its staleness checks, but does not count as stale and does not propagate staleness downstream.
 
-`datum stale` renders the full analysis-by-input matrix and exits with code **`2`** whenever anything is stale. `datum rerun --stale` prints the dependency-ordered plan (dry run by default); adding `--yes` executes each stale analysis in topological order.
+`datum stale` renders the full analysis-by-input matrix and exits with code **`2`** whenever anything is stale. `datum rerun --stale [--domain PILLAR]` prints the dependency-ordered plan (dry run by default); adding `--yes` executes commands and collects reader-only analyses in topological order.
 
 ## 4. Requirements and verification evidence
 
@@ -84,7 +84,7 @@ Every requirement also declares its release-gating behaviour:
 Design changes are tracked as immutable JSON records under `.datum/decisions/D-0001.json`:
 
 - **Anyone** (person or agent, via CLI, web UI, or `datum mcp`) can propose a decision with its title, rationale, driving evidence IDs, affected items, and `set` parameter updates.
-- **Only a person** (`person:NAME`) can approve or reject a decision. Approving atomically applies `set` values to `.datum/parameters.yaml` (recording the decision ID as source) and immediately lights up downstream staleness. Agents attempting approval are refused by `datum.service.Datum` (CLI exit `1`, HTTP `403`).
+- **Only a person** (`person:NAME`) can approve or reject a decision. Inspect diffs and predicted staleness ripple beforehand with `datum decide show D-0001`. Approving atomically validates and applies `set` values to `.datum/parameters.yaml` (recording the decision ID as source) and immediately lights up downstream staleness. Agents attempting approval are refused by `datum.service.Datum` (CLI exit `1`, HTTP `403`).
 
 ## 6. Issues, 4-pillar release gating, and audited waivers
 
