@@ -430,6 +430,59 @@ def index():
 
 @app.command()
 @_guard
+def migrate(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Preview migration changes without writing files."),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable JSON summary."),
+    analysis_domain: list[str] = typer.Option(
+        [], "--analysis-domain", "-a", help="Assign an analysis to a verification pillar as NAME=PILLAR (repeatable).",
+    ),
+    req_domain: list[str] = typer.Option(
+        [], "--req-domain", "-r", help="Assign a requirement to a verification pillar as REQ_ID=PILLAR (repeatable).",
+    ),
+    block_unverified: Optional[bool] = typer.Option(
+        None, "--block-unverified/--no-block-unverified", help="Set project.policy.block_unverified_requirements.",
+    ),
+    min_waiver_chars: Optional[int] = typer.Option(
+        None, "--min-waiver-chars", help="Set project.policy.min_waiver_chars (>= 1).",
+    ),
+    verify_immutable: bool = typer.Option(
+        True, "--verify-immutable/--no-verify-immutable",
+        help="Verify pre-existing immutable run/decision/evidence/issue/waiver JSON hashes remain byte-identical.",
+    ),
+):
+    """Idempotently upgrade a Datum v1 project to schema v2 (4-pillar verification) without modifying immutable records."""
+    a_map = {k: str(v) for k, v in _kv(analysis_domain, "--analysis-domain").items()}
+    r_map = {k: str(v) for k, v in _kv(req_domain, "--req-domain").items()}
+    res = _d().migrate_v2(
+        analysis_domains=a_map,
+        requirement_domains=r_map,
+        block_unverified_requirements=block_unverified,
+        min_waiver_chars=min_waiver_chars,
+        dry_run=dry_run,
+        verify_immutable=verify_immutable,
+    )
+    if as_json:
+        typer.echo(json.dumps(res, indent=2, default=str))
+        return
+    prefix = "[dry run] " if dry_run else ""
+    if not res["changed"]:
+        typer.echo(f"{prefix}already up to date (schema v{res['schema_after']}); "
+                   f"{res['immutable_files_verified']} immutable record(s) verified")
+        return
+    typer.echo(
+        f"{prefix}migrated schema v{res['schema_before']} -> v{res['schema_after']}: "
+        f"+{len(res['added_domains'])} domain(s), "
+        f"{len(res['tagged_analyses'])} analysis(es) tagged, "
+        f"{len(res['tagged_requirements'])} requirement(s) tagged"
+        + (", created .datum/waivers/" if res["created_waivers_dir"] else "")
+    )
+    if verify_immutable:
+        verb = "checked" if dry_run else "verified byte-identical"
+        typer.echo(f"  {res['immutable_files_verified']} pre-existing immutable JSON record(s) {verb}")
+
+
+@app.command()
+@_guard
 def variant(name: Optional[str] = typer.Argument(None, help="Variant to make active (omit to list).")):
     """List variants or switch the active one. Runs are recorded per variant."""
     d = _d()

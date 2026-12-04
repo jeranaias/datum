@@ -19,8 +19,9 @@ from typing import Any
 
 from . import engine
 from .adapters import IMPORTERS, import_payload, normalize_importer_kind, read_all
-from .model import (INPUT_OWNER, Actor, Analysis, Artefact, Decision, Evidence, Failure, HistoryEntry, ImportedRecord,
-                    Issue, Parameter, Project, Requirement, Run, RunContract, WaivedBlocker, Waiver, now_iso)
+from .model import (DEFAULT_DOMAINS, INPUT_OWNER, Actor, Analysis, Artefact, Decision, DomainSpec, Evidence, Failure,
+                    HistoryEntry, ImportedRecord, Issue, Parameter, Project, Requirement, Run, RunContract,
+                    WaivedBlocker, Waiver, now_iso)
 from .store import DatumError, HumanOnly, NotFound, Store, find_root, norm_sha, sha256_bytes, sha256_file
 
 
@@ -883,3 +884,132 @@ class Datum:
     def index(self) -> Path:
         from .index import rebuild
         return rebuild(self.store, self.state())
+
+    # ----------------------------------------------------------------- v1 -> v2 migration
+    def _immutable_hashes(self) -> dict[str, str]:
+        """SHA-256 of every immutable record JSON under .datum/{runs,decisions,evidence,issues,waivers}."""
+        out: dict[str, str] = {}
+        for sub in ("runs", "decisions", "evidence", "issues", "waivers"):
+            d = self.store.dir / sub
+            if not d.exists():
+                continue
+            for f in sorted(d.rglob("*.json")):
+                rel = f.relative_to(self.store.dir).as_posix()
+                out[rel] = sha256_file(f)
+        return out
+
+    def migrate_v2(
+        self,
+        *,
+        analysis_domains: dict[str, str] | None = None,
+        requirement_domains: dict[str, str] | None = None,
+        block_unverified_requirements: bool | None = None,
+        min_waiver_chars: int | None = None,
+        dry_run: bool = False,
+        verify_immutable: bool = True,
+        rebuild_index: bool = True,
+    ) -> dict[str, Any]:
+        """Idempotent, zero-loss additive upgrade of a Datum v1 project to schema v2 (4-pillar verification).
+
+        Never deletes ``.datum/`` or modifies any immutable run, decision, evidence, issue, or waiver JSON file.
+        """
+        before_hashes = self._immutable_hashes() if verify_immutable else {}
+        project = self.store.load_project()
+        params = self.store.load_parameters()
+        analyses = self.store.load_analyses()
+        reqs = self.store.load_requirements()
+
+        a_map = {k.strip(): v.strip() for k, v in (analysis_domains or {}).items() if k.strip() and v.strip()}
+        r_map = {k.strip(): v.strip() for k, v in (requirement_domains or {}).items() if k.strip() and v.strip()}
+        unknown_a = sorted(k for k in a_map if k not in analyses)
+        if unknown_a:
+            raise DatumError(f"unknown analysis in domain map: {', '.join(unknown_a)}")
+        unknown_r = sorted(k for k in r_map if k not in reqs)
+        if unknown_r:
+            raise DatumError(f"unknown requirement in domain map: {', '.join(unknown_r)}")
+
+        schema_before = project.schema_version
+        schema_upgraded = schema_before < 2
+        if schema_upgraded:
+            project.schema_version = 2
+
+        existing_doms = {d.id for d in project.domains}
+        added_domains: list[str] = []
+        for d in DEFAULT_DOMAINS:
+            if d["id"] not in existing_doms:
+                project.domains.append(DomainSpec(**d))
+                existing_doms.add(d["id"])
+                added_domains.append(d["id"])
+        next_order = max((d.order for d in project.domains), default=0)
+        for dom in dict.fromkeys([*a_map.values(), *r_map.values()]):
+            if dom not in existing_doms:
+                next_order += 1
+                label = dom.replace("_", " ").replace("-", " ").title()
+                project.domains.append(DomainSpec(id=dom, label=label, order=next_order))
+                existing_doms.add(dom)
+                added_domains.append(dom)
+
+        policy_changed = False
+        if block_unverified_requirements is not None:
+            if project.policy.block_unverified_requirements != block_unverified_requirements:
+                project.policy.block_unverified_requirements = block_unverified_requirements
+                policy_changed = True
+        if min_waiver_chars is not None:
+            if min_waiver_chars < 1:
+                raise DatumError("min_waiver_chars must be at least 1")
+            if project.policy.min_waiver_chars != min_waiver_chars:
+                project.policy.min_waiver_chars = min_waiver_chars
+                policy_changed = True
+
+        tagged_analyses: dict[str, str] = {}
+        for name, a in analyses.items():
+            target = a_map.get(name) or a.domain or "aircraft"
+            if a.domain != target:
+                a.domain = target
+                tagged_analyses[name] = target
+
+        tagged_requirements: dict[str, str] = {}
+        for rid, q in reqs.items():
+            target = r_map.get(rid) or q.domain or engine.requirement_domain(q, params, analyses)
+            if q.domain != target:
+                q.domain = target
+                tagged_requirements[rid] = target
+
+        waivers_dir = self.store.dir / "waivers"
+        created_waivers_dir = not waivers_dir.is_dir()
+        project_changed = schema_upgraded or bool(added_domains) or policy_changed
+        changed = bool(project_changed or tagged_analyses or tagged_requirements or created_waivers_dir)
+
+        if not dry_run:
+            if project_changed:
+                self.store.save_project(project)
+            if tagged_analyses:
+                self.store.save_analyses(analyses)
+            if tagged_requirements:
+                self.store.save_requirements(reqs)
+            if created_waivers_dir:
+                waivers_dir.mkdir(parents=True, exist_ok=True)
+                (waivers_dir / ".gitkeep").touch()
+            if rebuild_index and (changed or not (self.store.dir / "index.sqlite").exists()):
+                self.index()
+            if verify_immutable:
+                after_hashes = self._immutable_hashes()
+                for rel, expected in before_hashes.items():
+                    actual = after_hashes.get(rel)
+                    if actual is None:
+                        raise DatumError(f"migration safety check failed: immutable record missing ({rel})")
+                    if actual != expected:
+                        raise DatumError(f"migration safety check failed: immutable record altered ({rel})")
+
+        return {
+            "root": str(self.root),
+            "dry_run": dry_run,
+            "changed": changed,
+            "schema_before": schema_before,
+            "schema_after": project.schema_version,
+            "added_domains": added_domains,
+            "tagged_analyses": tagged_analyses,
+            "tagged_requirements": tagged_requirements,
+            "created_waivers_dir": created_waivers_dir,
+            "immutable_files_verified": len(before_hashes) if verify_immutable else 0,
+        }
