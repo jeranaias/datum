@@ -40,3 +40,7 @@ filterwarnings = ["ignore::DeprecationWarning:fastapi.testclient", "ignore:Using
 line-length = 120
 target-version = "py311"
 extend-exclude = [".demo", ".venv", "web/node_modules", "web/dist"]
+
+[tool.ruff.lint]
+# Pin the active rule set explicitly so minor ruff upgrades cannot silently enable new defaults.
+select = ["E4", "E7", "E9", "F"]
