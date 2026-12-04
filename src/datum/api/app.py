@@ -95,6 +95,10 @@ class IssueBody(BaseModel):
     name: str
     variant: str | None = None
     waive: str | None = None
+    waive_scope: str = ""
+    waive_mitigation: str = ""
+    waive_expires: str | None = None
+    waive_items: list[str] | None = None
 
 
 class RerunBody(BaseModel):
@@ -177,6 +181,20 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
     @r.get("/home")
     def home():
         return work.home(svc.state())
+
+    @r.get("/readiness")
+    def readiness(variant: str | None = None):
+        s = svc.state_for(variant)
+        pre = svc.issue_precheck(variant)
+        return views.readiness(s, pre)
+
+    @r.get("/waivers")
+    def waivers():
+        return [views.waiver_summary(w) for w in reversed(svc.state().waivers)]
+
+    @r.get("/waivers/{wid}")
+    def waiver(wid: str):
+        return views.waiver_detail(svc.state(), wid)
 
     @r.get("/labels")
     def labels():
@@ -305,7 +323,15 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
     @r.post("/issues")
     def freeze(body: IssueBody, a: Actor = Depends(who)):
         with _lock:
-            i = svc.issue(body.name, a, waive=body.waive, variant=body.variant)
+            i = svc.issue(
+                body.name, a,
+                waive=body.waive,
+                variant=body.variant,
+                waive_scope=body.waive_scope,
+                waive_mitigation=body.waive_mitigation,
+                waive_expires=body.waive_expires,
+                waive_items=body.waive_items,
+            )
         return views.issue_detail(svc.state(), i.name)
 
     @r.post("/variant")

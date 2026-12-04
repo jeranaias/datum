@@ -1,0 +1,2 @@
+finding_id,scope,item_id,severity,category,what_is_wrong,fix,where_fix_belongs
+F-001,ITEM,DUAV-WNG-101,minor,notes,Deburr callout uses shorthand,Spell out deburr spec,drawings

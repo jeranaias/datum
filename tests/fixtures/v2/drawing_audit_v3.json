@@ -1,0 +1,11 @@
+{
+  "generated_at": "2026-11-01T10:00:00Z",
+  "total_pdf_pages": 6,
+  "boilerplate_issues": ["SYN-JIG-002: stale material note on non-wood fixture"],
+  "records": [
+    {"pn": "SYN-AVN-001", "family": "Assemblies", "state": "ISSUED", "pages": 2, "r3_c": 1, "r3_m": 0, "r3_mn": 0, "r3_notes": "2 missing callout balloons"},
+    {"pn": "SYN-JIG-002", "family": "Tooling", "state": "ISSUED", "pages": 1, "r3_c": 0, "r3_m": 1, "r3_mn": 0, "r3_notes": "PASS (0 automated drafting defects)"},
+    {"pn": "SYN-WNG-003", "family": "Parts", "state": "ISSUED", "pages": 1, "r3_c": 0, "r3_m": 0, "r3_mn": 2, "r3_notes": "PASS"},
+    {"pn": "SYN-RUD-004", "family": "Parts", "state": "HELD", "pages": 2, "r3_c": 4, "r3_m": 3, "r3_mn": 1, "r3_notes": "Held for redesign"}
+  ]
+}

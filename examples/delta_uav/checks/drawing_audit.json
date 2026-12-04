@@ -1,0 +1,14 @@
+{
+  "generated_at": "2026-10-19T09:00:00Z",
+  "total_pdf_pages": 10,
+  "records": [
+    {"pn": "DUAV-000-001", "family": "Assemblies", "state": "ISSUED", "pages": 2, "r3_c": 0, "r3_m": 0, "r3_mn": 0, "r3_notes": "PASS"},
+    {"pn": "DUAV-AVN-001", "family": "Assemblies", "state": "ISSUED", "pages": 2, "r3_c": 0, "r3_m": 0, "r3_mn": 0, "r3_notes": "PASS"},
+    {"pn": "DUAV-WNG-101", "family": "Parts", "state": "ISSUED", "pages": 1, "r3_c": 0, "r3_m": 0, "r3_mn": 1, "r3_notes": "PASS"},
+    {"pn": "DUAV-WNG-102", "family": "Parts", "state": "ISSUED", "pages": 1, "r3_c": 0, "r3_m": 0, "r3_mn": 0, "r3_notes": "PASS"},
+    {"pn": "DUAV-FUS-201", "family": "Parts", "state": "ISSUED", "pages": 1, "r3_c": 0, "r3_m": 0, "r3_mn": 0, "r3_notes": "PASS"},
+    {"pn": "DUAV-PRP-301", "family": "Parts", "state": "ISSUED", "pages": 1, "r3_c": 0, "r3_m": 0, "r3_mn": 0, "r3_notes": "PASS"},
+    {"pn": "DUAV-TLG-401", "family": "Tooling", "state": "ISSUED", "pages": 1, "r3_c": 0, "r3_m": 0, "r3_mn": 0, "r3_notes": "PASS"},
+    {"pn": "DUAV-FIN-901", "family": "Parts", "state": "HELD", "pages": 1, "r3_c": 2, "r3_m": 1, "r3_mn": 0, "r3_notes": "Held for redesign"}
+  ]
+}

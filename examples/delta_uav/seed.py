@@ -1,15 +1,16 @@
-"""Seed a copy of the fictional delta UAV with several weeks of made-up history, for the web UI.
+"""Seed a copy of the fictional delta UAV with four weeks of made-up history and 4-pillar checks.
 
 Everything is invented: names, values, dates and people. The script copies the example to ``--out``
 (default ``.demo/delta_uav`` in the repo, which git ignores) and replays a design story with a pinned
-clock so the charts have time on their x axes:
+clock so the charts and 4-pillar Release Readiness screen have realistic data:
 
-  week 1  baseline runs (agent); airframe weigh-in correction; proof-load test evidence; issue A.1
-  week 2  agent proposes a heavier payload, a person approves, the agent re-runs; long-range variant runs
-  week 3  agent proposes a bigger wing, a person rejects it; better cells; issue A.2
-  week 4  bench-tested propeller efficiency (endurance goes marginal); a supplier re-quotes the BOM
-          (cost goes stale); the agent proposes a heavier battery, awaiting approval
-  day 26  the production motor weighs in heavy and is not yet re-run: the dashboard's ripple story
+  week 1  baseline runs across all 4 pillars (agent); airframe weigh-in correction; proof-load evidence; issue A.1
+  week 2  agent proposes a heavier payload, a person approves, agent re-runs; long-range variant runs
+  week 3  agent proposes a bigger wing, a person rejects it; better cells; issue A.2 (clean gated)
+  week 4  bench-tested propeller efficiency (endurance marginal); supplier re-quotes BOM;
+          synthetic model ground-effect regression, 1 critical drawing QA defect, 1 blocking assembly
+          gate failure, and 2 critical shop-floor findings recorded so all 4 pillars show live gating
+  day 26  production motor weighs in heavy (not yet re-run): the dashboard's ripple story
 
 Usage:  python examples/delta_uav/seed.py [--out DIR]   then   datum -C DIR serve
 """
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -66,7 +68,7 @@ def seed(out: Path) -> Path:
     d = Datum(out)
     c = Clock(dt.datetime(2026, 10, 19, 9, 0, tzinfo=dt.timezone.utc))
 
-    # week 1
+    # week 1 — clean baseline across all 4 pillars
     rerun(d, c)
     c.day(1, 14)
     d.set_parameter("airframe_mass_kg", 5.3, BEN, note="first-article airframe weighed 0.3 kg over estimate")
@@ -91,7 +93,7 @@ def seed(out: Path) -> Path:
     c.tick(30)
     d.set_variant("baseline")
 
-    # week 3
+    # week 3 — clean A.2 freeze across all 4 pillars
     c.day(2, 10)
     dec = d.propose("Wing area 1.5 -> 1.6 m2 to lower stall speed", AGENT, change="wing_area_m2 1.5 -> 1.6",
                     rationale="Stall speed rose to 13.1 m/s with the heavier payload; a bigger wing restores "
@@ -105,10 +107,47 @@ def seed(out: Path) -> Path:
     c.day(1, 16)
     d.issue("A.2", ANA)
 
-    # week 4
+    # week 4 — live regressions across all 4 verification pillars for interactive demo
     c.day(3, 11)
     d.set_parameter("prop_efficiency", 0.555, BEN, note="bench test of the folding propeller: 55.5 % at cruise")
     rerun(d, c)
+
+    # Synthetic model ground-effect regression + drawing balloon defect + assembly overlap + shop findings
+    c.day(1, 10)
+    phys_p = out / "checks" / "model_physics.json"
+    phys = json.loads(phys_p.read_text(encoding="utf-8"))
+    phys["checks"][1].update(passed=False, measured=1.058, error="exceeds <= 1.005 (h/b double-divided)")
+    phys["checks"][2].update(passed=False, measured=0.145, error="below >= 0.80")
+    phys["metrics"]["sim_ge_kge_1b"] = 1.058
+    phys["metrics"]["sim_ge_phi_td"] = 0.145
+    phys["n_fail"] = 2
+    phys["passed"] = False
+    phys_p.write_text(json.dumps(phys, indent=2) + "\n", encoding="utf-8")
+
+    dwg_p = out / "checks" / "drawing_audit.json"
+    dwg = json.loads(dwg_p.read_text(encoding="utf-8"))
+    dwg["records"][1].update(r3_c=1, r3_notes="2 missing callout balloons on avionics tray sheet")
+    dwg_p.write_text(json.dumps(dwg, indent=2) + "\n", encoding="utf-8")
+
+    gates_p = out / "checks" / "ot_gates.json"
+    gates = json.loads(gates_p.read_text(encoding="utf-8"))
+    gates["checks"][8].update(
+        ok=False,
+        findings=["Avionics tray bracket overlaps nose bulkhead flange by 0.4 mm at op 120"],
+    )
+    gates_p.write_text(json.dumps(gates, indent=2) + "\n", encoding="utf-8")
+
+    find_p = out / "checks" / "ot_findings.csv"
+    find_p.write_text(
+        "finding_id,scope,item_id,severity,category,what_is_wrong,fix,where_fix_belongs\n"
+        "SYS-01,SYSTEMIC,ALL-COMPOSITE,critical,curing,Cure ramp rate missing from shop traveler,Add 2 C/min ramp note,shop_cfg\n"
+        "F-002,ITEM,DUAV-AVN-001,critical,fasteners,Battery strap bolt length undersized by 4 mm,Specify M4x16 SHCS,bom.csv\n"
+        "F-001,ITEM,DUAV-WNG-101,minor,notes,Deburr callout uses shorthand,Spell out deburr spec,drawings\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    rerun(d, c)
+
     c.day(1, 14)
     bom = out / "data" / "bom.csv"
     bom.write_text(bom.read_text(encoding="utf-8").replace("battery pack,1,600", "battery pack,1,680"),

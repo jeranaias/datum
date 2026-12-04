@@ -1,6 +1,12 @@
-- {id: R1, title: Hand-launchable stall speed, expression: stall_speed_ms, op: '<=', threshold: 14, unit: m/s, margin: {rel: 0.05}}
-- {id: R2, title: Endurance with reserve, expression: endurance_min, op: '>=', threshold: 45, unit: min, margin: {rel: 0.05}}
-- {id: R3, title: Positive static margin, expression: static_margin, op: '>=', threshold: 0.05, unit: MAC, margin: {abs: 0.02}}
-- {id: R4, title: Take-off mass limit, expression: mtow_kg, op: '<=', threshold: 15, unit: kg, margin: {rel: 0.05}}
-- {id: R5, title: Unit cost target, expression: unit_cost_usd, op: '<=', threshold: 4000, unit: USD, margin: {rel: 0.05}}
-- {id: R6, title: Wing proof-load test passed, verification: test, notes: Verified by a test report attached as evidence.}
+- {id: R1, domain: aircraft, title: Hand-launchable stall speed, expression: stall_speed_ms, op: '<=', threshold: 14, unit: m/s, margin: {rel: 0.05}}
+- {id: R2, domain: aircraft, title: Endurance with reserve, expression: endurance_min, op: '>=', threshold: 45, unit: min, margin: {rel: 0.05}}
+- {id: R3, domain: aircraft, title: Positive static margin, expression: static_margin, op: '>=', threshold: 0.05, unit: MAC, margin: {abs: 0.02}}
+- {id: R4, domain: aircraft, title: Take-off mass limit, expression: mtow_kg, op: '<=', threshold: 15, unit: kg, margin: {rel: 0.05}}
+- {id: R5, domain: aircraft, title: Unit cost target, expression: unit_cost_usd, op: '<=', threshold: 4000, unit: USD, margin: {rel: 0.05}}
+- {id: R6, domain: aircraft, title: Wing proof-load test passed, verification: test, notes: Verified by a test report attached as evidence.}
+- {id: M1, domain: model, title: Flight-model inertia sign matches CAD, expression: sim_ixz_sign_failures, op: '<=', threshold: 0, verification: test}
+- {id: M2, domain: model, title: Ground-effect h/b scaling valid, expression: sim_ge_hb_failures, op: '<=', threshold: 0, verification: test}
+- {id: D1, domain: drawings, title: Zero critical defects on issued drawings, expression: dwg_qa_issued_critical, op: '<=', threshold: 0, verification: inspection}
+- {id: B1, domain: build, title: All 12 assembly release gates evaluated, expression: ot_asm_gates_checked, op: '>=', threshold: 12, verification: inspection, waivable: false}
+- {id: B2, domain: build, title: Zero blocking assembly gate failures, expression: ot_asm_gates_blocking_fail, op: '<=', threshold: 0, verification: inspection}
+- {id: B3, domain: build, title: Zero critical shop-floor review findings, expression: ot_findings_issued_critical, op: '<=', threshold: 0, verification: review}

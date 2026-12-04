@@ -90,6 +90,15 @@ TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "release_readiness",
+        "description": "Return the 4-pillar release readiness view (aircraft, model, drawings, build), blockers, what turns each requirement green, and audited waivers. Read-only.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"variant": {"type": "string", "description": "Optional variant name."}},
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -160,6 +169,12 @@ class DatumMCPServer:
             if pid:
                 return views.parameter_detail(s, str(pid))
             return [views.param_row(p, s) for p in s.params.values()]
+        if name == "release_readiness":
+            variant = a.get("variant")
+            v = str(variant) if variant else None
+            s = self.svc.state_for(v)
+            pre = self.svc.issue_precheck(v)
+            return views.readiness(s, pre)
         raise DatumError(f"unknown or disallowed tool {name!r}")
 
     def handle_request(self, req: dict[str, Any]) -> dict[str, Any] | None:

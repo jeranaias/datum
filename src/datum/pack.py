@@ -13,6 +13,7 @@ import math
 from typing import TYPE_CHECKING, Any
 
 from . import __version__
+from . import engine as _engine
 from . import expr as _expr
 from .engine import _judge
 from .model import INPUT_OWNER, Decision, Issue, Requirement, Run, now_iso, parse_time
@@ -267,7 +268,8 @@ def _cover(f: Frozen, counts: dict[str, int]) -> str:
         verdict = ('<div class="verdict ok"><b>Clean issue.</b> Every analysis was current and no requirement failed '
                    'when this configuration was frozen.</div>')
     elif i.waiver:
-        verdict = f'<div class="verdict warn"><b>Accepted with a known gap.</b> {e(i.waiver)}</div>'
+        wid = f" ({e(i.waiver_id)})" if i.waiver_id else ""
+        verdict = f'<div class="verdict warn"><b>Accepted with a known gap{wid}.</b> {e(i.waiver)}</div>'
     else:
         verdict = '<div class="verdict warn"><b>Issued with open findings.</b> See the staleness statement.</div>'
     who_rows = (f'<div><dt>Imported</dt><dd>{date(i.time)}</dd></div>'
@@ -373,6 +375,36 @@ def _staleness(f: Frozen) -> str:
             + "</div></div>")
 
 
+def _pillar_matrix(f: Frozen) -> str:
+    specs = _engine.domain_specs(f.s.project, f.s.analyses, f.s.requirements, f.s.params)
+    gs = f.i.gate_summary
+    if not gs:
+        gs = {d.id: {k: 0 for k in ("pass", "marginal", "fail", "stale", "unverified")} for d in specs}
+        for rid, st in f.i.requirements.items():
+            dom = f.s.req_domain(rid)
+            gs.setdefault(dom, {k: 0 for k in ("pass", "marginal", "fail", "stale", "unverified")})
+            if st in gs[dom]:
+                gs[dom][st] += 1
+    rows = []
+    for d in specs:
+        c = gs.get(d.id, {k: 0 for k in ("pass", "marginal", "fail", "stale", "unverified")})
+        tot = sum(c.values())
+        st = "fail" if c.get("fail", 0) else ("stale" if c.get("stale", 0) or c.get("unverified", 0) else ("marginal" if c.get("marginal", 0) else "pass"))
+        rows.append(
+            f'<tr><td><b>{e(d.label)}</b> <span class="mono faint">{e(d.id)}</span></td>'
+            f'<td class="r mono">{c.get("pass", 0)}</td><td class="r mono">{c.get("marginal", 0)}</td>'
+            f'<td class="r mono">{c.get("fail", 0)}</td><td class="r mono">{c.get("stale", 0)}</td>'
+            f'<td class="r mono">{c.get("unverified", 0)}</td><td class="r mono">{tot}</td>'
+            f'<td>{chip(st)}</td></tr>'
+        )
+    return (
+        '<h3>4-Pillar readiness matrix</h3>'
+        '<table class="grid tight"><thead><tr><th>Pillar</th><th class="r">Pass</th><th class="r">Marginal</th>'
+        '<th class="r">Fail</th><th class="r">Stale</th><th class="r">Unverified</th><th class="r">Total</th>'
+        f'<th>Verdict</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
+    )
+
+
 def _summary(f: Frozen, reqs: list[Requirement]) -> str:
     rows = []
     for q in reqs:
@@ -388,6 +420,8 @@ def _summary(f: Frozen, reqs: list[Requirement]) -> str:
     return f"""
 <section id="summary" class="page-break">
   <h2>1 · Summary</h2>
+  {_pillar_matrix(f)}
+  <h3>Requirements</h3>
   <table class="grid">
     <thead><tr><th>Id</th><th>Requirement</th><th>Criterion</th><th class="r">Value at freeze</th>
     <th class="r">Slack</th><th>Method</th><th>Status</th></tr></thead>
@@ -516,9 +550,33 @@ def _decision(d: Decision, f: Frozen) -> str:
 
 def _decisions(f: Frozen) -> str:
     open_, resolved = f.decisions()
-    waiver = (f'<div class="statement warn"><div class="st-big">!</div><div><b>Open waiver.</b> {e(f.i.waiver)}'
-              f'<p class="faint small">Recorded by {who(f.i.actor)} at freeze.</p></div></div>'
-              if f.i.waiver else '<p class="faint">No waiver: the issue passed its pre-checks.</p>')
+    wr = f.i.waiver_record
+    if wr is not None:
+        b_rows = "".join(
+            f'<tr><td class="mono strong">{e(b.id)}</td><td>{e(b.kind)}</td><td>{e(b.domain)}</td>'
+            f'<td>{chip(b.status)}</td><td class="r mono">{num(b.value)}</td><td class="r mono">{num(b.threshold)}</td>'
+            f'<td>{e(b.detail)}</td></tr>'
+            for b in wr.blockers
+        )
+        waiver = (
+            f'<div class="statement warn"><div class="st-big">!</div><div>'
+            f'<b>Audited waiver <span class="mono">{e(wr.id)}</span>.</b> {e(wr.reason)}'
+            f'<dl class="kv small" style="margin-top:8px">'
+            f'<div><dt>Signed by</dt><dd>{who(wr.actor)} · {date(wr.time)}</dd></div>'
+            + (f'<div><dt>Scope</dt><dd>{e(wr.scope)}</dd></div>' if wr.scope else "")
+            + (f'<div><dt>Mitigation</dt><dd>{e(wr.mitigation)}</dd></div>' if wr.mitigation else "")
+            + (f'<div><dt>Expires</dt><dd class="mono">{e(wr.expires)}</dd></div>' if wr.expires else "")
+            + f'<div><dt>Waiver sha256</dt><dd class="mono hash">{e(wr.sha256)}</dd></div>'
+            f'</dl></div></div>'
+            f'<table class="grid tight"><thead><tr><th>Blocker</th><th>Kind</th><th>Pillar</th><th>Status</th>'
+            f'<th class="r">Value</th><th class="r">Threshold</th><th>Detail</th></tr></thead>'
+            f'<tbody>{b_rows or "<tr><td colspan=7 class=faint>No blockers captured.</td></tr>"}</tbody></table>'
+        )
+    elif f.i.waiver:
+        waiver = (f'<div class="statement warn"><div class="st-big">!</div><div><b>Open waiver.</b> {e(f.i.waiver)}'
+                  f'<p class="faint small">Recorded by {who(f.i.actor)} at freeze.</p></div></div>')
+    else:
+        waiver = '<p class="faint">No waiver: the issue passed its pre-checks.</p>'
     since = f"since issue {e(f.parent.name)}" if f.parent else "before this issue"
     return f"""
 <section id="decisions" class="page-break">

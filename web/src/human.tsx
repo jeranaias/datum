@@ -151,7 +151,13 @@ const STEPS: { t: string; d: string; to: string; cta: string }[] = [
 
 export function Intro() {
   const [step, setStep] = useState<number | null>(null);
-  useEffect(() => { try { if (!localStorage.getItem(INTRO_KEY)) setStep(0); } catch { /* no storage */ } }, []);
+  useEffect(() => {
+    try {
+      const onHome = window.location.pathname === "/";
+      const skip = new URLSearchParams(window.location.search).has("nointro");
+      if (onHome && !skip && !localStorage.getItem(INTRO_KEY)) setStep(0);
+    } catch { /* no storage */ }
+  }, []);
   if (step === null) return null;
   const close = () => { try { localStorage.setItem(INTRO_KEY, "1"); } catch { /* ignore */ } setStep(null); };
   const s = STEPS[step];

@@ -32,7 +32,8 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable
 
 from . import expr as _expr
-from .model import INPUT_OWNER, Analysis, Evidence, Parameter, Project, Requirement, Run, Tolerance, parse_time
+from .model import (INPUT_OWNER, Analysis, DomainSpec, Evidence, Parameter, Project, Requirement, Run, Tolerance,
+                    parse_time)
 from .store import DatumError, Store, norm_sha, sha256_file
 
 # --------------------------------------------------------------------------- comparison
@@ -110,6 +111,50 @@ def fmt(v: Any) -> str:
 
 def owners(params: dict[str, Parameter]) -> dict[str, str]:
     return {pid: p.owner for pid, p in params.items()}
+
+
+def analysis_domain(a: Analysis | None) -> str:
+    """Verification pillar ID for an analysis (defaults to ``aircraft``)."""
+    return (a.domain.strip() if a and a.domain else "") or "aircraft"
+
+
+def requirement_domain(req: Requirement, params: dict[str, Parameter], analyses: dict[str, Analysis]) -> str:
+    """Verification pillar ID for a requirement: explicit, else owning analysis domain, else ``aircraft``."""
+    if req.domain and req.domain.strip():
+        return req.domain.strip()
+    if req.expression:
+        try:
+            names = _expr.names(req.expression)
+        except DatumError:
+            names = []
+        if req.threshold_ref and req.threshold_ref not in names:
+            names = [*names, req.threshold_ref]
+        for n in names:
+            p = params.get(n)
+            if p and p.owner in analyses and analyses[p.owner].domain:
+                return analyses[p.owner].domain.strip()
+    return "aircraft"
+
+
+def domain_specs(project: Project, analyses: dict[str, Analysis], reqs: dict[str, Requirement],
+                 params: dict[str, Parameter]) -> list[DomainSpec]:
+    """Ordered verification pillar definitions, including any custom domains referenced by items."""
+    specs = sorted(project.domains, key=lambda d: (d.order, d.id))
+    seen = {d.id for d in specs}
+    extra: list[str] = []
+    for a in analyses.values():
+        dom = analysis_domain(a)
+        if dom not in seen and dom not in extra:
+            extra.append(dom)
+    for r in reqs.values():
+        dom = requirement_domain(r, params, analyses)
+        if dom not in seen and dom not in extra:
+            extra.append(dom)
+    order = max((d.order for d in specs), default=0)
+    for dom in extra:
+        order += 1
+        specs.append(DomainSpec(id=dom, label=dom.replace("_", " ").replace("-", " ").title(), order=order))
+    return specs
 
 
 def upstream(analysis: Analysis, params: dict[str, Parameter], analyses: dict[str, Analysis]) -> list[str]:
@@ -267,9 +312,12 @@ def compute_staleness(project: Project, params: dict[str, Parameter], analyses: 
                                             "not recorded by the run (the register value is the same as at the run)"))
                 else:
                     checks.append(Check(name, "param", pid, "unknown", None, cur, tol, "not recorded by the run"))
-        # input files
+        # input files (declared files + files_glob + any extra hashed files recorded by the run)
         newest_input = None
-        for rel in a.files:
+        declared_files = list(dict.fromkeys(a.files))
+        glob_files = files.store.expand_globs(a.files_glob) if a.files_glob else []
+        glob_only = [rel for rel in glob_files if rel not in declared_files]
+        for rel in declared_files:
             info = files.get(rel)
             if info.exists:
                 newest_input = max(newest_input or 0.0, info.mtime or 0.0)
@@ -285,6 +333,31 @@ def compute_staleness(project: Project, params: dict[str, Parameter], analyses: 
                                     "not hashed by the run; modified after the run"))
             else:
                 checks.append(Check(name, "file", rel, "unknown", None, info.sha256, "sha256", "not hashed by the run"))
+        for rel in glob_only:
+            info = files.get(rel)
+            if info.exists:
+                newest_input = max(newest_input or 0.0, info.mtime or 0.0)
+            if rel in run.files:
+                used = norm_sha(run.files[rel])
+                st = "ok" if used == info.sha256 else "stale"
+                checks.append(Check(name, "file", rel, st, used, info.sha256, "sha256",
+                                    "hash matches" if st == "ok" else "file changed since the run"))
+            else:
+                checks.append(Check(name, "file", rel, "stale", None, info.sha256, "sha256",
+                                    "new file added since the run"))
+        seen_files = set(declared_files) | set(glob_only)
+        for rel in sorted(run.files):
+            if rel in seen_files:
+                continue
+            used = norm_sha(run.files[rel])
+            info = files.get(rel)
+            if not info.exists:
+                checks.append(Check(name, "file", rel, "stale", used, None, "sha256", "file missing"))
+            else:
+                newest_input = max(newest_input or 0.0, info.mtime or 0.0)
+                st = "ok" if used == info.sha256 else "stale"
+                checks.append(Check(name, "file", rel, st, used, info.sha256, "sha256",
+                                    "hash matches" if st == "ok" else "file changed since the run"))
         # order: produced artefacts older than the inputs
         for rel in a.artefacts:
             info = files.get(rel)
@@ -315,11 +388,13 @@ def matrix(analyses: dict[str, Analysis], states: dict[str, AnalysisState]) -> t
     cells: dict[tuple[str, str], Check] = {}
     for name in rows:
         a = analyses[name]
-        for c in [*a.consumes, *a.files]:
+        extra_files = [chk.name for chk in states[name].checks if chk.kind == "file" and chk.name not in a.files]
+        all_inputs = [*a.consumes, *a.files, *extra_files]
+        for c in all_inputs:
             if c not in cols:
                 cols.append(c)
         for chk in states[name].checks:
-            if chk.kind in ("param", "file", "order") and chk.name in (*a.consumes, *a.files):
+            if chk.kind in ("param", "file", "order") and chk.name in all_inputs:
                 cells[(name, chk.name)] = chk
     return rows, cols, cells
 
@@ -371,12 +446,26 @@ def _judge(value: float, req: Requirement, threshold: float | None = None) -> tu
 
 
 def evaluate_requirement(req: Requirement, params: dict[str, Parameter], states: dict[str, AnalysisState],
-                         project: Project, evidence: Iterable[Evidence] = ()) -> ReqResult:
+                         project: Project, evidence: Iterable[Evidence] = (),
+                         files: FileCache | None = None) -> ReqResult:
     evid = [e for e in evidence if e.requirement == req.id]
     if req.expression is None or req.threshold is None:
         if not evid:
             return ReqResult(req, "unverified", detail=f"no {req.verification} evidence recorded", evidence=evid)
-        last = sorted(evid, key=lambda e: parse_time(e.time))[-1]
+        last = sorted(evid, key=lambda e: (parse_time(e.time), e.id))[-1]
+        hashed: dict[str, str] = {}
+        if last.file and last.sha256:
+            hashed[last.file] = last.sha256
+        for rel, digest in last.files.items():
+            hashed[rel] = digest
+        if files is not None and hashed:
+            for rel, expected in hashed.items():
+                info = files.get(rel)
+                if not info.exists or info.sha256 != norm_sha(expected):
+                    return ReqResult(
+                        req, "stale", evidence=evid,
+                        detail=f"would be {last.result}; evidence file {rel} changed or missing since {last.id}",
+                    )
         return ReqResult(req, last.result, evidence=evid, detail=f"{req.verification} evidence {last.id}")
     try:
         names = _expr.names(req.expression)

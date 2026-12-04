@@ -18,9 +18,9 @@ from pathlib import Path
 from typing import Any
 
 from . import engine
-from .adapters import read_all
-from .model import (INPUT_OWNER, Actor, Analysis, Artefact, Decision, Evidence, Failure, HistoryEntry, ImportedRecord, Issue,
-                    Parameter, Project, Requirement, Run, RunContract, now_iso)
+from .adapters import IMPORTERS, import_payload, normalize_importer_kind, read_all
+from .model import (INPUT_OWNER, Actor, Analysis, Artefact, Decision, Evidence, Failure, HistoryEntry, ImportedRecord,
+                    Issue, Parameter, Project, Requirement, Run, RunContract, WaivedBlocker, Waiver, now_iso)
 from .store import DatumError, HumanOnly, NotFound, Store, find_root, norm_sha, sha256_bytes, sha256_file
 
 
@@ -39,6 +39,7 @@ class State:
     evidence: list[Evidence]
     issues: list[Issue]
     order: list[str] = field(default_factory=list)
+    waivers: list[Waiver] = field(default_factory=list)
 
     @property
     def stale(self) -> list[str]:
@@ -54,8 +55,26 @@ class State:
             out[r.status] += 1
         return out
 
+    def req_domain(self, rid: str) -> str:
+        q = self.requirements.get(rid)
+        if q is None:
+            return "aircraft"
+        return engine.requirement_domain(q, self.params, self.analyses)
+
+    def gate_summary(self) -> dict[str, dict[str, int]]:
+        specs = engine.domain_specs(self.project, self.analyses, self.requirements, self.params)
+        summary = {d.id: {k: 0 for k in ("pass", "marginal", "fail", "stale", "unverified")} for d in specs}
+        for rid, res in self.results.items():
+            dom = self.req_domain(rid)
+            summary.setdefault(dom, {k: 0 for k in ("pass", "marginal", "fail", "stale", "unverified")})
+            summary[dom][res.status] += 1
+        return summary
+
     def run_by_id(self, run_id: str) -> Run | None:
         return next((r for r in self.runs if r.id == run_id), None)
+
+    def waiver_by_id(self, wid: str) -> Waiver | None:
+        return next((w for w in self.waivers if w.id == wid), None)
 
 
 @dataclass
@@ -226,7 +245,8 @@ class Datum:
         project = self.store.load_project()
         params = self.store.load_parameters()
         inputs = {pid: params[pid].current(project.active_variant) for pid in a.consumes if pid in params}
-        files = {rel: sha256_file(self.store.path(rel)) for rel in a.files if self.store.path(rel).is_file()}
+        all_files = list(dict.fromkeys([*a.files, *self.store.expand_globs(a.files_glob)]))
+        files = {rel: sha256_file(self.store.path(rel)) for rel in all_files if self.store.path(rel).is_file()}
         return inputs, files
 
     def _hash_artefacts(self, a: Analysis) -> dict[str, str]:
@@ -235,11 +255,101 @@ class Datum:
     def _read_outputs(self, a: Analysis, inputs: dict, files: dict) -> dict:
         r = a.reader
         assert r is not None
+        norm = normalize_importer_kind(r.adapter)
+        if norm in IMPORTERS:
+            try:
+                payload = import_payload(norm, self.store, r.file, r.map, r.options, a)
+            except (DatumError, OSError, KeyError, ValueError) as e:
+                raise DatumError(f"{a.name}: reading outputs with the {r.adapter} importer failed: {e}") from None
+            all_inputs = {**inputs, **payload.inputs}
+            all_files = {**files, **payload.files}
+            stanza: dict[str, Any] = {
+                "analysis": a.name,
+                "inputs": {**all_inputs, "files": all_files},
+                "outputs": payload.outputs,
+            }
+            if payload.artefacts:
+                stanza["artefacts"] = payload.artefacts
+            if payload.failures:
+                stanza["failures"] = payload.failures
+            if payload.notes:
+                stanza["notes"] = payload.notes
+            return stanza
         try:
             outputs = read_all(r.adapter, self.store.path(r.file), r.map, r.options)
         except (OSError, KeyError, ValueError) as e:
             raise DatumError(f"{a.name}: reading outputs with the {r.adapter} adapter failed: {e}") from None
         return {"analysis": a.name, "inputs": {**inputs, "files": files}, "outputs": outputs}
+
+    def import_verification(self, kind: str, source: str | list[str], analysis: str, actor: Actor,
+                            options: dict[str, Any] | None = None, notes: str = "") -> RunResult:
+        """Run a rich verification importer and record a Run with outputs, hashed files, and failures."""
+        norm = normalize_importer_kind(kind)
+        a = self._analysis(analysis)
+        inputs, files = self._snapshot(a)
+        mapping = (dict(a.reader.map) if a.reader and normalize_importer_kind(a.reader.adapter) == norm
+                   else {pid: pid for pid in a.produces})
+        merged_opts = dict(a.reader.options) if a.reader and normalize_importer_kind(a.reader.adapter) == norm else {}
+        if options:
+            merged_opts.update(options)
+        try:
+            payload = import_payload(norm, self.store, source, mapping, merged_opts, a)
+        except (DatumError, OSError, KeyError, ValueError) as e:
+            raise DatumError(f"{a.name}: importing with {kind} failed: {e}") from None
+        all_inputs = {**inputs, **payload.inputs}
+        all_files = {**files, **payload.files}
+        all_arts = {**self._hash_artefacts(a), **payload.artefacts}
+        stanza: dict[str, Any] = {
+            "analysis": a.name,
+            "inputs": {**all_inputs, "files": all_files},
+            "outputs": payload.outputs,
+            "failures": payload.failures,
+            "notes": payload.notes,
+        }
+        return self.record(stanza, actor, extra_artefacts=all_arts, notes=notes, check_duplicate=False)
+
+    def import_evidence(self, kind: str, source: str | list[str], requirement: str, actor: Actor,
+                        options: dict[str, Any] | None = None, notes: str = "") -> Evidence:
+        """Run a verification importer and attach the hashed files & failures as Evidence on a requirement."""
+        if requirement not in self.store.load_requirements():
+            raise DatumError(f"unknown requirement {requirement!r}")
+        norm = normalize_importer_kind(kind)
+        opts = dict(options or {})
+        explicit_result = opts.pop("result", None)
+        try:
+            payload = import_payload(norm, self.store, source, {}, opts, None)
+        except (DatumError, OSError, KeyError, ValueError) as e:
+            raise DatumError(f"{requirement}: importing evidence with {kind} failed: {e}") from None
+        if explicit_result in ("pass", "fail", "marginal"):
+            result = explicit_result
+        else:
+            has_fail = bool(payload.failures)
+            if not has_fail:
+                for k, v in payload.outputs.items():
+                    if any(tok in k for tok in ("fail", "crit", "reject")) and isinstance(v, (int, float)) and v > 0:
+                        has_fail = True
+                        break
+            result = "fail" if has_fail else "pass"
+        primary_file: str | None = None
+        primary_sha: str | None = None
+        if payload.files:
+            primary_file, primary_sha = next(iter(payload.files.items()))
+        note = " ".join(x for x in (payload.notes, notes) if x)
+        e = Evidence(
+            id=self.store.next_evidence_id(),
+            requirement=requirement,
+            result=result,
+            file=primary_file,
+            sha256=primary_sha,
+            files=dict(payload.files),
+            note=note,
+            actor=actor,
+            failures=[Failure.model_validate(f) for f in payload.failures],
+            metrics=dict(payload.outputs),
+            source_kind=norm,
+        )
+        self.store.save_evidence(e)
+        return e
 
     def run(self, analysis: str, actor: Actor, echo: bool = False) -> RunResult:
         """Execute an analysis's declared command under the project's CPU settings and record the run."""
@@ -289,17 +399,20 @@ class Datum:
         dt = round(time.time() - t0, 3)
         if echo:
             sys.stdout.write(proc.stdout)
-        if proc.returncode != 0:
+        allowed_rc = {0, *a.tolerate_exit_codes}
+        if proc.returncode not in allowed_rc:
             tail = "\n".join((proc.stderr or proc.stdout).strip().splitlines()[-8:])
             raise DatumError(f"{a.name}: command exited {proc.returncode}; no run recorded\n{tail}")
         arts = self._hash_artefacts(a)
         if run_file.exists():
-            res = self.record(run_file, actor, command=a.command, exit_code=0, duration_s=dt, extra_artefacts=arts,
+            res = self.record(run_file, actor, command=a.command, exit_code=proc.returncode, duration_s=dt,
+                              extra_artefacts=arts,
                               check_duplicate=False)  # a fresh run may legitimately repeat an earlier stanza
             run_file.unlink()
         elif a.reader is not None:
             payload = self._read_outputs(a, inputs, files)
-            res = self.record(payload, actor, command=a.command, exit_code=0, duration_s=dt, extra_artefacts=arts,
+            res = self.record(payload, actor, command=a.command, exit_code=proc.returncode, duration_s=dt,
+                              extra_artefacts=arts,
                               notes=f"inputs recorded by the runner at launch; outputs read by the "
                                     f"{a.reader.adapter} adapter")
         else:
@@ -470,7 +583,7 @@ class Datum:
             variant = self.store.load_project().active_variant
             used = {pid: params[pid].current(variant) for pid in a.consumes if pid in params}
             files = {}
-            for rel in a.files:
+            for rel in dict.fromkeys([*a.files, *self.store.expand_globs(a.files_glob)]):
                 p = self.store.path(rel)
                 if p.is_file():
                     files[rel] = sha256_file(p)
@@ -481,34 +594,160 @@ class Datum:
                             "notes": notes or "recorded from the web form"}, actor)
 
     # ----------------------------------------------------------------- issue (freeze)
-    def issue_precheck(self, variant: str | None = None) -> dict[str, Any]:
-        """What would stop an issue right now: stale or never-run analyses, stale or failing requirements."""
-        s = self.state_for(variant)
-        stale = [n for n, a in s.analysis_states.items() if a.needs_run]
-        stale_reqs = [r for r, res in s.results.items() if res.status == "stale"]
-        failing = [r for r, res in s.results.items() if res.status == "fail"]
-        return {"variant": s.project.active_variant, "stale": stale, "stale_requirements": stale_reqs,
-                "failing": failing,
-                "marginal": [r for r, res in s.results.items() if res.status == "marginal"],
-                "unverified": [r for r, res in s.results.items() if res.status == "unverified"],
-                "unverified_analyses": [n for n, a in s.analysis_states.items() if a.status == "unverified"],
-                "baselines": {n: s.analyses[n].baseline for n, a in s.analysis_states.items()
-                              if a.status == "baseline"},
-                "ok": not (stale or stale_reqs or failing)}
+    @staticmethod
+    def _blocks_unverified(req: Requirement, project: Project) -> bool:
+        if req.block_unverified is not None:
+            return req.block_unverified
+        return project.policy.block_unverified_requirements
 
-    def issue(self, name: str, actor: Actor, waive: str | None = None, variant: str | None = None) -> Issue:
+    @classmethod
+    def _collect_blockers(cls, s: State) -> tuple[list[WaivedBlocker], list[str], list[str], list[str], list[str]]:
+        """Return ``(blockers, stale_legacy, failing, blocked_unverified, non_waivable)``."""
+        blockers: list[WaivedBlocker] = []
+        stale_legacy: list[str] = []
+        failing: list[str] = []
+        blocked_unverified: list[str] = []
+        non_waivable: list[str] = []
+
+        for n, st in s.analysis_states.items():
+            if st.needs_run:
+                stale_legacy.append(n)
+                why = "; ".join(c.detail for c in st.stale_checks()[:2]) or st.status
+                blockers.append(WaivedBlocker(
+                    id=n, kind="analysis", domain=engine.analysis_domain(s.analyses[n]),
+                    status=st.status, detail=why,
+                ))
+
+        for rid, res in s.results.items():
+            q = res.req
+            if q.gate != "block":
+                continue
+            dom = s.req_domain(rid)
+            if res.status == "stale":
+                stale_legacy.append(f"requirement {rid}")
+                blockers.append(WaivedBlocker(
+                    id=rid, kind="requirement", domain=dom, status="stale",
+                    value=res.value, threshold=res.threshold, detail=res.detail,
+                ))
+                if not q.waivable:
+                    non_waivable.append(rid)
+            elif res.status == "fail":
+                failing.append(rid)
+                blockers.append(WaivedBlocker(
+                    id=rid, kind="requirement", domain=dom, status="fail",
+                    value=res.value, threshold=res.threshold, detail=res.detail,
+                ))
+                if not q.waivable:
+                    non_waivable.append(rid)
+            elif res.status == "unverified" and cls._blocks_unverified(q, s.project):
+                blocked_unverified.append(rid)
+                blockers.append(WaivedBlocker(
+                    id=rid, kind="requirement", domain=dom, status="unverified",
+                    value=None, threshold=res.threshold, detail=res.detail,
+                ))
+                if not q.waivable:
+                    non_waivable.append(rid)
+
+        return blockers, stale_legacy, failing, blocked_unverified, non_waivable
+
+    def issue_precheck(self, variant: str | None = None) -> dict[str, Any]:
+        """What would stop an issue right now across every verification domain."""
+        s = self.state_for(variant)
+        blockers, _, failing, blocked_unverified, non_waivable = self._collect_blockers(s)
+        stale = [n for n, a in s.analysis_states.items() if a.needs_run]
+        stale_reqs = [r for r, res in s.results.items() if res.status == "stale" and res.req.gate == "block"]
+        specs = engine.domain_specs(s.project, s.analyses, s.requirements, s.params)
+        gs = s.gate_summary()
+        by_domain: dict[str, dict[str, Any]] = {}
+        for d in specs:
+            d_stale = [n for n in stale if engine.analysis_domain(s.analyses[n]) == d.id]
+            d_stale_reqs = [r for r in stale_reqs if s.req_domain(r) == d.id]
+            d_failing = [r for r in failing if s.req_domain(r) == d.id]
+            d_unv = [r for r in blocked_unverified if s.req_domain(r) == d.id]
+            d_nw = [r for r in non_waivable if s.req_domain(r) == d.id]
+            by_domain[d.id] = {
+                "id": d.id,
+                "label": d.label,
+                "order": d.order,
+                "ok": not (d_stale or d_stale_reqs or d_failing or d_unv),
+                "counts": gs.get(d.id, {k: 0 for k in ("pass", "marginal", "fail", "stale", "unverified")}),
+                "stale": d_stale,
+                "stale_requirements": d_stale_reqs,
+                "failing": d_failing,
+                "blocked_unverified": d_unv,
+                "non_waivable": d_nw,
+            }
+        non_waivable_set = set(non_waivable)
+        waivable_blockers = [
+            b.model_dump(mode="json") for b in blockers
+            if not (b.kind == "requirement" and b.id in non_waivable_set)
+        ]
+        return {
+            "variant": s.project.active_variant,
+            "stale": stale,
+            "stale_requirements": stale_reqs,
+            "failing": failing,
+            "marginal": [r for r, res in s.results.items() if res.status == "marginal"],
+            "unverified": [r for r, res in s.results.items() if res.status == "unverified"],
+            "blocked_unverified": blocked_unverified,
+            "unverified_analyses": [n for n, a in s.analysis_states.items() if a.status == "unverified"],
+            "baselines": {n: s.analyses[n].baseline for n, a in s.analysis_states.items() if a.status == "baseline"},
+            "non_waivable": non_waivable,
+            "waivable_blockers": waivable_blockers,
+            "blockers": [b.model_dump(mode="json") for b in blockers],
+            "by_domain": by_domain,
+            "ok": not blockers,
+        }
+
+    def issue(self, name: str, actor: Actor, waive: str | None = None, variant: str | None = None, *,
+              waive_scope: str = "", waive_mitigation: str = "", waive_expires: str | None = None,
+              waive_items: list[str] | None = None) -> Issue:
         _require_person(actor, "Issuing a configuration")
         s = self._issue_state(name, variant)
-        stale, failing = self._blockers(s)
-        if (stale or failing) and not (waive and waive.strip()):
-            bits = []
-            if stale:
-                bits.append("stale or never run: " + ", ".join(stale))
-            if failing:
-                bits.append("failing: " + ", ".join(failing))
-            raise DatumError(f"refusing to issue {name}: " + "; ".join(bits) + ' (fix, or --waive "reason")')
-        return self._freeze(s, name, actor, stale, failing,
-                            waiver=waive.strip() if (stale or failing) and waive else None)
+        blockers, stale, failing, blocked_unverified, non_waivable = self._collect_blockers(s)
+        if non_waivable:
+            raise DatumError(f"refusing to issue {name}: non-waivable blocker(s): {', '.join(non_waivable)}")
+        waiver_record: Waiver | None = None
+        if blockers:
+            reason = (waive or "").strip()
+            if not reason:
+                bits = []
+                if stale:
+                    bits.append("stale or never run: " + ", ".join(stale))
+                if failing:
+                    bits.append("failing: " + ", ".join(failing))
+                if blocked_unverified:
+                    bits.append("unverified: " + ", ".join(blocked_unverified))
+                raise DatumError(f"refusing to issue {name}: " + "; ".join(bits) + ' (fix, or --waive "reason")')
+            min_chars = max(1, s.project.policy.min_waiver_chars)
+            if len(reason) < min_chars:
+                raise DatumError(f"refusing to issue {name}: waiver reason must be at least {min_chars} characters")
+            if waive_items is not None:
+                ack = {x.strip() for x in waive_items if x and x.strip()}
+                missing = [b.id for b in blockers if b.id not in ack]
+                if missing:
+                    raise DatumError(
+                        f"refusing to issue {name}: waiver does not acknowledge active blocker(s): {', '.join(missing)}"
+                    )
+            waiver_record = Waiver(
+                id=self.store.next_waiver_id(),
+                issue=name,
+                blockers=blockers,
+                reason=reason,
+                scope=(waive_scope or "").strip(),
+                mitigation=(waive_mitigation or "").strip(),
+                expires=(waive_expires.strip() if waive_expires and waive_expires.strip() else None),
+                actor=actor,
+            )
+            w_body = json.dumps(waiver_record.model_dump(mode="json", exclude={"sha256"}), sort_keys=True)
+            waiver_record.sha256 = sha256_bytes(w_body.encode("utf-8"))
+            self.store.save_waiver(waiver_record)
+        return self._freeze(
+            s, name, actor, stale, failing,
+            waiver=waiver_record.reason if waiver_record else None,
+            waiver_record=waiver_record,
+            blocked_unverified=blocked_unverified,
+        )
 
     def import_issue(self, name: str, record: str, actor: Actor, sha256: str | None = None,
                      record_time: str | None = None, note: str = "", variant: str | None = None) -> Issue:
@@ -531,9 +770,12 @@ class Datum:
             digest = norm_sha(sha256)
         else:
             raise DatumError(f"record {record} is not a file here; give its sha256 to import it by reference")
-        stale, failing = self._blockers(s)
-        return self._freeze(s, name, actor, stale, failing, imported=ImportedRecord(
-            record=record, sha256=digest, record_time=record_time, note=note))
+        _, stale, failing, blocked_unverified, _ = self._collect_blockers(s)
+        return self._freeze(
+            s, name, actor, stale, failing,
+            blocked_unverified=blocked_unverified,
+            imported=ImportedRecord(record=record, sha256=digest, record_time=record_time, note=note),
+        )
 
     def _issue_state(self, name: str, variant: str | None) -> State:
         if self.store.issue_file(name).exists():
@@ -545,26 +787,30 @@ class Datum:
 
     @staticmethod
     def _blockers(s: State) -> tuple[list[str], list[str]]:
-        stale = [n for n, a in s.analysis_states.items() if a.needs_run]
-        stale += [f"requirement {r}" for r, res in s.results.items() if res.status == "stale"]
-        failing = [r for r, res in s.results.items() if res.status == "fail"]
+        _, stale, failing, _, _ = Datum._collect_blockers(s)
         return stale, failing
 
     def _freeze(self, s: State, name: str, actor: Actor, stale: list[str], failing: list[str],
-                waiver: str | None = None, imported: ImportedRecord | None = None) -> Issue:
+                waiver: str | None = None, imported: ImportedRecord | None = None,
+                waiver_record: Waiver | None = None, blocked_unverified: list[str] | None = None) -> Issue:
         project = s.project  # active_variant reflects the variant being issued
         latest = engine.latest_runs(s.runs, project.active_variant, project.variants[0])
         files: dict[str, str] = {}
         artefacts: list[Artefact] = []
         for a in s.analyses.values():
-            for rel in a.files:
+            all_files = list(dict.fromkeys([*a.files, *self.store.expand_globs(a.files_glob)]))
+            run = latest.get(a.name)
+            if run:
+                for rel in run.files:
+                    if rel not in all_files:
+                        all_files.append(rel)
+            for rel in all_files:
                 p = self.store.path(rel)
                 if p.is_file():
                     files[rel] = sha256_file(p)
             for rel in a.artefacts:
                 p = self.store.path(rel)
                 if p.is_file():
-                    run = latest.get(a.name)
                     artefacts.append(Artefact(path=rel, sha256=sha256_file(p), produced_by=run.id if run else None))
         issue = Issue(
             name=name, variant=project.active_variant, parent=project.current_issue, actor=actor,
@@ -572,7 +818,9 @@ class Datum:
             runs={n: r.id for n, r in latest.items()},
             run_hashes={r.id: sha256_file(self.store.run_file(r)) for r in latest.values()},
             files=files, artefacts=artefacts, requirements={r: res.status for r, res in s.results.items()},
-            stale=stale, failing=failing, waiver=waiver,
+            stale=stale, failing=failing, blocked_unverified=list(blocked_unverified or []),
+            waiver=waiver, waiver_id=waiver_record.id if waiver_record else None,
+            waiver_record=waiver_record, gate_summary=s.gate_summary(),
             unverified=[n for n, a in s.analysis_states.items() if a.status == "unverified"],
             baselines={n: s.analyses[n].baseline or "" for n, a in s.analysis_states.items() if a.status == "baseline"},
             imported=imported)
@@ -604,10 +852,14 @@ class Datum:
         st = self.store
         params, analyses, reqs = st.load_parameters(), st.load_analyses(), st.load_requirements()
         runs, evidence = st.load_runs(), st.load_evidence()
-        states = engine.compute_staleness(project, params, analyses, runs, engine.FileCache(st))
-        results = {rid: engine.evaluate_requirement(r, params, states, project, evidence) for rid, r in reqs.items()}
+        file_cache = engine.FileCache(st)
+        states = engine.compute_staleness(project, params, analyses, runs, file_cache)
+        results = {
+            rid: engine.evaluate_requirement(r, params, states, project, evidence, files=file_cache)
+            for rid, r in reqs.items()
+        }
         return State(project, params, analyses, reqs, runs, states, results, st.load_decisions(), evidence,
-                     st.load_issues(), list(states))
+                     st.load_issues(), list(states), st.load_waivers())
 
     # ----------------------------------------------------------------- outputs
     def report(self, out: str | os.PathLike | None = None) -> Path:

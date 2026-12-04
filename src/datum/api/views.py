@@ -7,7 +7,7 @@ from typing import Any
 from .. import engine
 from .. import expr as _expr
 from ..engine import compare, fmt, upstream
-from ..model import INPUT_OWNER, Actor, Decision, Evidence, Issue, Parameter, Run, parse_time
+from ..model import INPUT_OWNER, Actor, Decision, Evidence, Issue, Parameter, Run, Waiver, parse_time
 from ..service import State
 from ..store import DatumError, NotFound, Store, norm_sha, sha256_file
 
@@ -46,9 +46,11 @@ def _unit(s: State, pid: str) -> str:
 
 def project(s: State) -> dict:
     p = s.project
-    return {"name": p.name, "description": p.description, "current_issue": p.current_issue,
-            "working_issue": p.working_issue, "active_variant": p.active_variant, "variants": p.variants,
-            "issues": [i.name for i in s.issues], "runner": p.runner.model_dump()}
+    return {"schema_version": p.schema_version, "name": p.name, "description": p.description,
+            "current_issue": p.current_issue, "working_issue": p.working_issue, "active_variant": p.active_variant,
+            "variants": p.variants, "issues": [i.name for i in s.issues], "runner": p.runner.model_dump(),
+            "domains": [d.model_dump() for d in engine.domain_specs(p, s.analyses, s.requirements, s.params)],
+            "policy": p.policy.model_dump()}
 
 
 def counts(s: State) -> dict:
@@ -288,6 +290,8 @@ def req_row(res: engine.ReqResult, s: State) -> dict:
     fails = work._failures(s, res)
     return {"id": q.id, "title": q.title, "expression": q.expression, "op": q.op, "threshold": t,
             "threshold_ref": q.threshold_ref, "provisional": q.provisional,
+            "domain": s.req_domain(q.id), "gate": q.gate, "waivable": q.waivable,
+            "block_unverified": q.block_unverified,
             "unit": q.unit, "verification": q.verification, "margin": {**tol(q.margin, q.unit), "band": band},
             "describe": q.describe(), "status": res.status, "value": res.value, "slack": res.slack,
             "detail": res.detail, "notes": q.notes,
@@ -300,8 +304,12 @@ def req_row(res: engine.ReqResult, s: State) -> dict:
 
 
 def evidence_j(e: Evidence) -> dict:
+    from . import work
+
     return {"id": e.id, "requirement": e.requirement, "result": e.result, "file": e.file, "sha256": e.sha256,
-            "run": e.run, "note": e.note, "actor": actor(e.actor), "time": e.time}
+            "files": e.files, "run": e.run, "note": e.note, "actor": actor(e.actor), "time": e.time,
+            "failures": [{"text": work.failure_text(f), **f.model_dump()} for f in e.failures],
+            "metrics": e.metrics, "source_kind": e.source_kind}
 
 
 def _eval_at(expression: str, values: dict) -> float | None:
@@ -392,6 +400,8 @@ def analysis_row(name: str, s: State) -> dict:
     a = s.analyses[name]
     st = s.analysis_states[name]
     return {"name": name, "title": a.title, "command": a.command, "status": st.status,
+            "domain": engine.analysis_domain(a), "kind": a.kind,
+            "files_glob": a.files_glob, "tolerate_exit_codes": a.tolerate_exit_codes,
             "run": run_summary(st.run, s) if st.run else None, "consumes": a.consumes, "produces": a.produces,
             "files": a.files, "artefacts": a.artefacts, "causes": st.causes,
             "stale_inputs": [c.name for c in st.checks if c.status == "stale" and c.kind != "upstream"],
@@ -550,13 +560,119 @@ def decision_detail(s: State, did: str) -> dict:
     return out
 
 
+def waiver_summary(w: Waiver) -> dict:
+    return {
+        "id": w.id,
+        "issue": w.issue,
+        "blockers": [b.model_dump(mode="json") for b in w.blockers],
+        "reason": w.reason,
+        "scope": w.scope,
+        "mitigation": w.mitigation,
+        "expires": w.expires,
+        "actor": actor(w.actor),
+        "time": w.time,
+        "sha256": w.sha256,
+    }
+
+
+def waiver_detail(s: State, wid: str) -> dict:
+    w = s.waiver_by_id(wid)
+    if w is None:
+        raise NotFound(f"unknown waiver {wid!r}")
+    return waiver_summary(w)
+
+
 def issue_summary(i: Issue) -> dict:
     c: dict[str, int] = {}
     for st in i.requirements.values():
         c[st] = c.get(st, 0) + 1
     return {"name": i.name, "variant": i.variant, "time": i.time, "actor": actor(i.actor), "parent": i.parent,
-            "waiver": i.waiver, "counts": c, "n_runs": len(i.runs), "n_files": len(i.files),
+            "waiver": i.waiver, "waiver_id": i.waiver_id,
+            "waiver_record": waiver_summary(i.waiver_record) if i.waiver_record else None,
+            "blocked_unverified": i.blocked_unverified, "gate_summary": i.gate_summary,
+            "imported": i.imported.model_dump(mode="json") if i.imported else None,
+            "signed_off": i.imported is None,
+            "counts": c, "n_runs": len(i.runs), "n_files": len(i.files),
             "manifest": i.manifest_sha256, "stale": i.stale, "failing": i.failing}
+
+
+def readiness(s: State, precheck: dict[str, Any]) -> dict:
+    """Dedicated 4-pillar release-readiness payload for ``GET /api/readiness`` and MCP ``release_readiness``."""
+    from . import work
+
+    specs = engine.domain_specs(s.project, s.analyses, s.requirements, s.params)
+    by_dom = precheck.get("by_domain", {})
+    status_order = {"fail": 0, "stale": 1, "unverified": 2, "marginal": 3, "pass": 4}
+    pillars: list[dict[str, Any]] = []
+    for d in specs:
+        dom_reqs = [req_row(res, s) for rid, res in s.results.items() if s.req_domain(rid) == d.id]
+        dom_reqs.sort(key=lambda r: (status_order.get(r["status"], 9), 0 if not r.get("waivable", True) else 1, r["id"]))
+        info = by_dom.get(d.id, {})
+        c = dict(info.get("counts") or {k: 0 for k in ("pass", "marginal", "fail", "stale", "unverified")})
+        c["total"] = sum(c.values())
+        stale_analyses = [
+            {
+                "name": n,
+                "label": work.alabel(s.analyses[n]),
+                "status": s.analysis_states[n].status,
+                "why": [chk.detail for chk in s.analysis_states[n].stale_checks()][:3],
+            }
+            for n in info.get("stale", [])
+            if n in s.analyses
+        ]
+        ok = bool(info.get("ok", True))
+        if info.get("failing") or c.get("fail", 0) > 0:
+            p_status = "fail"
+        elif stale_analyses or info.get("stale_requirements") or info.get("blocked_unverified"):
+            p_status = "stale"
+        elif c.get("marginal", 0) > 0:
+            p_status = "marginal"
+        else:
+            p_status = "pass"
+        pillars.append({
+            "id": d.id,
+            "label": d.label,
+            "order": d.order,
+            "description": d.description,
+            "status": p_status,
+            "ok": ok,
+            "counts": c,
+            "stale_analyses": stale_analyses,
+            "non_waivable": info.get("non_waivable", []),
+            "requirements": dom_reqs,
+        })
+
+    ready = bool(precheck.get("ok", False))
+    n_total = len(pillars)
+    n_green = sum(1 for p in pillars if p["ok"])
+    n_red = n_total - n_green
+    last = s.issues[-1] if s.issues else None
+    if last is not None and last.imported:
+        target = last.name
+    elif s.project.working_issue and s.project.working_issue != "draft":
+        target = s.project.working_issue
+    else:
+        target = s.project.name
+    if ready:
+        headline = f"{target} is ready to issue: all {n_total} verification pillars are green"
+    else:
+        headline = f"{target} is blocked from issuing: {n_red} of {n_total} verification pillars have red checks"
+
+    return {
+        "project": project(s),
+        "ready": ready,
+        "headline": headline,
+        "counts": {
+            "pillars_green": n_green,
+            "pillars_total": n_total,
+            "blockers": len(precheck.get("blockers", [])),
+            "non_waivable": len(precheck.get("non_waivable", [])),
+            "requirements": s.req_counts(),
+        },
+        "pillars": pillars,
+        "waivers": [waiver_summary(w) for w in reversed(s.waivers)],
+        "precheck": precheck,
+    }
 
 
 def issue_detail(s: State, name: str) -> dict:

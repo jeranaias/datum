@@ -186,6 +186,18 @@ def render(s: "State") -> str:
     for k, v, st in cards:
         w(f'<div class="card"><div class="k">{e(k)}</div><div class="v s-{st}">{e(v)}</div></div>')
     w("</div>")
+    # 4-pillar readiness band
+    from . import engine as _eng
+    specs = _eng.domain_specs(s.project, s.analyses, s.requirements, s.params)
+    gs = s.gate_summary()
+    w('<h2>Verification pillars</h2><div class="cards">')
+    for d in specs:
+        dc = gs.get(d.id, {k: 0 for k in ("pass", "marginal", "fail", "stale", "unverified")})
+        tot = sum(dc.values())
+        p_st = "fail" if dc["fail"] else ("stale" if dc["stale"] or dc["unverified"] else ("marginal" if dc["marginal"] else "pass"))
+        w(f'<div class="card"><div class="k">{e(d.label)}</div><div class="v s-{p_st}">{dc["pass"] + dc["marginal"]}/{tot}</div>'
+          f'<div class="sub">{pill(p_st)} {dc["fail"]} fail &middot; {dc["stale"]} stale &middot; {dc["unverified"]} unv</div></div>')
+    w("</div>")
     recent = sorted(s.decisions, key=lambda d: d.approved_at or d.proposed_at, reverse=True)[:3]
     if recent:
         w('<h2>Latest decisions</h2><div class="panel"><table>')

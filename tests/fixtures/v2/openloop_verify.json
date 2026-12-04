@@ -1,0 +1,16 @@
+{
+  "ground_effect": [
+    {"h_m": 0.35, "h_over_b": 0.175, "old": {"kge": 1.11, "phi_ge": 0.12}, "fixed": {"kge": 1.05, "phi_ge": 0.87}},
+    {"h_m": 2.0, "h_over_b": 1.0, "old": {"kge": 1.06, "phi_ge": 0.83}, "fixed": {"kge": 1.0008, "phi_ge": 0.996}}
+  ],
+  "inertia": {
+    "old": {
+      "uav_full": {"Ixz": 0.505},
+      "uav_dry": {"Ixz": 0.510}
+    },
+    "fixed": {
+      "uav_full": {"Ixz": -0.510},
+      "uav_dry": {"Ixz": -0.515}
+    }
+  }
+}

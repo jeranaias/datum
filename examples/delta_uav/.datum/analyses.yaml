@@ -1,5 +1,6 @@
-# Each analysis declares its command, what it consumes and what it produces.
+# Each analysis declares its domain, command, what it consumes and what it produces.
 - name: mass_rollup
+  domain: aircraft
   label: Mass and CG
   owner: Ben Analyst
   title: Mass and CG roll-up
@@ -9,6 +10,7 @@
   file_labels: {data/mass_layout.json: mass and balance layout}
   produces: [mtow_kg, cg_x_m]
 - name: aero_polar
+  domain: aircraft
   label: Aero polar
   owner: design-agent
   title: Toy drag polar and neutral point
@@ -19,6 +21,7 @@
   produces: [cd0, k, cl_max, x_np_m, mac_m]
   artefacts: [out/polar.csv]
 - name: performance
+  domain: aircraft
   label: Stall speed and endurance
   owner: design-agent
   title: Stall speed and endurance (writes datum.run.json with plain json, no helper)
@@ -26,6 +29,7 @@
   consumes: [mtow_kg, wing_area_m2, cd0, k, cl_max, battery_mass_kg, battery_wh_per_kg, prop_efficiency]
   produces: [stall_speed_ms, endurance_min, best_endurance_speed_ms]
 - name: stability
+  domain: aircraft
   label: Static margin
   owner: design-agent
   title: Static margin
@@ -33,6 +37,7 @@
   consumes: [cg_x_m, x_np_m, mac_m]
   produces: [static_margin]
 - name: cost
+  domain: aircraft
   label: Unit cost
   owner: Ben Analyst
   title: Unit cost roll-up (knows nothing about Datum; read with the CSV adapter)
@@ -46,3 +51,66 @@
     adapter: csv
     file: out/cost.csv
     map: {unit_cost_usd: unit_cost_usd}
+- name: model_physics
+  domain: model
+  kind: check
+  label: Model physics checks
+  owner: design-agent
+  title: Flight-model inertia sign and ground-effect checks
+  command: python checks/verify_model.py
+  tolerate_exit_codes: [1]
+  files: [checks/model_physics.json]
+  file_labels: {checks/model_physics.json: flight model physics report}
+  produces: [sim_ixz_sign_failures, sim_ge_hb_failures]
+  reader:
+    adapter: model_physics
+    file: checks/model_physics.json
+    map:
+      sim_ixz_sign_failures: sim_ixz_sign_failures
+      sim_ge_hb_failures: sim_ge_hb_failures
+- name: drawing_audit
+  domain: drawings
+  kind: check
+  label: Drawing QA audit
+  owner: Ana Reviewer
+  title: Automated drawing QA audit across issued sheets
+  command: python checks/collect_noop.py
+  files: [checks/drawing_audit.json]
+  file_labels: {checks/drawing_audit.json: drawing QA audit results}
+  produces: [dwg_qa_issued_critical]
+  reader:
+    adapter: drawing_review
+    file: checks/drawing_audit.json
+    map: {dwg_qa_issued_critical: dwg_qa_issued_critical}
+    options: {exclude_states: [HELD, VOID]}
+- name: assembly_gates
+  domain: build
+  kind: gate
+  label: Assembly release gates
+  owner: Ben Analyst
+  title: OpenTraveler ASM-01..12 assembly release gates
+  command: python checks/collect_noop.py
+  files: [checks/ot_gates.json]
+  file_labels: {checks/ot_gates.json: assembly release gate report}
+  produces: [ot_asm_gates_checked, ot_asm_gates_blocking_fail, ot_asm_critical_findings]
+  reader:
+    adapter: ot_gates
+    file: checks/ot_gates.json
+    map:
+      ot_asm_gates_checked: ot_asm_gates_checked
+      ot_asm_gates_blocking_fail: ot_asm_gates_blocking_fail
+      ot_asm_critical_findings: ot_asm_critical_findings
+- name: build_findings
+  domain: build
+  kind: review
+  label: Shop-floor item findings
+  owner: Ana Reviewer
+  title: Shop-floor manufacturability review findings
+  command: python checks/collect_noop.py
+  files_glob: ['checks/ot_findings*.csv']
+  produces: [ot_findings_issued_critical]
+  reader:
+    adapter: ot_findings
+    file: checks/ot_findings*.csv
+    map: {ot_findings_issued_critical: ot_findings_issued_critical}
+    options: {include_systemic: true}

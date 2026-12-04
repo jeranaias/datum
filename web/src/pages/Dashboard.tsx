@@ -9,11 +9,12 @@ import { useMemo, useState } from "react";
 import { useApi } from "../api";
 import { Link, enc } from "../router";
 import { date, duration, fmt, plural } from "../format";
-import type { ReqRow, ReqStatus, Summary } from "../types";
+import type { PillarSummary, ReqRow, ReqStatus, Summary } from "../types";
 import { ActorTag, Chip, ErrorBox, Panel, Seg, Skeleton, Tag } from "../components/ui";
 import { MarginBar } from "../components/charts";
 import { ActionCard, GROUP_TITLE, type ActionCardData } from "../components/Actions";
 import { EvidenceChain } from "../components/EvidenceChain";
+import { PillarBar, PillarIcon } from "../components/PillarBar";
 import { RippleHero } from "../components/Ripple";
 import { aLabel, fmtQ, pLabel, REQ_WORD, useLabels, Word } from "../human";
 
@@ -24,6 +25,7 @@ export interface Home {
     counts: { met: number; not_met: number; out_of_date: number; unknown: number; total: number; decisions: number; thresholds: number; reruns: number } };
   actions: ActionCardData[];
   changes: { since_issue: string | null; since_issue_time?: string; since: ChangeGroup[]; earlier: ChangeGroup[] };
+  pillars?: PillarSummary[];
 }
 
 function Sentence({ s }: { s: Home["sentence"] }) {
@@ -172,6 +174,32 @@ export function Dashboard() {
       </div>
 
       <Sentence s={h.sentence} />
+
+      {h.pillars && h.pillars.length > 0 && (
+        <section className="pillar-strip" aria-label="Verification pillars">
+          <div className="ps-head">
+            <span className="ps-k">Release readiness · {h.pillars.filter((x) => x.ok).length}/{h.pillars.length} pillars green</span>
+            <Link to="/readiness" className="small strong">Open 4-pillar view →</Link>
+          </div>
+          <div className="ps-grid">
+            {h.pillars.map((pl) => {
+              const tone = pl.ok ? (pl.counts.marginal > 0 ? "warn" : "ok") : pl.status === "fail" ? "err" : "warn";
+              return (
+                <Link key={pl.id} to="/readiness" className={`ps-cell t-${tone}`}>
+                  <div className="ps-top">
+                    <span className={`pcol-icon t-${tone}`}><PillarIcon id={pl.id} /></span>
+                    <span className="ps-label">{pl.label}</span>
+                    <span className={`pcol-pill t-${tone} num`}>
+                      {pl.ok ? `${pl.counts.pass + pl.counts.marginal}/${pl.counts.total}` : `${pl.blockers} blocked`}
+                    </span>
+                  </div>
+                  <PillarBar counts={pl.counts} />
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <RippleHero r={s.ripple} reqs={s.requirements} graph={s.graph} onDashboard />
 

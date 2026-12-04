@@ -1,0 +1,15 @@
+{
+  "inputs": {"model": "synth_uav.xml"},
+  "checks": [
+    {"id": "ixz_full", "group": "inertia_sign", "label": "Full-fuel Ixz sign vs CAD", "passed": false, "measured": 0.42, "expected": -0.42, "unit": "kg*m^2", "error": "sign inverted"},
+    {"id": "ge_kge_1b", "group": "ground_effect", "label": "Ground-effect kge at h/b=1.0", "passed": false, "measured": 1.06, "expected": 1.005, "unit": "", "error": "exceeds <= 1.005"},
+    {"id": "aero_mono", "group": "aero_monotonic", "label": "CL monotonic vs alpha", "passed": true, "measured": 0.08, "expected": 0.08, "unit": "per deg"}
+  ],
+  "metrics": {
+    "sim_ixz_full_kgm2": 0.42,
+    "sim_ge_kge_1b": 1.06,
+    "sim_ge_phi_td": 0.14
+  },
+  "n_fail": 2,
+  "passed": false
+}

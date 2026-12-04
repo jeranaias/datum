@@ -5,6 +5,7 @@ import type { Summary } from "./types";
 import { ActingContext, ToastContext, type ActingCtx } from "./components/ui";
 import { GlossaryButton, Intro, LabelsContext } from "./human";
 import { Dashboard } from "./pages/Dashboard";
+import { Readiness } from "./pages/Readiness";
 import { Requirements, RequirementDetail } from "./pages/Requirements";
 import { GraphPage } from "./pages/GraphPage";
 import { Parameters, ParameterDetail } from "./pages/Parameters";
@@ -38,6 +39,7 @@ function nameProblem(n: string): string | null {
 }
 
 const NAV: { to: string; label: string; key: string }[] = [
+  { to: "/readiness", label: "Readiness", key: "readiness" },
   { to: "/", label: "Next actions", key: "" },
   { to: "/requirements", label: "Requirements", key: "requirements" },
   { to: "/stale", label: "Needs re-run", key: "stale" },
@@ -84,7 +86,9 @@ export function App() {
   }, [project, section, seg]);
 
   const staleN = counts ? counts.analyses.stale + counts.analyses.upstream : 0;
+  const redN = counts ? counts.requirements.fail + counts.requirements.stale : 0;
   const badge = (key: string) => {
+    if (key === "readiness" && (redN > 0 || staleN > 0)) return <span className={`nav-count ${redN > 0 ? "err" : "warn"} num`}>{redN || staleN}</span>;
     if (key === "stale" && staleN) return <span className="nav-count warn num">{staleN}</span>;
     if (key === "decisions" && counts?.decisions_pending) return <span className="nav-count num">{counts.decisions_pending}</span>;
     return null;
@@ -92,6 +96,7 @@ export function App() {
 
   let page;
   if (section === "") page = <Dashboard />;
+  else if (section === "readiness") page = <Readiness />;
   else if (section === "requirements") page = seg[1] ? <RequirementDetail key={seg[1]} id={seg[1]} /> : <Requirements />;
   else if (section === "graph") page = <GraphPage focus={query.get("node")} />;
   else if (section === "parameters") page = seg[1] ? <ParameterDetail key={seg[1]} id={seg[1]} /> : <Parameters />;

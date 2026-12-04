@@ -1,0 +1,16 @@
+{
+  "inputs": {"model": "fictional_delta_uav.xml"},
+  "checks": [
+    {"id": "ixz_sign", "group": "inertia_sign", "label": "Cross-product inertia Ixz matches CAD sign", "passed": true, "measured": -0.185, "expected": -0.184, "unit": "kg*m^2"},
+    {"id": "ge_kge_1b", "group": "ground_effect", "label": "Ground-effect lift factor kge at h/b=1.0", "passed": true, "measured": 1.001, "expected": 1.005, "unit": ""},
+    {"id": "ge_phi_td", "group": "ground_effect", "label": "Ground-effect induced-drag factor phi_ge at touchdown", "passed": true, "measured": 0.88, "expected": 0.80, "unit": ""},
+    {"id": "aero_mono", "group": "aero_monotonic", "label": "Lift slope monotonic across operating alpha", "passed": true, "measured": 0.072, "expected": 0.072, "unit": "per deg"}
+  ],
+  "metrics": {
+    "sim_ixz_full_kgm2": -0.185,
+    "sim_ge_kge_1b": 1.001,
+    "sim_ge_phi_td": 0.88
+  },
+  "n_fail": 0,
+  "passed": true
+}

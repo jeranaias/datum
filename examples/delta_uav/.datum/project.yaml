@@ -1,9 +1,17 @@
-schema_version: 1
+schema_version: 2
 name: Example delta UAV
-description: Fictional small delta-wing UAV with toy analyses. Every number here is made up for the demo.
+description: Fictional small delta-wing UAV with toy analyses and 4-pillar verification checks. Every number here is made up for the demo.
 working_issue: draft
 variants: [baseline, long_range]
 active_variant: baseline
 runner:
   priority: low
   threads: 2
+domains:
+  - {id: aircraft, label: Aircraft, order: 1}
+  - {id: model, label: Software & model, order: 2}
+  - {id: drawings, label: Drawings, order: 3}
+  - {id: build, label: Build & manufacturing, order: 4}
+policy:
+  block_unverified_requirements: true
+  min_waiver_chars: 1

@@ -1,0 +1,17 @@
+{
+  "assembly": "DUAV-AIRFRAME",
+  "checks": [
+    {"id": "ASM-01", "name": "Every MBOM child consumed by one op", "ok": true, "severity": "critical", "findings": [], "mode": "block", "waived": false},
+    {"id": "ASM-02", "name": "Quantities balance", "ok": true, "severity": "critical", "findings": [], "mode": "block", "waived": false},
+    {"id": "ASM-03", "name": "Every op references valid station", "ok": true, "severity": "major", "findings": [], "mode": "block", "waived": false},
+    {"id": "ASM-04", "name": "Tooling and consumables declared", "ok": true, "severity": "major", "findings": [], "mode": "block", "waived": false},
+    {"id": "ASM-05", "name": "Mass and CG roll-up within tolerance", "ok": true, "severity": "major", "findings": [], "mode": "block", "waived": false},
+    {"id": "ASM-06", "name": "Fastener torque and adhesive specs present", "ok": true, "severity": "major", "findings": [], "mode": "block", "waived": false},
+    {"id": "ASM-07", "name": "Inspection hold points declared", "ok": true, "severity": "major", "findings": [], "mode": "block", "waived": false},
+    {"id": "ASM-08", "name": "Every part supported during installation", "ok": true, "severity": "major", "findings": [], "mode": "block", "waived": false},
+    {"id": "ASM-09", "name": "No two solids overlap (interference)", "ok": true, "severity": "critical", "findings": [], "mode": "block", "waived": false},
+    {"id": "ASM-10", "name": "Clear insertion path for every part", "ok": true, "severity": "major", "findings": [], "mode": "block", "waived": false},
+    {"id": "ASM-11", "name": "Cure and bond sequencing valid", "ok": true, "severity": "major", "findings": [], "mode": "block", "waived": false},
+    {"id": "ASM-12", "name": "Release documentation complete", "ok": true, "severity": "major", "findings": [], "mode": "block", "waived": false}
+  ]
+}

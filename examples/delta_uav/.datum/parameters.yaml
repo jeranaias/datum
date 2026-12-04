@@ -20,3 +20,10 @@
 - {id: best_endurance_speed_ms, name: Best-endurance speed, unit: m/s, owner: performance, tolerance: {rel: 0.01}}
 - {id: static_margin, name: Static margin, unit: MAC, owner: stability, tolerance: {abs: 0.005}}
 - {id: unit_cost_usd, name: Unit cost at 50 per year, unit: USD, owner: cost, tolerance: {rel: 0.01}}
+- {id: sim_ixz_sign_failures, name: Inertia sign check failures, unit: '-', owner: model_physics}
+- {id: sim_ge_hb_failures, name: Ground-effect h/b check failures, unit: '-', owner: model_physics}
+- {id: dwg_qa_issued_critical, name: Critical defects on issued drawings, unit: '-', owner: drawing_audit}
+- {id: ot_asm_gates_checked, name: Assembly release gates evaluated, unit: '-', owner: assembly_gates}
+- {id: ot_asm_gates_blocking_fail, name: Blocking assembly release gate failures, unit: '-', owner: assembly_gates}
+- {id: ot_asm_critical_findings, name: Critical assembly interference findings, unit: '-', owner: assembly_gates}
+- {id: ot_findings_issued_critical, name: Critical shop-floor review findings, unit: '-', owner: build_findings}

@@ -47,10 +47,19 @@ live in your repository next to the analyses:
   threshold can be marked provisional until a person confirms it.
 - **Decisions:** a change with its driving evidence and what it affects. Agents may propose;
   only a person approves.
-- **Issues:** freezing a configuration hashes everything and refuses if anything is stale or
-  failing, unless a person records a waiver with a reason. An issue made outside Datum can be
-  mirrored with `datum issue import A.2 --record FILE` (hashed, labelled "imported", never a
-  stand-in for a person's sign-off).
+- **Issues & 4-pillar release gating:** projects group analyses and requirements across verification
+  pillars (`Aircraft`, `Software & model`, `Drawings`, `Build & manufacturing`, or custom domains).
+  Freezing an issue hashes everything and refuses if *any* pillar has a stale/never-run analysis, a
+  failing or stale blocking requirement, or an unverified blocking requirement. Non-waivable hard
+  gates (`waivable: false`) cannot be bypassed; waivable blockers require an audited human-signed
+  waiver (`.datum/waivers/W-0001.json` with SHA-256, scope, mitigation, expiry, and frozen blocker
+  snapshot hashed into the issue manifest). An issue made outside Datum can be mirrored with
+  `datum issue import A.2 --record FILE` (hashed, labelled "imported", never a stand-in for sign-off).
+- **Evidence file staleness & glob tracking:** manual and imported `Evidence` hashes its backing
+  file(s) so editing or deleting proof immediately flips the requirement to **stale**; analyses can
+  watch directory globs (`files_glob`) so adding, modifying, or removing a matched file triggers
+  staleness, and test scripts returning non-zero exit codes on assertion failures can be recorded
+  cleanly via `tolerate_exit_codes`.
 
 **Humans approve decisions and issue configurations; agents can run analyses and propose.**
 Every run and proposal is labelled with who made it, so the audit trail stays honest.
@@ -82,7 +91,8 @@ datum -C .demo/delta_uav serve --port 8851   # http://127.0.0.1:8851/
 
 | page | what it shows |
 |---|---|
-| Next actions (home) | one status sentence on whether the next issue can be signed off; the live ripple hero (what goes stale when an input changes, plus an interactive "Try changing" preview); a prioritised work queue; requirement cards with pass/fail, margin bars, failing checks and what turns each green; an interactive evidence chain (`requirement -> analysis run -> input files -> issue`); and balanced run history and what-changed feeds |
+| Readiness (`/readiness`) | one-screen 4-pillar release readiness overview (`Aircraft`, `Software & model`, `Drawings`, `Build & manufacturing`) with segmented pillar progress rails, inline margin bars, always-visible "what turns it green" guidance, a focus-trapped slide-over Evidence Drawer, and release-gate verdict |
+| Next actions (home) | one status sentence on whether the next issue can be signed off; compact 4-pillar readiness strip; the live ripple hero (what goes stale when an input changes, plus an interactive "Try changing" preview); a prioritised work queue; requirement cards with pass/fail, margin bars, failing checks and what turns each green; an interactive evidence chain (`requirement -> analysis run -> input files -> issue`); and balanced run history and what-changed feeds |
 | Requirements | plain status words and margin bars; each requirement opens with Met? / Why / What next, then a gauge, failing checks (when recorded), the 4-stage evidence chain (`requirement -> analysis run -> input files -> issue`), history over issues and its verification method |
 | Graph | "How one change spreads" explainer, and the interactive dependency graph (pan, zoom, layered layout with 2-line wrapped human labels, stale edges in amber); the side panel shows used vs now, the runs and a re-run button |
 | Parameters | the register with sparklines; each parameter has a history chart with run and issue markers, every consumer with the value it used, and its tolerance |
@@ -159,11 +169,15 @@ datum status                   # dashboard summary
 | `datum run ANALYSIS` | execute the declared command at low CPU priority with capped threads, record the run |
 | `datum rerun --stale [--yes]` | re-run stale and never-run analyses in dependency order (dry run by default) |
 | `datum record FILE` / `--collect ANALYSIS` | record a `datum.run.json`, or read outputs with the analysis's adapter |
-| `datum req` | requirements table with value, slack, status and the evidence run; exit 3 if any fail |
-| `datum evidence add REQ --result pass --file F` | manual evidence for test or inspection requirements |
+| `datum import KIND PATH... --analysis A` | import rich verification outputs (`model-physics`, `drawing-review`, `ot-gates`, `ot-findings`) as a `Run` with hashed files and structured failures |
+| `datum req [--domain D]` | requirements table (filterable by pillar) with value, slack, status and the evidence run; exit 3 if any fail |
+| `datum evidence add REQ --result pass --file F` | manual evidence for test or inspection requirements (file hash watched for staleness) |
+| `datum evidence import KIND PATH... --req R` | import verification output directly as hashed `Evidence` with failures and metrics |
 | `datum decide propose / approve / reject / list` | the decision log (approve and reject are human-only) |
-| `datum issue NAME [--waive "reason"]` | freeze a configuration (human-only) |
-| `datum issue pack ISSUE [-o FILE]` | the issue evidence pack: one self-contained HTML document that prints to PDF |
+| `datum issue precheck [--variant V] [--json]` | 4-pillar release readiness table and blockers (exit 0 ready, 3 blocked) |
+| `datum issue NAME [--waive TEXT --waive-scope ... --waive-mitigation ... --waive-expires ... --waive-items ...]` | freeze a configuration or record an immutable audited human waiver `W-xxxx` (human-only; hard gates cannot be waived) |
+| `datum waivers [--json]` | list all audited waivers (`W-xxxx`, issue, signer, scope, expiry, blockers, SHA-256) |
+| `datum issue pack ISSUE [-o FILE]` | the issue evidence pack: self-contained HTML/PDF document with 4-pillar readiness matrix and full audited waiver table |
 | `datum report [-o FILE]` | static single-file HTML report: dashboard, requirements with evidence chains, graph, stale matrix, register, decisions, issues |
 | `datum index` | rebuild the optional SQLite index from the files |
 | `datum variant [NAME]` | show or switch the active variant |
@@ -175,10 +189,11 @@ Set who is acting with `--actor person:NAME`, `--actor agent:NAME:MODEL` or `DAT
 ### MCP server for AI agents
 
 `datum --actor agent:design-bot:model-name mcp` starts a local stdio JSON-RPC 2.0 MCP server over the
-same `datum.service.Datum` layer with zero extra dependencies. It exposes six agent-safe tools:
+same `datum.service.Datum` layer with zero extra dependencies. It exposes seven agent-safe tools:
 `what_is_stale`, `claim_rerun` (dry run by default), `record_run`, `propose_decision`,
-`check_requirement` and `get_parameter`. Approving decisions and freezing issues are deliberately not
-exposed as MCP tools — those remain human-only.
+`check_requirement`, `get_parameter` and `release_readiness` (4-pillar read-only readiness payload).
+Approving decisions, freezing issues and signing waivers are deliberately not exposed as MCP tools —
+those remain human-only.
 
 ## The run contract
 
@@ -236,6 +251,10 @@ needs no Datum import at all (see `examples/delta_uav/analyses/performance.py`).
 | `excel` | defined name (openpyxl, cached values) | |
 | `openfoam` | forceCoeffs column, `Cd` | `last_n` (mean of the last N iterations, default 100) |
 | `keyvalue` | key in `key = value` or `key: value` log lines | `occurrence: first/last` |
+| `model_physics` | `sim_ixz_sign_failures`, `sim_ge_hb_failures`, `sim_model_check_failures`, `sim_doublet_*` | `format: physics_check_v1/openloop_verify/model_check/doublet`, `tag`, `cad_ixz_dry`, `cad_ixz_full` |
+| `drawing_review` | `dwg_qa_issued_critical`, `dwg_rev_issued_critical`, etc. | `exclude_states`, `exclude_families`, `issued_only` |
+| `ot_gates` | `ot_asm_gates_checked`, `ot_asm_gates_blocking_fail`, `ot_asm_critical_findings` | `root`, `assembly_id` (opens SQLite strictly `mode=ro`) |
+| `ot_findings` | `ot_findings_issued_critical`, `ot_findings_item_critical`, `ot_findings_systemic_critical` | `issued_bom`, `include_systemic` (supports globs & heterogeneous CSV schemas) |
 
 ## Files
 
@@ -248,7 +267,7 @@ Everything lives in `.datum/`, as plain files meant for git:
   analyses.yaml        command, consumes, files, produces, artefacts, reader
   requirements.yaml    expression, operator, threshold, margin band, verification method
   runs/<analysis>/<analysis>-0001.json
-  decisions/D-0001.json   evidence/E-0001.json   issues/A.1.json
+  decisions/D-0001.json   evidence/E-0001.json   waivers/W-0001.json   issues/A.1.json
   index.sqlite         optional cache (not committed)
 ```
 

@@ -11,9 +11,16 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 THRESHOLD_REF = "param:"  # prefix of a requirement threshold that names a parameter
 INPUT_OWNER = "input"  # owner of parameters set by people (design inputs) rather than by an analysis
+
+DEFAULT_DOMAINS: list[dict[str, Any]] = [
+    {"id": "aircraft", "label": "Aircraft", "order": 1},
+    {"id": "model", "label": "Software & model", "order": 2},
+    {"id": "drawings", "label": "Drawings", "order": 3},
+    {"id": "build", "label": "Build & manufacturing", "order": 4},
+]
 
 
 _CLOCK: _dt.datetime | None = None  # set by set_clock() for seeding and tests; None = real time
@@ -80,6 +87,22 @@ class RunnerSettings(_Model):
     allow_agent_runs: bool = True
 
 
+class DomainSpec(_Model):
+    """A verification pillar grouping analyses and requirements (e.g. aircraft, model, drawings, build)."""
+
+    id: str
+    label: str
+    order: int = 0
+    description: str = ""
+
+
+class IssuePolicy(_Model):
+    """Release-gating policy for ``datum issue``."""
+
+    block_unverified_requirements: bool = True
+    min_waiver_chars: int = 1
+
+
 class Project(_Model):
     schema_version: int = SCHEMA_VERSION
     name: str
@@ -89,6 +112,15 @@ class Project(_Model):
     variants: list[str] = Field(default_factory=lambda: ["baseline"])
     active_variant: str = "baseline"
     runner: RunnerSettings = Field(default_factory=RunnerSettings)
+    domains: list[DomainSpec] = Field(default_factory=lambda: [DomainSpec(**d) for d in DEFAULT_DOMAINS])
+    policy: IssuePolicy = Field(default_factory=IssuePolicy)
+
+    @field_validator("schema_version")
+    @classmethod
+    def _schema_version(cls, v: int) -> int:
+        if v not in (1, 2):
+            raise ValueError(f"unsupported schema_version {v!r}; expected 1 or 2")
+        return v
 
 
 class Tolerance(_Model):
@@ -177,6 +209,10 @@ class Analysis(_Model):
     # Kept on purpose as a baseline (for example a pre-CFD sizing): the reason. Its staleness checks are
     # still shown, but it is reported as "baseline", is not counted as stale and does not propagate.
     baseline: str | None = None
+    domain: str = ""  # verification pillar id (empty defaults to "aircraft" in views)
+    kind: Literal["analysis", "check", "review", "gate"] = "analysis"
+    files_glob: list[str] = Field(default_factory=list)  # project-relative glob patterns hashed & watched
+    tolerate_exit_codes: list[int] = Field(default_factory=list)  # non-zero exit codes allowed when recording checks
 
 
 # --------------------------------------------------------------------------- runs
@@ -253,6 +289,10 @@ class Requirement(_Model):
     verification: Verification = "analysis"
     notes: str = ""
     provisional: str = ""  # why the threshold is not yet confirmed (e.g. "assumed, pending owner confirmation")
+    domain: str = ""  # verification pillar id; inherits backing analysis domain if empty
+    gate: Literal["block", "warn", "info"] = "block"
+    waivable: bool = True
+    block_unverified: bool | None = None  # None inherits project.policy.block_unverified_requirements
 
     @field_validator("threshold", mode="before")
     @classmethod
@@ -290,17 +330,21 @@ Status = Literal["pass", "marginal", "fail", "stale", "unverified"]
 
 
 class Evidence(_Model):
-    """A manual link from a requirement to proof outside the run graph (a test, an inspection)."""
+    """A link from a requirement to proof outside the run graph (a test, an inspection, or an imported review)."""
 
     id: str
     requirement: str
     result: Literal["pass", "fail", "marginal"]
     file: str | None = None
     sha256: str | None = None
+    files: dict[str, str] = Field(default_factory=dict)  # multi-file {rel_path: sha256} map
     run: str | None = None
     note: str = ""
     actor: Actor
     time: str = Field(default_factory=now_iso)
+    failures: list[Failure] = Field(default_factory=list)
+    metrics: dict[str, Any] = Field(default_factory=dict)
+    source_kind: str = ""
 
 
 # --------------------------------------------------------------------------- decisions, artefacts, issues
@@ -336,6 +380,33 @@ class ImportedRecord(_Model):
     note: str = ""
 
 
+class WaivedBlocker(_Model):
+    """Frozen snapshot of one active blocker waived at issue freeze."""
+
+    id: str  # requirement id or analysis name
+    kind: Literal["requirement", "analysis"]
+    domain: str = "aircraft"
+    status: str  # fail | stale | unverified | never_run | upstream
+    value: Any = None
+    threshold: Any = None
+    detail: str = ""
+
+
+class Waiver(_Model):
+    """Immutable, human-signed audit record authorizing an issue despite active waivable blockers."""
+
+    id: str  # W-0001
+    issue: str
+    blockers: list[WaivedBlocker] = Field(default_factory=list)
+    reason: str
+    scope: str = ""
+    mitigation: str = ""
+    expires: str | None = None
+    actor: Actor
+    time: str = Field(default_factory=now_iso)
+    sha256: str = ""  # canonical sha256 over all fields except sha256
+
+
 class Issue(_Model):
     """A frozen configuration: parameters, the runs behind them, file hashes and requirement status."""
 
@@ -352,7 +423,11 @@ class Issue(_Model):
     requirements: dict[str, str] = Field(default_factory=dict)  # requirement id -> status
     stale: list[str] = Field(default_factory=list)
     failing: list[str] = Field(default_factory=list)
+    blocked_unverified: list[str] = Field(default_factory=list)
     waiver: str | None = None
+    waiver_id: str | None = None
+    waiver_record: Waiver | None = None
+    gate_summary: dict[str, dict[str, int]] = Field(default_factory=dict)
     unverified: list[str] = Field(default_factory=list)  # analyses whose inputs could not be confirmed
     baselines: dict[str, str] = Field(default_factory=dict)  # analysis -> reason it is kept as a baseline
     imported: ImportedRecord | None = None  # set when the issue mirrors an external record

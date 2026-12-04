@@ -29,14 +29,14 @@ def cli(root, *args, actor="person:tester", code=0):
 
 def test_example_end_to_end(example):
     out = cli(example, "status")
-    assert "5 never run" in out
+    assert "9 never run" in out
     out = cli(example, "rerun", "--stale")
-    assert "dry run" in out and "aero_polar -> mass_rollup" in out
+    assert "dry run" in out and "aero_polar ->" in out and "mass_rollup" in out
     assert not list((example / ".datum" / "runs").rglob("*.json"))  # dry run executed nothing
     out = cli(example, "rerun", "--stale", "--yes", actor="agent:ci")
-    assert "5/5 current" in out
+    assert "9/9 current" in out
     out = cli(example, "req")
-    assert out.count("PASS") == 5 and "UNVERIFIED" in out
+    assert out.count("PASS") == 11 and "UNVERIFIED" in out
     cli(example, "evidence", "add", "R6", "--result", "pass", "--file", "data/proof_load_test.txt")
     cli(example, "issue", "A.1", actor="agent:ci", code=1)
     assert "issued A.1" in cli(example, "issue", "A.1")
@@ -55,7 +55,7 @@ def test_example_end_to_end(example):
     assert "mass_rollup -> cost -> performance -> stability" in out and "mtow_kg=14" in out
     cli(example, "stale")
     out = cli(example, "req")
-    assert out.count("PASS") == 6
+    assert out.count("PASS") == 12
     assert "issued A.2" in cli(example, "issue", "A.2")
     cli(example, "report")
     assert (example / "datum-report.html").stat().st_size > 5000

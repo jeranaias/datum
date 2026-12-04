@@ -91,12 +91,22 @@ def init(name: str = typer.Option(..., "--name", "-n", help="Project name."),
 
 
 def _summary(s: State) -> list[str]:
+    from .api import work as _work
+
     p = s.project
     rc = s.req_counts()
     n_ok = sum(1 for a in s.analysis_states.values() if a.status == "ok")
-    lines = [f"{p.name}  |  issue {p.current_issue or 'none'}  |  working {p.working_issue}  |  variant {p.active_variant}",
-             f"analyses   {n_ok}/{len(s.analysis_states)} current, {len(s.stale)} stale, {len(s.never_run)} never run",
-             "requirements " + ", ".join(f"{v} {k}" for k, v in rc.items())]
+    pillars = _work.pillar_summaries(s)
+    p_bits = []
+    for pl in pillars:
+        tag = "OK" if pl["ok"] else f"BLOCKED({pl['blockers']})"
+        p_bits.append(f"{pl['label']}: {tag}")
+    lines = [
+        f"{p.name}  |  issue {p.current_issue or 'none'}  |  working {p.working_issue}  |  variant {p.active_variant}",
+        "pillars    " + "  |  ".join(p_bits),
+        f"analyses   {n_ok}/{len(s.analysis_states)} current, {len(s.stale)} stale, {len(s.never_run)} never run",
+        "requirements " + ", ".join(f"{v} {k}" for k, v in rc.items()),
+    ]
     return lines
 
 
@@ -214,20 +224,46 @@ def rerun(stale_only: bool = typer.Option(False, "--stale", help="Re-run stale a
     typer.echo("now: " + ("; ".join(_summary(after)[1:])))
 
 
+@app.command("import")
+@_guard
+def import_cmd(
+    kind: str = typer.Argument(..., help="Importer kind: model-physics, drawing-review, ot-gates, ot-findings."),
+    paths: list[str] = typer.Argument(..., help="Source file path(s), directory, or glob pattern(s)."),
+    analysis: str = typer.Option(..., "--analysis", "-a", help="Target analysis name in analyses.yaml."),
+    option: list[str] = typer.Option([], "--option", "-o", help="Adapter option as key=value (repeatable)."),
+    note: str = typer.Option("", "--note", "-m", help="Optional run note."),
+):
+    """Import verification evidence (model physics, drawing QA/review, OpenTraveler gates/findings) as a Run."""
+    src: str | list[str] = paths[0] if len(paths) == 1 else list(paths)
+    res = _d().import_verification(kind, src, analysis, _actor(), options=_kv(option, "--option"), notes=note)
+    typer.echo(f"imported {res.run.id} ({res.run.actor.label()}): "
+               + ", ".join(f"{k}={fmt(v)}" for k, v in res.run.outputs.items()))
+    if res.run.failures:
+        typer.echo(f"  {len(res.run.failures)} failure(s) recorded (worst: {res.run.failures[0].label})")
+    for w in res.warnings:
+        typer.echo(f"warning: {w}")
+
+
 @app.command()
 @_guard
-def req():
+def req(domain: Optional[str] = typer.Option(None, "--domain", "-d", help="Filter by verification pillar/domain.")):
     """Requirements table: value, threshold, slack, status and the run behind each."""
     s = _d().state()
+    dom_filter = domain.strip().lower() if domain else None
     rows = []
+    shown: list[tuple[str, Any]] = []
     for rid, r in s.results.items():
+        dom = s.req_domain(rid)
+        if dom_filter and dom.lower() != dom_filter:
+            continue
+        shown.append((rid, r))
         runs = ", ".join(sorted({x.run for x in r.sources if x.run}) + [e.id for e in r.evidence]) or "-"
-        rows.append([rid, r.req.title, r.req.describe(), fmt(r.value), fmt(r.slack), r.status.upper(), runs])
-    typer.echo(table(["id", "title", "requirement", "value", "slack", "status", "evidence"], rows))
-    notes = [(rid, r.detail) for rid, r in s.results.items() if r.detail and r.status in ("stale", "unverified")]
+        rows.append([rid, dom, r.req.title, r.req.describe(), fmt(r.value), fmt(r.slack), r.status.upper(), runs])
+    typer.echo(table(["id", "pillar", "title", "requirement", "value", "slack", "status", "evidence"], rows))
+    notes = [(rid, r.detail) for rid, r in shown if r.detail and r.status in ("stale", "unverified")]
     for rid, det in notes:
         typer.echo(f"  {rid}: {det}")
-    if any(r.status == "fail" for r in s.results.values()):
+    if any(r.status == "fail" for _, r in shown):
         raise typer.Exit(3)
 
 
@@ -255,15 +291,22 @@ def set_(param: str, value: str, reason: str = typer.Option("", "--reason", "-m"
 
 @app.command()
 @_guard
-def issue(name: str = typer.Argument(..., help="Issue name to freeze, or 'pack' to write an evidence pack."),
-          target: Optional[str] = typer.Argument(None, help="With 'pack': the issue to pack."),
+def issue(name: str = typer.Argument(..., help="Issue name to freeze, or 'precheck', 'pack', or 'import'."),
+          target: Optional[str] = typer.Argument(None, help="With 'pack' or 'import': the issue name."),
           waive: Optional[str] = typer.Option(None, "--waive", help="Issue anyway, recording this reason."),
+          waive_scope: str = typer.Option("", "--waive-scope", help="Operational boundary of the waiver."),
+          waive_mitigation: str = typer.Option("", "--waive-mitigation", help="Compensating control / follow-up."),
+          waive_expires: Optional[str] = typer.Option(None, "--waive-expires", help="Waiver expiry date or milestone."),
+          waive_items: Optional[str] = typer.Option(None, "--waive-items", help="Comma-separated active blocker IDs acknowledged."),
           variant: Optional[str] = typer.Option(None, "--variant"),
+          as_json: bool = typer.Option(False, "--json", help="With 'precheck': machine-readable JSON output."),
           out: Optional[Path] = typer.Option(None, "--out", "-o", help="With 'pack': output file or folder."),
           record: Optional[str] = typer.Option(None, "--record", help="With 'import': the external issue record."),
           sha256: Optional[str] = typer.Option(None, "--sha256", help="With 'import': expected hash of the record."),
           note: Optional[str] = typer.Option(None, "--note", help="With 'import': a note kept with the issue.")):
-    """Freeze a configuration: hash everything; refuse if stale or failing unless --waive. Human-only.
+    """Freeze a configuration: hash everything; refuse if blocked unless --waive. Human-only.
+
+    `datum issue precheck [--variant V] [--json]` checks 4-pillar release readiness (exit 0 ready, 3 blocked).
 
     `datum issue pack A.2 [-o FILE]` writes the issue's evidence pack instead: a self-contained HTML
     document (cover, requirements, evidence chains, decisions, staleness, appendices) that prints to PDF.
@@ -271,6 +314,46 @@ def issue(name: str = typer.Argument(..., help="Issue name to freeze, or 'pack' 
     `datum issue import A.2 --record ISSUE.txt [--sha256 HASH]` mirrors an issue made outside Datum: the
     snapshot is labelled with the record and its hash, shown as "imported", and needs no person or waiver.
     """
+    if name == "precheck":
+        from .api import views as _views
+        from .api import work as _work
+
+        d = _d()
+        pre = d.issue_precheck(variant)
+        s = d.state_for(variant)
+        rd = _views.readiness(s, pre)
+        if as_json:
+            typer.echo(json.dumps({**rd, "ok": pre["ok"]}, indent=2, default=str))
+        else:
+            typer.echo(rd["headline"])
+            typer.echo("")
+            p_rows = []
+            for pl in rd["pillars"]:
+                c = pl["counts"]
+                n_blk = len(pre["by_domain"].get(pl["id"], {}).get("stale", [])) + len(
+                    pre["by_domain"].get(pl["id"], {}).get("failing", [])) + len(
+                    pre["by_domain"].get(pl["id"], {}).get("stale_requirements", [])) + len(
+                    pre["by_domain"].get(pl["id"], {}).get("blocked_unverified", []))
+                p_rows.append([
+                    pl["label"], "READY" if pl["ok"] else "BLOCKED",
+                    c["pass"], c["marginal"], c["fail"], c["stale"], c["unverified"], n_blk,
+                ])
+            typer.echo(table(["pillar", "gate", "pass", "marg", "fail", "stale", "unv", "blockers"], p_rows))
+            if pre["blockers"]:
+                typer.echo("")
+                nw_set = set(pre["non_waivable"])
+                b_rows = []
+                for b in pre["blockers"]:
+                    waivable_s = "NO (hard gate)" if (b["kind"] == "requirement" and b["id"] in nw_set) else "yes"
+                    if b["kind"] == "requirement" and b["id"] in s.results:
+                        green = _work.what_turns_green(s, s.results[b["id"]])
+                    else:
+                        green = f"Re-run {b['id']}"
+                    b_rows.append([b["id"], b["kind"], b["domain"], b["status"].upper(), waivable_s, green])
+                typer.echo(table(["blocker", "kind", "pillar", "status", "waivable", "what turns green"], b_rows))
+        if not pre["ok"]:
+            raise typer.Exit(3)
+        return
     if name == "pack":
         if not target:
             raise DatumError("usage: datum issue pack ISSUE [-o FILE]")
@@ -286,11 +369,49 @@ def issue(name: str = typer.Argument(..., help="Issue name to freeze, or 'pack' 
         return
     if target:
         raise DatumError(f"unexpected argument {target!r}; did you mean `datum issue pack {target}`?")
-    i = _d().issue(name, _actor(), waive=waive, variant=variant)
+    items_list = [x.strip() for x in waive_items.split(",") if x.strip()] if waive_items is not None else None
+    i = _d().issue(
+        name, _actor(), waive=waive, variant=variant,
+        waive_scope=waive_scope, waive_mitigation=waive_mitigation,
+        waive_expires=waive_expires, waive_items=items_list,
+    )
     typer.echo(f"issued {i.name} ({i.variant}) by {i.actor.label()}: {len(i.runs)} runs, {len(i.files)} files, "
                f"manifest {i.manifest_sha256[:16]}")
-    if i.waiver:
+    if i.waiver_record:
+        w = i.waiver_record
+        typer.echo(f"WAIVED ({w.id}, sha256 {w.sha256[:12]}): {w.reason}")
+        if w.scope:
+            typer.echo(f"  scope: {w.scope}")
+        if w.mitigation:
+            typer.echo(f"  mitigation: {w.mitigation}")
+        if w.expires:
+            typer.echo(f"  expires: {w.expires}")
+        typer.echo(f"  blockers covered ({len(w.blockers)}): {', '.join(b.id for b in w.blockers) or '-'}")
+    elif i.waiver:
         typer.echo(f"WAIVED: {i.waiver} (stale: {', '.join(i.stale) or '-'}; failing: {', '.join(i.failing) or '-'})")
+
+
+@app.command()
+@_guard
+def waivers(as_json: bool = typer.Option(False, "--json", help="Machine-readable JSON output.")):
+    """List all audited human waivers recorded in .datum/waivers/."""
+    from .api import views as _views
+
+    s = _d().state()
+    if as_json:
+        typer.echo(json.dumps([_views.waiver_summary(w) for w in s.waivers], indent=2, default=str))
+        return
+    if not s.waivers:
+        typer.echo("no waivers recorded")
+        return
+    rows = [
+        [
+            w.id, w.issue, w.actor.label(), w.time[:10], w.scope or "-", w.expires or "-",
+            ", ".join(b.id for b in w.blockers) or "-", w.reason, w.sha256[:12],
+        ]
+        for w in s.waivers
+    ]
+    typer.echo(table(["id", "issue", "actor", "date", "scope", "expires", "blockers", "reason", "sha256"], rows))
 
 
 @app.command()
@@ -354,11 +475,11 @@ def mcp():
 
 
 # --------------------------------------------------------------------------- decisions
-def _kv(items: list[str]) -> dict[str, Any]:
+def _kv(items: list[str], flag: str = "--set") -> dict[str, Any]:
     out = {}
     for it in items:
         if "=" not in it:
-            _fail(f"--set expects param=value, got {it!r}")
+            _fail(f"{flag} expects key=value, got {it!r}")
         k, v = it.split("=", 1)
         out[k.strip()] = _parse_value(v.strip())
     return out
@@ -414,6 +535,21 @@ def evidence_add(requirement: str, result: str = typer.Option(..., "--result", h
         _fail("--result must be pass, fail or marginal")
     ev = _d().add_evidence(requirement, result, _actor(), file=file, run=run_id, note=note)
     typer.echo(f"recorded {ev.id} for {requirement}: {ev.result}")
+
+
+@evidence_app.command("import")
+@_guard
+def evidence_import(
+    kind: str = typer.Argument(..., help="Importer kind: model-physics, drawing-review, ot-gates, ot-findings."),
+    paths: list[str] = typer.Argument(..., help="Source file path(s), directory, or glob pattern(s)."),
+    req_id: str = typer.Option(..., "--req", "-r", help="Requirement ID to attach evidence to."),
+    option: list[str] = typer.Option([], "--option", "-o", help="Adapter option as key=value (repeatable)."),
+    note: str = typer.Option("", "--note", "-m", help="Optional note."),
+):
+    """Run a verification importer and attach hashed files and failures directly as Evidence."""
+    src: str | list[str] = paths[0] if len(paths) == 1 else list(paths)
+    ev = _d().import_evidence(kind, src, req_id, _actor(), options=_kv(option, "--option"), notes=note)
+    typer.echo(f"recorded {ev.id} for {req_id}: {ev.result} ({len(ev.files)} file(s), {len(ev.failures)} failure(s))")
 
 
 def main():  # pragma: no cover

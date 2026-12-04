@@ -255,13 +255,17 @@ def _decisions_touching(s: State, rid: str, names: list[str]) -> list:
 
 
 def _failures(s: State, res: ReqResult) -> list:
-    """Failure items recorded by the runs behind a requirement (only those for its own value, if marked)."""
+    """Failure items recorded by the runs or evidence behind a requirement (only those for its own value, if marked)."""
     out = []
     for src in res.sources:
         run = s.run_by_id(src.run) if src.run else None
         if run is None:
             continue
         out += [f for f in run.failures if f.output in (None, src.param)]
+    if res.evidence:
+        last_ev = sorted(res.evidence, key=lambda e: (parse_time(e.time), e.id))[-1]
+        if last_ev.failures:
+            out += list(last_ev.failures)
     return out
 
 
@@ -308,6 +312,8 @@ def what_turns_green(s: State, res: ReqResult) -> str:
                 return f"Increase by {gap} ({thr}) or revise threshold"
         return "Change the design or revise the requirement threshold"
     if res.status == "stale":
+        if q.expression is None:
+            return f"Evidence file changed or missing; re-verify and attach fresh {q.verification} evidence"
         roots = [lower_first(alabel(s.analyses.get(r), r)) for r in _req_roots(res, s.analysis_states)]
         base = f"Re-run {_list(roots, 3)} to refresh evidence" if roots else "Re-run the backing analysis"
         return base + (" (not met on previous value)" if _would_fail(res) else "")
@@ -553,11 +559,18 @@ def _events(s: State) -> list[dict]:
     for i in s.issues:
         if i.imported:
             text = f"{who(i.actor)} imported issue {i.name} from {os.path.basename(i.imported.record)}"
+        elif i.waiver_id:
+            text = f"{who(i.actor)} froze issue {i.name} with audited waiver {i.waiver_id}"
         else:
             text = f"{who(i.actor)} froze issue {i.name}" + (", accepting a known gap" if i.waiver else "")
         ev.append({"time": i.time, "kind": "issue", "actor": who(i.actor), "text": text,
                    "note": i.waiver or (i.imported.note if i.imported else ""), "link": f"/issues/{i.name}",
                    "ref": i.name})
+    for w in s.waivers:
+        if not any(i.waiver_id == w.id for i in s.issues):
+            ev.append({"time": w.time, "kind": "waiver", "actor": who(w.actor),
+                       "text": f"{who(w.actor)} signed waiver {w.id} for issue {w.issue}",
+                       "note": w.reason, "link": f"/issues/{w.issue}", "ref": w.id})
     for e in s.evidence:
         q = s.requirements.get(e.requirement)
         ev.append({"time": e.time, "kind": "evidence", "actor": who(e.actor),
@@ -610,9 +623,48 @@ def changes(s: State, limit: int = 40) -> dict:
             "earlier": _group(earlier)[:limit]}
 
 
+def pillar_summaries(s: State) -> list[dict]:
+    """Compact per-pillar readiness summaries for the Home strip and Readiness banner."""
+    from .. import engine as _eng
+    from ..service import Datum
+
+    specs = _eng.domain_specs(s.project, s.analyses, s.requirements, s.params)
+    gs = s.gate_summary()
+    out: list[dict] = []
+    for d in specs:
+        c = dict(gs.get(d.id, {k: 0 for k in ("pass", "marginal", "fail", "stale", "unverified")}))
+        c["total"] = sum(c.values())
+        stale_an = [n for n, st in s.analysis_states.items() if st.needs_run and _eng.analysis_domain(s.analyses[n]) == d.id]
+        block_fail = [rid for rid, res in s.results.items() if s.req_domain(rid) == d.id and res.req.gate == "block" and res.status == "fail"]
+        block_stale = [rid for rid, res in s.results.items() if s.req_domain(rid) == d.id and res.req.gate == "block" and res.status == "stale"]
+        block_unv = [rid for rid, res in s.results.items()
+                     if s.req_domain(rid) == d.id and res.req.gate == "block" and res.status == "unverified"
+                     and Datum._blocks_unverified(res.req, s.project)]
+        ok = not (stale_an or block_fail or block_stale or block_unv)
+        if block_fail or c["fail"] > 0:
+            status = "fail"
+        elif stale_an or block_stale or block_unv:
+            status = "stale"
+        elif c["marginal"] > 0:
+            status = "marginal"
+        else:
+            status = "pass"
+        out.append({
+            "id": d.id,
+            "label": d.label,
+            "order": d.order,
+            "status": status,
+            "ok": ok,
+            "counts": c,
+            "blockers": len(stale_an) + len(block_fail) + len(block_stale) + len(block_unv),
+        })
+    return out
+
+
 def home(s: State) -> dict:
     cards = actions(s)
     return {"sentence": status_sentence(s, cards), "actions": cards, "changes": changes(s),
+            "pillars": pillar_summaries(s),
             "words": {"requirement": REQ_WORDS, "analysis": ANALYSIS_WORDS}}
 
 

@@ -15,6 +15,7 @@ Layout (all git-friendly; YAML for things people edit, one JSON file per run, de
 """
 from __future__ import annotations
 
+import glob as _glob
 import hashlib
 import json
 import os
@@ -25,7 +26,7 @@ from typing import Iterable, TypeVar
 import yaml
 from pydantic import BaseModel
 
-from .model import Analysis, Decision, Evidence, Issue, Parameter, Project, Requirement, Run
+from .model import Analysis, Decision, Evidence, Issue, Parameter, Project, Requirement, Run, Waiver
 
 DIR = ".datum"
 T = TypeVar("T", bound=BaseModel)
@@ -119,6 +120,28 @@ class Store:
         except ValueError:
             return p.as_posix()
 
+    def expand_globs(self, patterns: Iterable[str]) -> list[str]:
+        """Expand project-relative (including ``../``) or absolute glob patterns to sorted POSIX paths."""
+        found: set[str] = set()
+        for raw in patterns:
+            pat = str(raw).replace("\\", "/").strip()
+            if not pat:
+                continue
+            is_abs = Path(pat).is_absolute()
+            search = pat if is_abs else str(self.root / Path(*pat.split("/")))
+            for match in _glob.glob(search, recursive=True):
+                mp = Path(match)
+                if not mp.is_file():
+                    continue
+                if is_abs:
+                    found.add(self.rel(mp.resolve()))
+                else:
+                    try:
+                        found.add(os.path.relpath(mp.resolve(), self.root).replace("\\", "/"))
+                    except ValueError:
+                        found.add(mp.resolve().as_posix())
+        return sorted(found)
+
     def _read_yaml(self, name: str, default):
         f = self.dir / name
         if not f.exists():
@@ -155,7 +178,7 @@ class Store:
         self.save_project(project)
         for fname in ("parameters.yaml", "analyses.yaml", "requirements.yaml"):
             self._write_text(self.dir / fname, "[]\n")
-        for sub in ("runs", "decisions", "evidence", "issues"):
+        for sub in ("runs", "decisions", "evidence", "issues", "waivers"):
             (self.dir / sub).mkdir(parents=True, exist_ok=True)
             (self.dir / sub / ".gitkeep").touch()
         return project
@@ -258,3 +281,21 @@ class Store:
         issues = self._read_dir("issues", Issue)
         issues.sort(key=lambda i: i.time)
         return issues
+
+    def next_waiver_id(self) -> str:
+        return self._next_id("waivers", "W")
+
+    def waiver_file(self, wid: str) -> Path:
+        return self.dir / "waivers" / f"{_safe_name(wid)}.json"
+
+    def save_waiver(self, w: Waiver) -> Path:
+        f = self.waiver_file(w.id)
+        if f.exists():
+            raise DatumError(f"waiver {w.id} already exists; waivers are immutable")
+        self._write_json(f, w)
+        return f
+
+    def load_waivers(self) -> list[Waiver]:
+        waivers = self._read_dir("waivers", Waiver)
+        waivers.sort(key=lambda w: (w.time, w.id))
+        return waivers
