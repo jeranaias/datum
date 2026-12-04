@@ -1,0 +1,41 @@
+name: Bug report
+description: Something does not work as documented (CLI, staleness engine, API, web UI, MCP server, or Evidence Pack).
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problems: please use private reporting (Security tab), not a public issue.
+        For a wrong staleness verdict or adapter/importer parsing bug, use the "Adapter or staleness issue" form.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you got. Paste error messages as text.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. python examples/delta_uav/seed.py --out /tmp/uav
+        2. datum -C /tmp/uav issue precheck
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit or version
+      description: Output of `git rev-parse --short HEAD` or `datum --version`.
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Surface affected
+      options: [CLI, Staleness / Engine, Web UI / API, MCP server, Evidence Pack / Report, Migration (datum migrate), Other]
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: OS, Python version, and Node version (if web UI). Remove local paths, host names, and private data before posting.

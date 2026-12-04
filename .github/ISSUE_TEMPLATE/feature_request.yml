@@ -1,0 +1,21 @@
+name: Feature request
+description: Propose a new adapter, importer, verification workflow, CLI command, or UI capability.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What design or verification workflow are you running today, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help
+      description: Describe the proposed schema, CLI/API behaviour, or UI improvement. Keep `.datum/` plain-file and human-only boundaries intact.
+  - type: textarea
+    id: done
+    attributes:
+      label: How we would know it works
+      description: Acceptance criteria or example `.datum/` files, if you have them.
