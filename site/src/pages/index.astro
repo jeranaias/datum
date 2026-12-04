@@ -1,0 +1,246 @@
+---
+import Sheet from '../layouts/Sheet.astro';
+import Dim from '../components/Dim.astro';
+import HeroRipple from '../components/HeroRipple.astro';
+import BuildInPublic from '../components/BuildInPublic.astro';
+import AppTour from '../components/AppTour.astro';
+import CompanionBand from '../components/CompanionBand.astro';
+import siteData from '../data/site.json';
+
+const base = import.meta.env.BASE_URL;
+const S: any = siteData;
+
+const stats = [
+  { k: 'Verification pillars', v: S.counts.pillars, src: 'examples/delta_uav' },
+  { k: 'Analyses tracked', v: S.counts.analyses, src: `${S.counts.analysesStale} stale in seed` },
+  { k: 'Requirements gated', v: S.counts.requirements, src: '4 pillars + hard gate' },
+  { k: 'Python tests', v: 201, src: 'pytest, web/dist' },
+  { k: 'Agent-safe MCP tools', v: S.counts.mcpTools, src: 'datum.mcp (stdio)' },
+];
+
+const adapters = [
+  {
+    group: 'Basic output adapters',
+    items: [
+      { name: 'json', desc: 'Dotted paths with list indexes (results.cases[0].cd)', path: 'src/datum/adapters/json.py' },
+      { name: 'csv', desc: 'Column extraction with row, where filters, and aggregations', path: 'src/datum/adapters/csv.py' },
+      { name: 'excel', desc: 'Defined names via openpyxl (cached values, optional extra)', path: 'src/datum/adapters/excel.py' },
+      { name: 'openfoam', desc: 'forceCoeffs columns averaged over last_n iterations', path: 'src/datum/adapters/openfoam.py' },
+      { name: 'keyvalue', desc: 'key = value / key: value log lines (first or last hit)', path: 'src/datum/adapters/keyvalue.py' },
+    ],
+  },
+  {
+    group: 'Verification importers',
+    items: [
+      { name: 'model_physics', desc: 'physics_check_v1, openloop_verify, model_check & doublet suites', path: 'src/datum/adapters/model_physics.py' },
+      { name: 'drawing_review', desc: 'Automated drawing QA JSON and 8-column review tables', path: 'src/datum/adapters/drawing_review.py' },
+      { name: 'ot_gates', desc: 'OpenTraveler ASM-01..12 assembly gates (strictly read-only mode=ro)', path: 'src/datum/adapters/ot_gates.py' },
+      { name: 'ot_findings', desc: 'Shop-floor review CSVs across files, directories, or globs', path: 'src/datum/adapters/ot_findings.py' },
+    ],
+  },
+  {
+    group: 'Zero-dependency MCP tools',
+    items: [
+      { name: 'what_is_stale & claim_rerun', desc: 'Inspect stale matrix & dry-run or execute topological re-runs', path: 'src/datum/mcp.py' },
+      { name: 'record_run & propose_decision', desc: 'Record solver outputs & propose changes tagged as agent:*', path: 'src/datum/mcp.py' },
+      { name: 'check_requirement & get_parameter', desc: 'Read margins, failing checks, evidence chains, and history', path: 'src/datum/mcp.py' },
+      { name: 'release_readiness', desc: 'Inspect 4-pillar gate status; approvals & freezes stay human-only', path: 'src/datum/mcp.py' },
+    ],
+  },
+];
+
+const changelog = [
+  { rev: 'A', desc: 'Plain-file .datum/ store, Pydantic v2 models, pure-function staleness engine, CLI, HTML report, and 5 basic adapters', date: '2026-11-28' },
+  { rev: 'B', desc: 'FastAPI web API, 11-page React/TypeScript UI (zero CDNs), variants, live ripple hero, and offline A4 Issue Evidence Pack', date: '2026-12-01' },
+  { rev: 'C', desc: 'Datum v2: 4-pillar release gating, non-waivable hard gates, immutable SHA-256 audited waivers, 4 verification importers, and stdio MCP server', date: '2026-12-03' },
+  { rev: 'D', desc: 'Zero-loss datum migrate, collector-only rerun --stale --domain, atomic decide approve, GitHub Actions CI/Pages, light/dark WebP docs & read-only browser demo', date: '2026-12-04' },
+];
+---
+<Sheet title="Datum" description="Parameters in. Staleness cascades, 4-pillar readiness and signed evidence packs out. Plain-file hardware verification beside your code." sheet={1} og="index">
+  <section class="section intro">
+    <div class="wrap intro-grid">
+      <div class="intro-text">
+        <p class="label">Hardware verification, in plain files</p>
+        <h1>Parameters in. Staleness cascades, 4-pillar readiness and signed evidence packs out.</h1>
+        <p class="lede">Datum tracks a hardware design's key parameters, analysis runs, verification evidence, and engineering decisions in plain YAML and JSON files beside your code. Change one input and it flags every stale result across every verification pillar—and refuses to freeze an issue until a person verifies or explicitly waives the blockers.</p>
+        <div class="cta">
+          <a class="btn primary" href={`${base}demo/`}>Try read-only demo</a>
+          <a class="btn" href={`${base}docs/quickstart/`}>Quickstart</a>
+          <a class="btn" href={`${base}status/`}>Measured status</a>
+          <a class="btn" href="https://github.com/jeranaias/datum">Source</a>
+        </div>
+        <BuildInPublic compact />
+        <dl class="stats" id="stats">
+          {stats.map((st, i) => (
+            <div class="reveal" style={`--r:${i}`}>
+              <dt class="label">{st.k}</dt>
+              <dd class="mono">{st.v}</dd>
+              <dd class="src mono">{st.src}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <HeroRipple />
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <Dim n="01">Inside the current UI</Dim>
+      <AppTour />
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <Dim n="02">One change, start to finish</Dim>
+      <div class="workflow-grid">
+        <div class="wf-step reveal" style="--r:0">
+          <p class="label">Step 1 · Plain-file register</p>
+          <h3>Parameters, files &amp; requirements</h3>
+          <p>Declare parameters, analyses, and safe AST requirement expressions in readable YAML under <code>.datum/</code> committed beside your engineering scripts.</p>
+          <p class="note">No central database; optional <code>.datum/index.sqlite</code> rebuilds on demand.</p>
+        </div>
+        <div class="wf-step reveal" style="--r:1">
+          <p class="label">Step 2 · Run &amp; hash</p>
+          <h3>Immutable provenance records</h3>
+          <p>Every run stores exact input values used, input-file and <code>files_glob</code> SHA-256 hashes, actor (<code>person:*</code> or <code>agent:*</code>), outputs, and worst-first <code>failures[]</code>.</p>
+          <p class="note">Use <code>datum.inputs()</code> / <code>datum.record()</code> or any language via <code>datum.run.json</code>.</p>
+        </div>
+        <div class="wf-step reveal" style="--r:2">
+          <p class="label">Step 3 · Staleness cascade</p>
+          <h3>Exact upstream DAG propagation</h3>
+          <p>Edit <code>propulsion_mass_kg</code> from <code>2.00</code> to <code>2.14 kg</code> and Datum immediately flags <code>mass_rollup</code>, <code>cost</code>, <code>performance</code>, <code>stability</code>, and requirements <code>R1..R5</code>.</p>
+          <p class="note">Catches parameter tolerance drift, file hashes, timestamp inversions, and upstream edges.</p>
+        </div>
+        <div class="wf-step reveal" style="--r:3">
+          <p class="label">Step 4 · Four-pillar readiness</p>
+          <h3>Aircraft, Software, Drawings &amp; Build</h3>
+          <p>Group checks into verification pillars, mark critical items as non-waivable <strong>hard gates</strong> (<code>waivable: false</code>), and surface plain-language "Turns green" actions.</p>
+          <p class="note">Inspect the live 4-pillar matrix on <a href={`${base}pillars/`}>Pillars</a>.</p>
+        </div>
+        <div class="wf-step reveal" style="--r:4">
+          <p class="label">Step 5 · Human-only governance</p>
+          <h3>Agents propose; people approve</h3>
+          <p>AI agents can execute declared analyses and propose decisions (<code>D-0003</code>), but approving decisions, editing thresholds, signing waivers, and freezing issues require a person.</p>
+          <p class="note">Enforced in <code>datum.service.Datum</code> across CLI, HTTP <code>403</code>, and MCP.</p>
+        </div>
+        <div class="wf-step reveal" style="--r:5">
+          <p class="label">Step 6 · Issue &amp; Evidence Pack</p>
+          <h3>SHA-256 manifest + offline A4 PDF</h3>
+          <p><code>datum issue A.2</code> hashes every parameter, run, file, and verdict into a canonical manifest and renders a deterministic offline A4 Issue Evidence Pack.</p>
+          <p class="note">Preview the real generated pack: <a href={`${base}demo/app/packs/A.2.html`} target="_blank" rel="noopener">Issue A.2 pack &#8599;</a>.</p>
+        </div>
+      </div>
+
+      {S.staleRows && S.staleRows.length > 0 && (
+        <div class="live-stale">
+          <p class="label">Live stale table from <code>examples/delta_uav/seed.py</code> (<code>datum stale</code>)</p>
+          <table class="data" tabindex="0">
+            <thead>
+              <tr><th>Analysis</th><th>Kind</th><th>Input / Source</th><th>Detail</th></tr>
+            </thead>
+            <tbody>
+              {S.staleRows.map((row: any) => (
+                <tr>
+                  <td class="mono">{row.analysis}</td>
+                  <td class="mono">{row.kind}</td>
+                  <td class="mono">{row.input}</td>
+                  <td>{row.detail}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <Dim n="03">Adapters, importers &amp; MCP</Dim>
+      <div class="shop">
+        {adapters.map((g, gi) => (
+          <div class="grp reveal" style={`--r:${gi}`}>
+            <p class="label">{g.group}</p>
+            <ul>
+              {g.items.map((it) => (
+                <li>
+                  <strong>{it.name}</strong>
+                  <span class="f">{it.desc}</span>
+                  <code class="p">{it.path}</code>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <Dim n="04">Design to issue &middot; issue to shop floor</Dim>
+      <CompanionBand />
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap two">
+      <div>
+        <Dim n="05">Measured baselines</Dim>
+        <p class="mono">201/201 pytest passing (with web/dist) · 0 ruff errors · 0 TypeScript errors · 7 agent-safe MCP tools</p>
+        <p class="note">Not yet proven on a large multi-team production programme; <code>datum serve</code> runs locally on <code>127.0.0.1</code> (place behind an authenticating proxy for shared access). <a href={`${base}status/`}>Full measured status &amp; limitations &rarr;</a></p>
+      </div>
+      <div>
+        <Dim n="06">Revisions</Dim>
+        <table class="data" tabindex="0">
+          <thead><tr><th>Rev</th><th>Description</th><th>Date</th></tr></thead>
+          <tbody>
+            {changelog.map((r) => (
+              <tr><td class="mono">{r.rev}</td><td>{r.desc}</td><td class="mono nowrap">{r.date}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</Sheet>
+
+<style>
+  h1 { font-size: clamp(24px, 3.4vw, 38px); line-height: 1.15; font-weight: 500; margin: 6px 0 14px; letter-spacing: -0.01em; max-width: 26ch; }
+  .intro-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 36px; align-items: start; }
+  .cta { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+  .intro-text { min-width: 0; }
+  .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 26px 0 0; border-top: 1px solid var(--ink); border-left: 1px solid var(--rule); }
+  .stats > div { border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 8px 10px 9px; min-width: 0; }
+  .stats dt { font-size: 9.5px; }
+  .stats dd { margin: 2px 0 0; font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .stats dd.src { font-size: 10px; color: var(--ink-3); margin-top: 3px; overflow-wrap: anywhere; }
+
+  .workflow-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--ink); border-left: 1px solid var(--rule); }
+  .wf-step { border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 14px 16px; min-width: 0; }
+  .wf-step h3 { margin: 4px 0 8px; font-size: 16px; font-weight: 500; }
+  .wf-step p { margin: 0 0 8px; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
+  .wf-step p.note { margin: 0; font-size: 11.5px; color: var(--ink-3); }
+  .wf-step .label { margin: 0; }
+  .live-stale { margin-top: 20px; }
+  .live-stale .label { margin: 0 0 8px; }
+
+  .shop { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--ink); border-left: 1px solid var(--rule); }
+  .grp { border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 12px 14px 8px; min-width: 0; }
+  .shop ul { list-style: none; margin: 6px 0 0; padding: 0; }
+  .shop li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 7px 0; border-top: 1px dotted var(--rule); }
+  .shop li:first-child { border-top: 0; }
+  .shop strong { font-weight: 500; font-size: 14px; font-family: var(--font-mono); color: var(--ink); }
+  .shop .f { font-size: 13px; color: var(--ink-2); line-height: 1.45; }
+  .shop .p { font: 11px var(--font-mono); color: var(--ink-3); overflow-wrap: anywhere; }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+  .nowrap { white-space: nowrap; }
+
+  @media (max-width: 960px) {
+    .intro-grid, .two, .workflow-grid, .shop { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>

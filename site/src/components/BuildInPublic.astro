@@ -1,0 +1,65 @@
+---
+// Build in public: exact visual twin of OpenTraveler's BuildInPublic.astro.
+interface Props { compact?: boolean; id?: string }
+const { compact = false, id = 'status' } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const gh = 'https://github.com/jeranaias/datum/';
+
+const items = [
+  { state: 'today', short: 'Plain-file .datum/ store (v1/v2), zero-loss datum migrate & SHA-256 index', when: 'now', link: 'docs/concepts/' },
+  { state: 'today', short: '4-pillar Release Readiness, hard gates & immutable SHA-256 audited waivers', when: 'now', link: 'pillars/' },
+  { state: 'today', short: 'Pure-function staleness engine, topological rerun & safe AST expressions', when: 'now', link: 'demo/#stale' },
+  { state: 'today', short: '5 output adapters, 4 verification importers (incl. OT mode=ro) & 7-tool MCP', when: 'now', link: 'docs/mcp/' },
+  { state: 'today', short: '11-page local React UI, read-only browser demo & offline A4 Evidence Pack', when: 'now', link: 'demo/' },
+  { state: 'planned', short: 'Direct issue-to-manufacturing hand-off package for OpenTraveler', when: 'next', link: 'status/' },
+  { state: 'planned', short: 'FEA margin summaries, CAD mass-property exports & test-rig adapters', when: 'open work', link: 'status/' },
+  { state: 'planned', short: 'Sensitivity sweeps & trade-space explorers over recorded runs', when: 'open work', link: 'status/' },
+];
+const label: Record<string, string> = { today: 'Works today', planned: 'Planned' };
+---
+<div class:list={['bip', { compact }]} id={id}>
+  <div class="bip-head">
+    <p class="label">Build in public · status &amp; roadmap</p>
+    <a class="mono trk" href={`${base}status/`}>Measured status &rarr;</a>
+  </div>
+  <ul class="bip-list">
+    {items.map((it) => (
+      <li class={`s-${it.state}`}>
+        <span class="st mono"><i aria-hidden="true"></i>{label[it.state]}</span>
+        <span class="what"><a href={`${base}${it.link}`}>{it.short}</a></span>
+        <span class="when mono">{it.when}</span>
+      </li>
+    ))}
+  </ul>
+  <div class="try">
+    <p class="label">Try it now, or run locally?</p>
+    <p><b>Explore in your browser:</b> open the <a href={`${base}demo/`}>read-only 11-page demo</a> (Example delta UAV, 4 pillars, Evidence Drawer, DAG, A4 Evidence Pack) or run <code>python examples/delta_uav/demo.py</code> (<a href={`${base}docs/quickstart/`}>Quickstart</a>).</p>
+    <p class="links mono"><a href={`${gh}blob/main/CONTRIBUTING.md`}>How to contribute</a> · <a href={`${gh}issues`}>Issues</a> · <a href={`${gh}discussions`}>Discussions</a> · <a href={`${base}docs/release-notes/`}>v0.1.0 draft notes</a></p>
+  </div>
+</div>
+
+<style>
+  .bip { border: 1px solid var(--ink); background: var(--paper); margin-top: 18px; }
+  .bip-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--rule); }
+  .bip-head .label { margin: 0; }
+  .trk { font-size: 12px; }
+  .bip-list { list-style: none; margin: 0; padding: 0; }
+  .bip-list li { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 6px 12px; border-bottom: 1px dotted var(--rule); font-size: 13.5px; line-height: 1.4; }
+  .compact .bip-list li { font-size: 13px; padding: 4px 12px; }
+  .st { display: inline-flex; align-items: center; gap: 6px; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-2); white-space: nowrap; }
+  .st i { width: 7px; height: 7px; border-radius: 50%; background: var(--idle); flex: none; }
+  .s-today .st i { background: var(--ok); }
+  .when { font-size: 12px; color: var(--ink-2); text-align: right; white-space: nowrap; }
+  .what { min-width: 0; }
+  .try { padding: 8px 12px 10px; }
+  .try .label { margin: 0 0 4px; }
+  .try p { margin: 0 0 6px; font-size: 13.5px; line-height: 1.5; }
+  .compact .try p { font-size: 13px; }
+  .try code { font-size: 12px; }
+  .links { font-size: 12px; margin: 4px 0 0 !important; }
+  @media (max-width: 760px) {
+    .bip-list li { grid-template-columns: 1fr auto; }
+    .bip-list li .what { grid-column: 1 / -1; grid-row: 2; }
+    .when { white-space: normal; }
+  }
+</style>

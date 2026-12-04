@@ -1,0 +1,55 @@
+---
+import Sheet from '../layouts/Sheet.astro';
+import Dim from '../components/Dim.astro';
+import BuildInPublic from '../components/BuildInPublic.astro';
+
+const base = import.meta.env.BASE_URL;
+
+const baselines = [
+  ['Python test suite (with built web/dist)', '201 / 201 passed, 0 failed, 0 skipped', 'pytest -v tests'],
+  ['Python test suite (pure clone, no web/dist)', '198 passed, 3 UI-smoke skipped, 0 failed', 'clean offline venv'],
+  ['Python linter', '0 errors', 'ruff check src tests examples web/scripts'],
+  ['Frontend typecheck & builds', '0 TS errors; production + read-only demo clean', 'tsc + vite build'],
+  ['Clean-venv CLI & MCP smoke', 'demo.py, seed.py, status, stale (2), precheck (3), migrate, init, mcp (7 tools)', 'examples/delta_uav/'],
+  ['Human-only governance boundary', 'agent:* refused across CLI, HTTP 403, and MCP', 'tests/test_v2_gating.py'],
+];
+---
+<Sheet title="Measured status" description="Verified test baselines, honest limitations, and planned roadmap for Datum." sheet={5} og="status">
+  <section class="section">
+    <div class="wrap">
+      <Dim n="05">Measured baselines &amp; honesty</Dim>
+      <p class="lede">Read this before adopting Datum on a hardware programme. Every baseline below comes directly from local verification runs; limitations are stated plainly.</p>
+
+      <div class="honesty-box">
+        <p class="label">Not proven yet</p>
+        <ul>
+          <li><strong>No large multi-team production programme yet:</strong> the bundled <code>examples/delta_uav/</code> dataset is fictional (9 analyses, 12 requirements, 31 runs). Pilot on one subsystem first.</li>
+          <li><strong>Local single-host mode:</strong> <code>datum serve</code> binds to <code>127.0.0.1</code> with header actor identity. Shared teams should place it behind an authenticating reverse proxy and sync <code>.datum/</code> through git.</li>
+          <li><strong>Documented importer schemas:</strong> built-in verification importers cover the formats verified in <code>tests/</code>; custom solvers or test rigs can write <code>datum.run.json</code> or a small adapter.</li>
+        </ul>
+      </div>
+
+      <table class="data" tabindex="0">
+        <thead>
+          <tr><th>Check</th><th>Verified result</th><th>Source</th></tr>
+        </thead>
+        <tbody>
+          {baselines.map(([k, v, s]) => (
+            <tr><td>{k}</td><td class="mono">{v}</td><td class="mono">{s}</td></tr>
+          ))}
+        </tbody>
+      </table>
+
+      <BuildInPublic />
+
+      <p class="note foot-link">Detailed area-by-area status lives in <a href={`${base}docs/status/`}>docs/STATUS.md</a> and <a href={`${base}docs/release-notes/`}>v0.1.0 draft release notes</a>.</p>
+    </div>
+  </section>
+</Sheet>
+
+<style>
+  .honesty-box { border: 1px solid var(--warn); background: var(--paper-2); padding: 14px 16px; margin: 16px 0 20px; }
+  .honesty-box .label { color: var(--warn); margin: 0 0 8px; }
+  .honesty-box ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13.5px; }
+  .foot-link { margin-top: 16px; }
+</style>
