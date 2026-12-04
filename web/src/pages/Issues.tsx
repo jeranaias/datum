@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ApiError, changed, get, post, useApi } from "../api";
+import { ApiError, DEMO_MODE, changed, get, packHref, post, useApi } from "../api";
 import { Link, enc, navigate } from "../router";
 import { date, fmt, plural } from "../format";
 import type { IssueDetail, IssueSummary, Precheck, Summary } from "../types";
@@ -65,11 +65,11 @@ export function IssueDetail({ name }: { name: string }) {
         sub={<>{isImported ? "Imported" : "Frozen"} by <ActorTag actor={i.actor} /> on {date(i.time)} · variant <b>{i.variant}</b>{i.parent && <> · after <Link to={`/issues/${enc(i.parent)}`} className="num">{i.parent}</Link></>}</>}
         right={<Stats items={[{ v: i.requirements.filter((r) => r.status === "pass").length + "/" + i.requirements.length, l: "Reqs pass", tone: "ok" }, { v: i.n_runs, l: "Runs" }, { v: i.n_files, l: "Files" }, { v: changedParams.length, l: i.parent ? `Changed vs ${i.parent}` : "Parameters", tone: "accent" }]} />}>
         <div className="ph-meta">
-          <a className="btn primary" href={`/api/issues/${enc(i.name)}/pack`} target="_blank" rel="noopener">
+          <a className="btn primary" href={packHref(i.name)} target="_blank" rel="noopener">
             <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><path d="M3 1.5h4.5L10 4v7.5H3zM7.5 1.5V4H10M4.8 7h3.4M4.8 9h3.4" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" /></svg>
             Evidence pack
           </a>
-          <a className="btn" href={`/api/issues/${enc(i.name)}/pack?download=true`}>Download HTML</a>
+          <a className="btn" href={packHref(i.name, true)} download={DEMO_MODE ? `datum-pack-${i.name}.html` : undefined}>Download HTML</a>
           <span className="faint small">Self-contained document: cover, 4-pillar readiness matrix, every requirement with its evidence chain, audited waivers, decisions and appendices.</span>
         </div>
       </PageHead>

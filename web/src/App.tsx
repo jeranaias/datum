@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { setActor, useApi } from "./api";
+import { DEMO_MODE, setActor, useApi } from "./api";
 import { Link, navigate, useLocation } from "./router";
 import type { Summary } from "./types";
 import { ActingContext, ToastContext, type ActingCtx } from "./components/ui";
@@ -20,7 +20,16 @@ import { NotFound } from "./pages/NotFound";
 const NAME_KEY = "datum.name", KIND_KEY = "datum.kind", THEME_KEY = "datum.theme";
 type Theme = "system" | "light" | "dark";
 
+function urlTheme(): Theme | null {
+  try {
+    const q = new URLSearchParams(window.location.search).get("theme");
+    if (q === "light" || q === "dark" || q === "system") return q;
+  } catch { /* ignore */ }
+  return null;
+}
 function loadTheme(): Theme {
+  const forced = urlTheme();
+  if (forced) return forced;
   try { const t = localStorage.getItem(THEME_KEY); return t === "light" || t === "system" ? t : "dark"; } catch { return "dark"; }
 }
 function applyTheme(t: Theme) {
@@ -58,6 +67,17 @@ export function App() {
   const section = seg[0] ?? "";
   const [theme, setTheme] = useState<Theme>(loadTheme);
   useEffect(() => { applyTheme(theme); try { localStorage.setItem(THEME_KEY, theme); } catch { /* storage blocked */ } }, [theme]);
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return;
+      const d = e.data as { type?: string; theme?: string } | null;
+      if (d?.type === "datum-theme" && (d.theme === "light" || d.theme === "dark" || d.theme === "system")) {
+        setTheme(d.theme);
+      }
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, []);
   const [name, setName] = useState(() => { try { return localStorage.getItem(NAME_KEY) || "engineer"; } catch { return "engineer"; } });
   const [kind, setKind] = useState<"person" | "agent">(() => { try { return localStorage.getItem(KIND_KEY) === "agent" ? "agent" : "person"; } catch { return "person"; } });
   const problem = nameProblem(name);
@@ -153,8 +173,8 @@ export function App() {
               <span className="theme-l">{theme === "system" ? "Auto" : theme === "light" ? "Light" : "Dark"}</span>
             </button>
             <label className={`who${problem ? " bad" : ""}${kind === "agent" ? " agent" : ""}`}
-              title={problem ? `Refused: ${problem}` : "Local mode: no sign-in. Every action is recorded under this name."}>
-              <span className="mode">Local mode</span>
+              title={DEMO_MODE ? "Read-only demo: explore as Person or Agent to see human-only gates. Run `datum serve` locally to write changes." : problem ? `Refused: ${problem}` : "Local mode: no sign-in. Every action is recorded under this name."}>
+              <span className="mode">{DEMO_MODE ? "Read-only demo" : "Local mode"}</span>
               <select className="who-k" value={kind} aria-label="Acting as" onChange={(e) => {
                 const k = e.target.value === "agent" ? "agent" : "person";
                 setKind(k); try { localStorage.setItem(KIND_KEY, k); } catch { /* blocked */ }

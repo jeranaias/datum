@@ -26,7 +26,7 @@ jobs:
       - name: Install ruff
         run: python -m pip install --upgrade pip ruff
       - name: Run ruff check
-        run: ruff check src tests examples
+        run: ruff check src tests examples web/scripts
 
   test:
     name: Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
@@ -70,10 +70,11 @@ jobs:
       - name: Install web dependencies
         working-directory: web
         run: npm ci --no-audit --no-fund
-      - name: Typecheck & build web UI
+      - name: Typecheck & build web UI (production + read-only demo)
         working-directory: web
         run: |
           npm run typecheck
+          npm run build:demo
           npm run build
       - uses: actions/setup-python@v5
         with:
