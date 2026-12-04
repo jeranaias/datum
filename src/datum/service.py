@@ -19,8 +19,9 @@ from typing import Any
 
 from . import engine
 from .adapters import IMPORTERS, import_payload, normalize_importer_kind, read_all
-from .model import (INPUT_OWNER, Actor, Analysis, Artefact, Decision, Evidence, Failure, HistoryEntry, ImportedRecord,
-                    Issue, Parameter, Project, Requirement, Run, RunContract, WaivedBlocker, Waiver, now_iso)
+from .model import (DEFAULT_DOMAINS, INPUT_OWNER, Actor, Analysis, Artefact, Decision, DomainSpec, Evidence, Failure,
+                    HistoryEntry, ImportedRecord, Issue, Parameter, Project, Requirement, Run, RunContract,
+                    WaivedBlocker, Waiver, now_iso)
 from .store import DatumError, HumanOnly, NotFound, Store, find_root, norm_sha, sha256_bytes, sha256_file
 
 
@@ -425,25 +426,51 @@ class Datum:
             self.store._write_json(self.store.run_file(res.run), res.run)
         return res
 
-    def rerun_plan(self, include_never_run: bool = True) -> list[str]:
+    def rerun_plan(self, include_never_run: bool = True, domain: str | None = None) -> list[str]:
         s = self.state()
-        return [n for n in s.order if s.analysis_states[n].is_stale
-                or (include_never_run and s.analysis_states[n].status == "never_run")]
+        eligible = {
+            n for n in s.order
+            if s.analysis_states[n].is_stale or (include_never_run and s.analysis_states[n].status == "never_run")
+        }
+        if not domain:
+            return [n for n in s.order if n in eligible]
+        dom_norm = domain.strip().lower()
+        wanted = {n for n in eligible if engine.analysis_domain(s.analyses[n]).lower() == dom_norm}
+        # Include stale/never-run upstream prerequisites so downstream runs always consume fresh outputs.
+        frontier = list(wanted)
+        while frontier:
+            cur = frontier.pop()
+            for u in engine.upstream(s.analyses[cur], s.params, s.analyses):
+                if u in eligible and u not in wanted:
+                    wanted.add(u)
+                    frontier.append(u)
+        return [n for n in s.order if n in wanted]
 
-    def rerun(self, actor: Actor, include_never_run: bool = True) -> list[RunResult]:
-        """Re-run stale analyses in dependency order, recomputing after each one."""
+    def rerun(self, actor: Actor, include_never_run: bool = True, domain: str | None = None) -> list[RunResult]:
+        """Re-run stale analyses in dependency order, recomputing after each one.
+
+        Analyses with a declared ``command`` are executed via :meth:`run`. Collector-only analyses
+        (no ``command``, but a declared ``reader``) are refreshed via :meth:`collect`. Truly manual
+        analyses (neither ``command`` nor ``reader``) are skipped cleanly.
+        """
         done: list[RunResult] = []
         attempted: set[str] = set()
         while True:
-            todo = [n for n in self.rerun_plan(include_never_run) if n not in attempted]
+            todo = [n for n in self.rerun_plan(include_never_run, domain=domain) if n not in attempted]
             if not todo:
                 return done
             name = todo[0]
             attempted.add(name)
             a = self._analysis(name)
-            if not a.command:
+            if a.command:
+                done.append(self.run(name, actor))
+            elif a.reader is not None:
+                project = self.store.load_project()
+                if not actor.is_person and not project.runner.allow_agent_runs:
+                    raise DatumError("this project does not allow agents to run analyses")
+                done.append(self.collect(name, actor))
+            else:
                 continue  # manual analyses need a person to record them
-            done.append(self.run(name, actor))
 
     # ----------------------------------------------------------------- decisions
     def propose(self, title: str, actor: Actor, change: str = "", rationale: str = "",
@@ -475,6 +502,16 @@ class Datum:
         d = self._decision(did)
         if d.status != "proposed":
             raise DatumError(f"{did} is already {d.status}")
+        # Validate every parameter change up front so approval is atomic (no partial register writes).
+        if d.set:
+            params = self.store.load_parameters()
+            for pid in d.set:
+                if pid not in params:
+                    raise DatumError(f"decision {did} sets unknown parameter {pid!r}")
+                if params[pid].owner != INPUT_OWNER:
+                    raise DatumError(
+                        f"decision {did} cannot set {pid!r}: it is owned by analysis {params[pid].owner!r}"
+                    )
         for pid, v in d.set.items():
             self.set_parameter(pid, v, actor, note=d.title, source=d.id)
         d.status, d.approved_by, d.approved_at, d.resolution_note = "approved", actor, now_iso(), note
@@ -650,9 +687,9 @@ class Datum:
 
         return blockers, stale_legacy, failing, blocked_unverified, non_waivable
 
-    def issue_precheck(self, variant: str | None = None) -> dict[str, Any]:
+    def issue_precheck(self, variant: str | None = None, *, state: State | None = None) -> dict[str, Any]:
         """What would stop an issue right now across every verification domain."""
-        s = self.state_for(variant)
+        s = state if state is not None else self.state_for(variant)
         blockers, _, failing, blocked_unverified, non_waivable = self._collect_blockers(s)
         stale = [n for n, a in s.analysis_states.items() if a.needs_run]
         stale_reqs = [r for r, res in s.results.items() if res.status == "stale" and res.req.gate == "block"]
@@ -883,3 +920,132 @@ class Datum:
     def index(self) -> Path:
         from .index import rebuild
         return rebuild(self.store, self.state())
+
+    # ----------------------------------------------------------------- v1 -> v2 migration
+    def _immutable_hashes(self) -> dict[str, str]:
+        """SHA-256 of every immutable record JSON under .datum/{runs,decisions,evidence,issues,waivers}."""
+        out: dict[str, str] = {}
+        for sub in ("runs", "decisions", "evidence", "issues", "waivers"):
+            d = self.store.dir / sub
+            if not d.exists():
+                continue
+            for f in sorted(d.rglob("*.json")):
+                rel = f.relative_to(self.store.dir).as_posix()
+                out[rel] = sha256_file(f)
+        return out
+
+    def migrate_v2(
+        self,
+        *,
+        analysis_domains: dict[str, str] | None = None,
+        requirement_domains: dict[str, str] | None = None,
+        block_unverified_requirements: bool | None = None,
+        min_waiver_chars: int | None = None,
+        dry_run: bool = False,
+        verify_immutable: bool = True,
+        rebuild_index: bool = True,
+    ) -> dict[str, Any]:
+        """Idempotent, zero-loss additive upgrade of a Datum v1 project to schema v2 (4-pillar verification).
+
+        Never deletes ``.datum/`` or modifies any immutable run, decision, evidence, issue, or waiver JSON file.
+        """
+        before_hashes = self._immutable_hashes() if verify_immutable else {}
+        project = self.store.load_project()
+        params = self.store.load_parameters()
+        analyses = self.store.load_analyses()
+        reqs = self.store.load_requirements()
+
+        a_map = {k.strip(): v.strip() for k, v in (analysis_domains or {}).items() if k.strip() and v.strip()}
+        r_map = {k.strip(): v.strip() for k, v in (requirement_domains or {}).items() if k.strip() and v.strip()}
+        unknown_a = sorted(k for k in a_map if k not in analyses)
+        if unknown_a:
+            raise DatumError(f"unknown analysis in domain map: {', '.join(unknown_a)}")
+        unknown_r = sorted(k for k in r_map if k not in reqs)
+        if unknown_r:
+            raise DatumError(f"unknown requirement in domain map: {', '.join(unknown_r)}")
+
+        schema_before = project.schema_version
+        schema_upgraded = schema_before < 2
+        if schema_upgraded:
+            project.schema_version = 2
+
+        existing_doms = {d.id for d in project.domains}
+        added_domains: list[str] = []
+        for d in DEFAULT_DOMAINS:
+            if d["id"] not in existing_doms:
+                project.domains.append(DomainSpec(**d))
+                existing_doms.add(d["id"])
+                added_domains.append(d["id"])
+        next_order = max((d.order for d in project.domains), default=0)
+        for dom in dict.fromkeys([*a_map.values(), *r_map.values()]):
+            if dom not in existing_doms:
+                next_order += 1
+                label = dom.replace("_", " ").replace("-", " ").title()
+                project.domains.append(DomainSpec(id=dom, label=label, order=next_order))
+                existing_doms.add(dom)
+                added_domains.append(dom)
+
+        policy_changed = False
+        if block_unverified_requirements is not None:
+            if project.policy.block_unverified_requirements != block_unverified_requirements:
+                project.policy.block_unverified_requirements = block_unverified_requirements
+                policy_changed = True
+        if min_waiver_chars is not None:
+            if min_waiver_chars < 1:
+                raise DatumError("min_waiver_chars must be at least 1")
+            if project.policy.min_waiver_chars != min_waiver_chars:
+                project.policy.min_waiver_chars = min_waiver_chars
+                policy_changed = True
+
+        tagged_analyses: dict[str, str] = {}
+        for name, a in analyses.items():
+            target = a_map.get(name) or a.domain or "aircraft"
+            if a.domain != target:
+                a.domain = target
+                tagged_analyses[name] = target
+
+        tagged_requirements: dict[str, str] = {}
+        for rid, q in reqs.items():
+            target = r_map.get(rid) or q.domain or engine.requirement_domain(q, params, analyses)
+            if q.domain != target:
+                q.domain = target
+                tagged_requirements[rid] = target
+
+        waivers_dir = self.store.dir / "waivers"
+        created_waivers_dir = not waivers_dir.is_dir()
+        project_changed = schema_upgraded or bool(added_domains) or policy_changed
+        changed = bool(project_changed or tagged_analyses or tagged_requirements or created_waivers_dir)
+
+        if not dry_run:
+            if project_changed:
+                self.store.save_project(project)
+            if tagged_analyses:
+                self.store.save_analyses(analyses)
+            if tagged_requirements:
+                self.store.save_requirements(reqs)
+            if created_waivers_dir:
+                waivers_dir.mkdir(parents=True, exist_ok=True)
+                (waivers_dir / ".gitkeep").touch()
+            if rebuild_index and (changed or not (self.store.dir / "index.sqlite").exists()):
+                self.index()
+            if verify_immutable:
+                after_hashes = self._immutable_hashes()
+                for rel, expected in before_hashes.items():
+                    actual = after_hashes.get(rel)
+                    if actual is None:
+                        raise DatumError(f"migration safety check failed: immutable record missing ({rel})")
+                    if actual != expected:
+                        raise DatumError(f"migration safety check failed: immutable record altered ({rel})")
+
+        return {
+            "root": str(self.root),
+            "dry_run": dry_run,
+            "changed": changed,
+            "schema_before": schema_before,
+            "schema_after": project.schema_version,
+            "added_domains": added_domains,
+            "tagged_analyses": tagged_analyses,
+            "tagged_requirements": tagged_requirements,
+            "created_waivers_dir": created_waivers_dir,
+            "immutable_files_verified": len(before_hashes) if verify_immutable else 0,
+        }

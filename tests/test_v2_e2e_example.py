@@ -100,9 +100,13 @@ def test_public_repo_hygiene_no_local_paths_or_private_metadata():
     patterns = [
         re.compile(r"[A-Za-z]:\\Users\\|/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/", re.IGNORECASE),
         re.compile(r"[A-Za-z0-9._%+-]+@(?:gmail|yahoo|outlook|hotmail|icloud|protonmail)\.com", re.IGNORECASE),
-        re.compile(r"https?://[^\s)]*(?:/code/session_|/c/[0-9a-f-]{16,})", re.IGNORECASE),
+        re.compile(r"https?://[^\s)]*(?:/code/sess[a-z]+_[0-9a-zA-Z]+|/c/[0-9a-f-]{16,})", re.IGNORECASE),
     ]
-    scan_roots = [REPO / "src", REPO / "web" / "src", REPO / "tests", REPO / "examples", REPO / "docs", REPO / "README.md"]
+    scan_roots = [
+        REPO / "src", REPO / "web" / "src", REPO / "web" / "scripts",
+        REPO / "site" / "src", REPO / "site" / "scripts",
+        REPO / "tests", REPO / "examples", REPO / "docs", REPO / "README.md",
+    ]
     hits: list[str] = []
     this_file = Path(__file__).resolve()
     for root in scan_roots:
@@ -110,7 +114,7 @@ def test_public_repo_hygiene_no_local_paths_or_private_metadata():
             continue
         paths = [root] if root.is_file() else [
             p for p in root.rglob("*")
-            if p.is_file() and p.suffix in {".py", ".ts", ".tsx", ".css", ".json", ".yaml", ".yml", ".csv", ".md"}
+            if p.is_file() and p.suffix in {".py", ".ts", ".tsx", ".css", ".json", ".yaml", ".yml", ".csv", ".md", ".astro", ".mjs"}
             and "__pycache__" not in p.parts
         ]
         for p in paths:
@@ -120,7 +124,7 @@ def test_public_repo_hygiene_no_local_paths_or_private_metadata():
             for pat in patterns:
                 for m in pat.finditer(text):
                     hits.append(f"{p.relative_to(REPO)}: {m.group(0)!r}")
-    # Also ensure tracked PNGs under docs/images/ carry no text/EXIF/time metadata chunks.
+    # Also ensure tracked PNG/WebP assets under docs/images/ carry no text/EXIF/XMP/time metadata chunks.
     img_dir = REPO / "docs" / "images"
     if img_dir.is_dir():
         for png in sorted(img_dir.glob("*.png")):
@@ -132,4 +136,13 @@ def test_public_repo_hygiene_no_local_paths_or_private_metadata():
                 if name in {"tEXt", "iTXt", "zTXt", "eXIf", "tIME"}:
                     hits.append(f"{png.relative_to(REPO)}: forbidden PNG chunk {name}")
                 pos += 12 + length
+        for webp in sorted(img_dir.glob("*.webp")):
+            data = webp.read_bytes()
+            pos = 12  # skip RIFF + size + WEBP
+            while pos + 8 <= len(data):
+                ctype = data[pos:pos + 4].decode("latin1")
+                length = struct.unpack("<I", data[pos + 4:pos + 8])[0]
+                if ctype in {"EXIF", "XMP "}:
+                    hits.append(f"{webp.relative_to(REPO)}: forbidden WebP chunk {ctype}")
+                pos += 8 + length + (length % 2)
     assert not hits, "Public repo hygiene violations:\n" + "\n".join(hits[:20])

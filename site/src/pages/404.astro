@@ -1,0 +1,14 @@
+---
+import Sheet from '../layouts/Sheet.astro';
+import Dim from '../components/Dim.astro';
+const base = import.meta.env.BASE_URL;
+---
+<Sheet title="Not found" description="Page not found on the Datum project site." sheet={1}>
+  <section class="section">
+    <div class="wrap">
+      <Dim n="404">Sheet not found</Dim>
+      <p class="lede">That path is not on this sheet.</p>
+      <p><a class="btn primary" href={base}>Back to Overview</a> <a class="btn" href={`${base}demo/`}>Open read-only demo</a></p>
+    </div>
+  </section>
+</Sheet>

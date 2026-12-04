@@ -1,0 +1,29 @@
+name: Adapter or staleness issue
+description: Report a missed stale dependency, false stale flag, or adapter/importer parsing problem.
+labels: [bug, accuracy]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Attach only synthetic or non-proprietary input snippets. Never upload confidential or export-controlled files.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Component
+      options: [Staleness engine (parameter/file/order/upstream), Safe AST expression evaluator, Basic adapter (json/csv/excel/openfoam/keyvalue), Verification importer (model_physics/drawing_review/ot_gates/ot_findings)]
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Minimal synthetic input
+      description: Paste a small anonymized `.datum/` snippet or sample output file that reproduces the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs actual verdict
+      description: What status or extracted value did you expect, and what did Datum report?
+    validations:
+      required: true

@@ -1,0 +1,68 @@
+name: Pages
+
+# Builds the Datum project site and read-only browser demo and deploys to GitHub Pages.
+# Runs on pushes to main and manual dispatch only. No pull_request trigger: a fork's
+# pull request must never be able to deploy the site. GitHub-hosted runners only.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Generate synthetic demo dataset and Evidence Packs
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+          python web/scripts/export_demo_data.py
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build read-only web demo
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:demo
+
+      - name: Install site dependencies & build site
+        working-directory: site
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

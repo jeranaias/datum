@@ -1,0 +1,35 @@
+---
+import { getCollection } from 'astro:content';
+import Sheet from '../../layouts/Sheet.astro';
+import Dim from '../../components/Dim.astro';
+
+const base = import.meta.env.BASE_URL;
+const entries = (await getCollection('docs')).sort((a, b) => a.data.order - b.data.order);
+---
+<Sheet title="Documentation" description="All Datum guides generated directly from the repository docs/ directory." sheet={4} og="docs">
+  <section class="section">
+    <div class="wrap">
+      <Dim n="04">Documentation index</Dim>
+      <p class="lede">Every guide below is generated straight from <code>docs/*.md</code> in the repository at build time so the site never drifts from the code.</p>
+      <div class="grid docs-cards">
+        {entries.map((entry) => (
+          <a class="cell doc-card" href={`${base}docs/${entry.id}/`}>
+            <p class="label">{entry.data.source}</p>
+            <h3>{entry.data.nav}</h3>
+            <p class="note">{entry.data.description}</p>
+          </a>
+        ))}
+      </div>
+    </div>
+  </section>
+</Sheet>
+
+<style>
+  .docs-cards { margin-top: 18px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  .doc-card { text-decoration: none; display: block; transition: background-color 0.16s ease; }
+  .doc-card:hover { background: var(--paper-2); }
+  .doc-card h3 { color: var(--ink); font-size: 16px; margin: 4px 0 6px; }
+  .doc-card:hover h3 { color: var(--accent); }
+  .doc-card .label { margin: 0; }
+  .doc-card .note { margin: 0; }
+</style>

@@ -1,0 +1,254 @@
+---
+import Sheet from '../layouts/Sheet.astro';
+import Dim from '../components/Dim.astro';
+import demo from '../data/demo.json';
+
+const base = import.meta.env.BASE_URL;
+const d: any = demo;
+
+const presets = [
+  { id: 'readiness', label: '4-Pillar Readiness', hash: '#/readiness', desc: 'Aircraft, Software & model, Drawings, and Build & manufacturing gate wall' },
+  { id: 'drawer', label: 'Evidence Drawer (M2)', hash: '#/readiness?req=M2', desc: 'Failing ground-effect checks + vertical 4-stage Evidence Chain' },
+  { id: 'ripple', label: 'Next Actions & Ripple', hash: '#/', desc: 'Live propulsion mass ripple + interactive "Try changing" simulator' },
+  { id: 'graph', label: 'Dependency Graph', hash: '#/graph?node=a:mass_rollup', desc: 'Interactive layered DAG with amber stale paths and run history inspector' },
+  { id: 'decisions', label: 'Decision D-0003 & Freeze', hash: '#/decisions/D-0003', desc: 'Agent-proposed battery change awaiting human approval + impacted reqs' },
+  { id: 'trade', label: 'Trade Compare (A.2 vs long_range)', hash: '#/trade?a=issue%3AA.2&b=variant%3Along_range', desc: 'Frozen Issue A.2 vs Variant long_range across all 12 requirements' },
+];
+
+const highlights = [
+  { name: '4 Verification Pillars', detail: '12 requirements across Aircraft, Software & model, Drawings, and Build & manufacturing (incl. B1 HARD GATE)' },
+  { name: 'Live Staleness & Graph', detail: '31 immutable runs, 4 stale analyses, interactive React Flow DAG, and non-destructive "Try changing" ripple simulator' },
+  { name: 'Human-Only Governance', detail: 'Toggle Person vs Agent in the top bar, inspect D-0003 & Freeze pre-checks, and open offline A4 Issue Evidence Packs' },
+];
+---
+<Sheet title="Read-only demo" description="Explore the 11-page Datum React UI directly in your browser on the fictional Example delta UAV dataset: 4-pillar readiness, Evidence Drawer, live ripple, dependency graph, decisions, and A4 Evidence Pack." sheet={3} og="demo">
+  <section class="section">
+    <div class="wrap">
+      <Dim n="03">Interactive read-only UI demo</Dim>
+      <p class="lede">The current 11-page Datum web app running entirely client-side on a real snapshot exported from <code>examples/delta_uav/seed.py</code>. Inspect all four pillars, open Evidence Drawers, simulate input ripples, explore the DAG, compare variants, and open the A4 Issue Evidence Packs. Nothing leaves this tab; mutating actions stay read-only.</p>
+
+      <dl class="proj-strip">
+        {highlights.map((h) => (
+          <div>
+            <dt class="mono">{h.name}</dt>
+            <dd>{h.detail}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {d.built && (
+        <div class="presets" role="group" aria-label="Jump to a demo scenario">
+          {presets.map((pr, idx) => (
+            <button
+              type="button"
+              class:list={['preset', { active: idx === 0 }]}
+              data-preset={pr.id}
+              data-hash={pr.hash}
+              title={pr.desc}
+            >
+              <span class="pr-l mono">{pr.label}</span>
+              <span class="pr-d">{pr.desc}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div class="frame-sheet">
+        <div class="bar mono">
+          <span id="demo-status">DEMO · EXAMPLE DELTA UAV</span>
+          <div class="bar-tools">
+            <span class="bar-tag">READ-ONLY CLIENT SNAPSHOT</span>
+            {d.built && <a id="demo-full" href={`${base}demo/app/#/readiness`} target="_blank" rel="noopener">Open fullscreen &#8599;</a>}
+          </div>
+        </div>
+        {d.built ? (
+          <div class="app" id="demo-host">
+            <div class="app-poster">
+              <img class="shot l" src={`${base}media/hero-readiness-light.webp`} alt="Datum read-only demo preview showing 4-pillar Release Readiness wall" width="1440" height="900" fetchpriority="high" decoding="async" />
+              <img class="shot d" src={`${base}media/hero-readiness-dark.webp`} alt="" aria-hidden="true" width="1440" height="900" decoding="async" />
+              <div class="app-veil">
+                <button class="btn primary launch-btn" id="load-demo" type="button">Launch read-only demo</button>
+                <p class="mono veil-note">Runs 100% client-side · choose any scenario above or click launch</p>
+              </div>
+            </div>
+            <noscript><a class="btn primary" href={`${base}demo/app/#/readiness`}>Open the demo</a></noscript>
+          </div>
+        ) : (
+          <div class="app empty">
+            <p class="note">Demo build unavailable ({d.reason}).</p>
+          </div>
+        )}
+      </div>
+    </div>
+  </section>
+</Sheet>
+
+<style>
+  .proj-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 16px 0 0;
+    border: 1px solid var(--rule);
+    background: var(--paper-2);
+  }
+  .proj-strip > div { padding: 10px 12px; border-left: 1px solid var(--rule); min-width: 0; }
+  .proj-strip > div:first-child { border-left: 0; }
+  .proj-strip dt { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin: 0 0 3px; }
+  .proj-strip dd { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
+
+  .presets {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    margin-top: 14px;
+    border-top: 1px solid var(--ink);
+    border-left: 1px solid var(--rule);
+  }
+  .preset {
+    text-align: left;
+    padding: 10px 12px;
+    min-height: 44px;
+    border: 0;
+    border-right: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+    background: var(--paper);
+    color: var(--ink);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    transition: background-color 0.16s cubic-bezier(0.23, 1, 0.32, 1), color 0.16s cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .preset:hover { background: var(--paper-2); }
+  .preset.active { background: var(--paper-2); box-shadow: inset 3px 0 0 var(--accent); }
+  .pr-l { font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink); font-weight: 500; }
+  .preset.active .pr-l { color: var(--accent); }
+  .pr-d { font-size: 12px; line-height: 1.35; color: var(--ink-2); }
+
+  .frame-sheet { border: 1.5px solid var(--ink); margin-top: 16px; background: var(--paper); }
+  .bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--ink);
+    color: var(--ink-2);
+    background: var(--paper-2);
+  }
+  .bar-tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .bar-tools a { color: var(--accent); font-weight: 500; text-decoration: none; }
+  .bar-tools a:hover { text-decoration: underline; }
+
+  .app { min-height: 360px; position: relative; }
+  .app-poster { position: relative; aspect-ratio: 16 / 10; max-height: 58vh; min-height: 320px; width: 100%; overflow: hidden; background: var(--paper-2); }
+  .app-poster img.shot { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0.45; }
+  .app-poster img.shot.d { display: none; }
+  :global(:root[data-theme='dark']) .app-poster img.shot.d { display: block; }
+  :global(:root[data-theme='dark']) .app-poster img.shot.l { display: none; }
+  .app-veil {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 18px;
+    text-align: center;
+    background: radial-gradient(ellipse at center, color-mix(in srgb, var(--paper) 92%, transparent) 0%, color-mix(in srgb, var(--paper) 55%, transparent) 100%);
+  }
+  .launch-btn { padding: 12px 20px; font-size: 13px; min-height: 44px; }
+  .veil-note { margin: 0; font-size: 11px; color: var(--ink-2); }
+  .app.empty { display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .app.loaded { display: block; min-height: 0; }
+  .app :global(iframe) { width: 100%; height: 84vh; min-height: 640px; border: 0; display: block; }
+
+  @media (max-width: 900px) {
+    .proj-strip, .presets { grid-template-columns: 1fr; }
+    .proj-strip > div { border-left: 0; border-top: 1px solid var(--rule); }
+    .proj-strip > div:first-child { border-top: 0; }
+    .app :global(iframe) { height: 78vh; min-height: 520px; }
+  }
+</style>
+
+<script define:vars={{ appBase: `${base}demo/app/` }}>
+  const host = document.getElementById('demo-host');
+  const fullLink = document.getElementById('demo-full');
+  const statusEl = document.getElementById('demo-status');
+  const btns = Array.from(document.querySelectorAll('.preset'));
+  let activeHash = '#/readiness';
+  let iframe = null;
+
+  const extraHashes = {
+    stale: '#/stale',
+    requirements: '#/requirements',
+  };
+
+  const curTheme = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  const buildUrl = (hash) => `${appBase}?theme=${curTheme()}${hash}`;
+
+  function setPresetUi(id) {
+    const match = btns.find((b) => b.dataset.preset === id);
+    if (match) {
+      btns.forEach((b) => b.classList.toggle('active', b === match));
+      activeHash = match.dataset.hash || '#/readiness';
+      if (statusEl) statusEl.textContent = `DEMO · ${(match.querySelector('.pr-l')?.textContent || 'LIVE').toUpperCase()}`;
+    } else if (extraHashes[id]) {
+      btns.forEach((b) => b.classList.remove('active'));
+      activeHash = extraHashes[id];
+      if (statusEl) statusEl.textContent = `DEMO · ${id.toUpperCase()}`;
+    } else if (btns[0]) {
+      btns.forEach((b) => b.classList.toggle('active', b === btns[0]));
+      activeHash = btns[0].dataset.hash || '#/readiness';
+      if (statusEl) statusEl.textContent = `DEMO · ${(btns[0].querySelector('.pr-l')?.textContent || 'LIVE').toUpperCase()}`;
+    }
+    if (fullLink) fullLink.setAttribute('href', buildUrl(activeHash));
+  }
+
+  function mountDemo(hash) {
+    if (!host) return;
+    if (!iframe) {
+      host.innerHTML = '';
+      host.classList.add('loaded');
+      iframe = document.createElement('iframe');
+      iframe.title = 'Datum read-only web UI demo';
+      iframe.src = buildUrl(hash);
+      host.appendChild(iframe);
+      return;
+    }
+    try {
+      iframe.contentWindow.location.hash = hash;
+    } catch {
+      iframe.src = buildUrl(hash);
+    }
+  }
+
+  document.getElementById('load-demo')?.addEventListener('click', () => mountDemo(activeHash));
+
+  btns.forEach((b) => {
+    b.addEventListener('click', () => {
+      setPresetUi(b.dataset.preset);
+      mountDemo(activeHash);
+    });
+  });
+
+  document.addEventListener('themechange', (e) => {
+    const theme = e.detail === 'dark' ? 'dark' : 'light';
+    if (fullLink) fullLink.setAttribute('href', `${appBase}?theme=${theme}${activeHash}`);
+    if (iframe?.contentWindow) {
+      iframe.contentWindow.postMessage({ type: 'datum-theme', theme }, location.origin);
+    }
+  });
+
+  const initPreset = location.hash.replace(/^#/, '');
+  if (initPreset && (btns.some((b) => b.dataset.preset === initPreset) || extraHashes[initPreset])) {
+    setPresetUi(initPreset);
+    mountDemo(activeHash);
+  } else {
+    setPresetUi('readiness');
+  }
+</script>

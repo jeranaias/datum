@@ -10,14 +10,21 @@ import { EvidenceDrawer } from "../components/EvidenceDrawer";
 import { fmtQ, Word } from "../human";
 
 function pillarBadge(p: ReadinessPillar): { label: string; tone: string } {
-  const red = p.counts.fail;
-  const stale = p.counts.stale + p.stale_analyses.length;
-  const unv = p.counts.unverified;
-  if (red > 0) return { label: `${red} red`, tone: "err" };
-  if (stale > 0) return { label: `${stale} stale`, tone: "warn" };
-  if (!p.ok && unv > 0) return { label: `${unv} unverified`, tone: "warn" };
+  const blockingFail =
+    p.blocking_fail ?? p.requirements.filter((r) => r.status === "fail" && (r.gate ?? "block") === "block").length;
+  if (blockingFail > 0) return { label: `${blockingFail} red`, tone: "err" };
+  if (!p.ok) {
+    if (p.counts.stale > 0) return { label: `${p.counts.stale} stale`, tone: "warn" };
+    if (p.stale_analyses.length > 0) {
+      return { label: `${p.stale_analyses.length} ${p.stale_analyses.length === 1 ? "run" : "runs"} stale`, tone: "warn" };
+    }
+    if (p.counts.unverified > 0) return { label: `${p.counts.unverified} unverified`, tone: "warn" };
+    return { label: "blocked", tone: "warn" };
+  }
   if (p.counts.total === 0) return { label: "0 checks", tone: "neutral" };
-  if (p.counts.marginal > 0) return { label: `${p.counts.pass + p.counts.marginal}/${p.counts.total} marginal`, tone: "warn" };
+  if (p.counts.marginal > 0 || p.counts.fail > 0) {
+    return { label: `${p.counts.pass + p.counts.marginal}/${p.counts.total} ready`, tone: "warn" };
+  }
   return { label: `${p.counts.pass}/${p.counts.total} green`, tone: "ok" };
 }
 
@@ -84,6 +91,7 @@ function PillarColumn({
                     <span className="pr-title">{r.title}</span>
                     <span className="pr-id num">{r.id}</span>
                     {r.waivable === false && <span className="pr-lock" title="Non-waivable hard gate">Hard gate</span>}
+                    {r.gate && r.gate !== "block" && <span className="pr-gate" title="Advisory check (does not block release)">{r.gate}</span>}
                   </div>
                   <Word of="req" status={r.status} small />
                 </div>
@@ -151,7 +159,7 @@ export function Readiness() {
   const issueReqs = (rc.fail || 0) + (rc.stale || 0) + (rc.unverified || 0) + (rc.marginal || 0);
   const verdictLabel = data.ready
     ? `Ready to issue · ${data.counts.pillars_green}/${data.counts.pillars_total} pillars green`
-    : `Blocked · ${redPillars}/${data.counts.pillars_total} pillars red`;
+    : `Blocked · ${redPillars}/${data.counts.pillars_total} pillars blocked`;
 
   return (
     <div className="page readiness-page">

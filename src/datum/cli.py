@@ -199,24 +199,28 @@ def run(analysis: str, echo: bool = typer.Option(False, "--echo", help="Show the
 @_guard
 def rerun(stale_only: bool = typer.Option(False, "--stale", help="Re-run stale and never-run analyses."),
           yes: bool = typer.Option(False, "--yes", "-y", help="Execute (default is a dry run)."),
-          skip_never_run: bool = typer.Option(False, "--skip-never-run", help="Only analyses with a stale run.")):
+          skip_never_run: bool = typer.Option(False, "--skip-never-run", help="Only analyses with a stale run."),
+          domain: Optional[str] = typer.Option(None, "--domain", "-d", help="Limit to a verification pillar/domain (plus stale upstreams).")):
     """Re-run stale analyses in dependency order. Dry run unless --yes."""
     if not stale_only:
         _fail("say what to re-run: --stale")
     d = _d()
-    plan = d.rerun_plan(include_never_run=not skip_never_run)
+    plan = d.rerun_plan(include_never_run=not skip_never_run, domain=domain)
     if not plan:
         typer.echo("nothing is stale")
         return
     s = d.state()
-    manual = [n for n in plan if not s.analyses[n].command]
+    collect = [n for n in plan if not s.analyses[n].command and s.analyses[n].reader is not None]
+    manual = [n for n in plan if not s.analyses[n].command and s.analyses[n].reader is None]
     typer.echo("plan (dependency order): " + " -> ".join(plan))
+    if collect:
+        typer.echo("collect (via adapter): " + ", ".join(collect))
     if manual:
         typer.echo("manual (record by hand): " + ", ".join(manual))
     if not yes:
         typer.echo("dry run: add --yes to execute")
         return
-    for res in d.rerun(_actor(), include_never_run=not skip_never_run):
+    for res in d.rerun(_actor(), include_never_run=not skip_never_run, domain=domain):
         typer.echo(f"  {res.run.id:<22} " + ", ".join(f"{k}={fmt(v)}" for k, v in res.run.outputs.items()))
         for w in res.warnings:
             typer.echo(f"    warning: {w}")
@@ -319,8 +323,8 @@ def issue(name: str = typer.Argument(..., help="Issue name to freeze, or 'preche
         from .api import work as _work
 
         d = _d()
-        pre = d.issue_precheck(variant)
         s = d.state_for(variant)
+        pre = d.issue_precheck(variant, state=s)
         rd = _views.readiness(s, pre)
         if as_json:
             typer.echo(json.dumps({**rd, "ok": pre["ok"]}, indent=2, default=str))
@@ -330,10 +334,7 @@ def issue(name: str = typer.Argument(..., help="Issue name to freeze, or 'preche
             p_rows = []
             for pl in rd["pillars"]:
                 c = pl["counts"]
-                n_blk = len(pre["by_domain"].get(pl["id"], {}).get("stale", [])) + len(
-                    pre["by_domain"].get(pl["id"], {}).get("failing", [])) + len(
-                    pre["by_domain"].get(pl["id"], {}).get("stale_requirements", [])) + len(
-                    pre["by_domain"].get(pl["id"], {}).get("blocked_unverified", []))
+                n_blk = pl.get("blockers", 0)
                 p_rows.append([
                     pl["label"], "READY" if pl["ok"] else "BLOCKED",
                     c["pass"], c["marginal"], c["fail"], c["stale"], c["unverified"], n_blk,
@@ -351,6 +352,19 @@ def issue(name: str = typer.Argument(..., help="Issue name to freeze, or 'preche
                         green = f"Re-run {b['id']}"
                     b_rows.append([b["id"], b["kind"], b["domain"], b["status"].upper(), waivable_s, green])
                 typer.echo(table(["blocker", "kind", "pillar", "status", "waivable", "what turns green"], b_rows))
+                n_nw = len(pre["non_waivable"])
+                n_w = len(pre["waivable_blockers"])
+                typer.echo("")
+                if n_nw:
+                    typer.echo(
+                        f"summary: {len(pre['blockers'])} blocker(s) ({n_w} waivable, {n_nw} non-waivable hard gate(s)); "
+                        f"close {', '.join(pre['non_waivable'])} before issuing"
+                    )
+                else:
+                    typer.echo(
+                        f"summary: {len(pre['blockers'])} waivable blocker(s), 0 non-waivable hard gates; "
+                        f"fix blockers or freeze with a human audited waiver (datum issue <NAME> --waive ...)"
+                    )
         if not pre["ok"]:
             raise typer.Exit(3)
         return
@@ -430,6 +444,59 @@ def index():
 
 @app.command()
 @_guard
+def migrate(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Preview migration changes without writing files."),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable JSON summary."),
+    analysis_domain: list[str] = typer.Option(
+        [], "--analysis-domain", "-a", help="Assign an analysis to a verification pillar as NAME=PILLAR (repeatable).",
+    ),
+    req_domain: list[str] = typer.Option(
+        [], "--req-domain", "-r", help="Assign a requirement to a verification pillar as REQ_ID=PILLAR (repeatable).",
+    ),
+    block_unverified: Optional[bool] = typer.Option(
+        None, "--block-unverified/--no-block-unverified", help="Set project.policy.block_unverified_requirements.",
+    ),
+    min_waiver_chars: Optional[int] = typer.Option(
+        None, "--min-waiver-chars", help="Set project.policy.min_waiver_chars (>= 1).",
+    ),
+    verify_immutable: bool = typer.Option(
+        True, "--verify-immutable/--no-verify-immutable",
+        help="Verify pre-existing immutable run/decision/evidence/issue/waiver JSON hashes remain byte-identical.",
+    ),
+):
+    """Idempotently upgrade a Datum v1 project to schema v2 (4-pillar verification) without modifying immutable records."""
+    a_map = {k: str(v) for k, v in _kv(analysis_domain, "--analysis-domain").items()}
+    r_map = {k: str(v) for k, v in _kv(req_domain, "--req-domain").items()}
+    res = _d().migrate_v2(
+        analysis_domains=a_map,
+        requirement_domains=r_map,
+        block_unverified_requirements=block_unverified,
+        min_waiver_chars=min_waiver_chars,
+        dry_run=dry_run,
+        verify_immutable=verify_immutable,
+    )
+    if as_json:
+        typer.echo(json.dumps(res, indent=2, default=str))
+        return
+    prefix = "[dry run] " if dry_run else ""
+    if not res["changed"]:
+        typer.echo(f"{prefix}already up to date (schema v{res['schema_after']}); "
+                   f"{res['immutable_files_verified']} immutable record(s) verified")
+        return
+    typer.echo(
+        f"{prefix}migrated schema v{res['schema_before']} -> v{res['schema_after']}: "
+        f"+{len(res['added_domains'])} domain(s), "
+        f"{len(res['tagged_analyses'])} analysis(es) tagged, "
+        f"{len(res['tagged_requirements'])} requirement(s) tagged"
+        + (", created .datum/waivers/" if res["created_waivers_dir"] else "")
+    )
+    if verify_immutable:
+        verb = "checked" if dry_run else "verified byte-identical"
+        typer.echo(f"  {res['immutable_files_verified']} pre-existing immutable JSON record(s) {verb}")
+
+
+@app.command()
+@_guard
 def variant(name: Optional[str] = typer.Argument(None, help="Variant to make active (omit to list).")):
     """List variants or switch the active one. Runs are recorded per variant."""
     d = _d()
@@ -502,9 +569,48 @@ def decide_propose(title: str = typer.Option(..., "--title", "-t"), change: str 
 @_guard
 def decide_approve(decision: str, note: str = typer.Option("", "--note")):
     """Approve a decision and apply its parameter changes (human-only)."""
-    dec = _d().approve(decision, _actor(), note)
+    d = _d()
+    dec = d.approve(decision, _actor(), note)
     typer.echo(f"approved {dec.id} by {dec.approved_by.label() if dec.approved_by else '?'}"
                + (": set " + ", ".join(f"{k}={fmt(v)}" for k, v in dec.set.items()) if dec.set else ""))
+    if dec.set:
+        stale_now = d.rerun_plan(include_never_run=False)
+        if stale_now:
+            typer.echo(f"stale now: {', '.join(stale_now)} (run 'datum rerun --stale' to preview)")
+
+
+@decide_app.command("show")
+@_guard
+def decide_show(decision: str, as_json: bool = typer.Option(False, "--json", help="Machine-readable JSON output.")):
+    """Inspect a decision's rationale, evidence, parameter changes, and predicted staleness impact."""
+    from .api import views as _views
+
+    det = _views.decision_detail(_d().state(), decision)
+    if as_json:
+        typer.echo(json.dumps(det, indent=2, default=str))
+        return
+    typer.echo(f"{det['id']} [{det['status'].upper()}] {det['title']}")
+    typer.echo(f"proposed by: {det['proposed_by']['label']}  ({det['proposed_at'][:16]})")
+    if det["approved_by"]:
+        typer.echo(f"{det['status']} by: {det['approved_by']['label']}  ({(det['approved_at'] or '')[:16]})")
+    if det["change"]:
+        typer.echo(f"change:      {det['change']}")
+    if det["rationale"]:
+        typer.echo(f"rationale:   {det['rationale']}")
+    if det["resolution_note"]:
+        typer.echo(f"resolution:  {det['resolution_note']}")
+    if det["changes"]:
+        typer.echo("sets:")
+        for c in det["changes"]:
+            u = f" {c['unit']}" if c["unit"] else ""
+            typer.echo(f"  {c['param']}: {fmt(c['from'])} -> {fmt(c['to'])}{u}")
+    if det["evidence"]:
+        typer.echo("evidence:    " + ", ".join(det["evidence"]))
+    if det["impact"]:
+        verb = "made stale" if det["status"] == "approved" else "will become stale"
+        typer.echo(f"impact ({verb}): " + " -> ".join(det["impact"]))
+    if det.get("affected_requirements"):
+        typer.echo("requirements affected: " + ", ".join(det["affected_requirements"]))
 
 
 @decide_app.command("reject")

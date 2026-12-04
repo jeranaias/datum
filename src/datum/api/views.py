@@ -483,14 +483,38 @@ def stale_matrix(s: State) -> dict:
             "affected_requirements": [rid for rid, r in s.results.items() if r.status == "stale"]}
 
 
-def rerun_plan(s: State, include_never_run: bool = True) -> list[dict]:
+def rerun_plan(s: State, include_never_run: bool = True, domain: str | None = None) -> list[dict]:
+    eligible = {
+        n for n in s.order
+        if s.analysis_states[n].is_stale or (include_never_run and s.analysis_states[n].status == "never_run")
+    }
+    if domain:
+        dom_norm = domain.strip().lower()
+        wanted = {n for n in eligible if engine.analysis_domain(s.analyses[n]).lower() == dom_norm}
+        frontier = list(wanted)
+        while frontier:
+            cur = frontier.pop()
+            for u in engine.upstream(s.analyses[cur], s.params, s.analyses):
+                if u in eligible and u not in wanted:
+                    wanted.add(u)
+                    frontier.append(u)
+        selected = [n for n in s.order if n in wanted]
+    else:
+        selected = [n for n in s.order if n in eligible]
     out = []
-    for n in s.order:
+    for n in selected:
         st = s.analysis_states[n]
-        if st.is_stale or (include_never_run and st.status == "never_run"):
-            a = s.analyses[n]
-            out.append({"name": n, "status": st.status, "command": a.command, "manual": not a.command,
-                        "why": [c.detail for c in st.stale_checks()][:3]})
+        a = s.analyses[n]
+        collect = not a.command and a.reader is not None
+        out.append({
+            "name": n,
+            "status": st.status,
+            "command": a.command,
+            "collect": collect,
+            "adapter": a.reader.adapter if collect and a.reader else None,
+            "manual": not a.command and a.reader is None,
+            "why": [c.detail for c in st.stale_checks()][:3],
+        })
     return out
 
 
@@ -556,7 +580,14 @@ def decision_detail(s: State, did: str) -> dict:
                 for m in [n, *engine.downstream(n, s.analyses, s.params)]:
                     if m not in impact:
                         impact.append(m)
+    impact_set = set(impact)
+    set_keys = set(d.set)
+    affected_reqs: list[str] = []
+    for rid, res in s.results.items():
+        if any(src.owner in impact_set or src.param in set_keys for src in res.sources):
+            affected_reqs.append(rid)
     out["impact"] = impact
+    out["affected_requirements"] = affected_reqs
     return out
 
 
@@ -621,11 +652,19 @@ def readiness(s: State, precheck: dict[str, Any]) -> dict:
             if n in s.analyses
         ]
         ok = bool(info.get("ok", True))
-        if info.get("failing") or c.get("fail", 0) > 0:
+        blocking_fail = len(info.get("failing", []))
+        non_blocking_fail = max(0, c.get("fail", 0) - blocking_fail)
+        n_blockers = (
+            len(stale_analyses)
+            + blocking_fail
+            + len(info.get("stale_requirements", []))
+            + len(info.get("blocked_unverified", []))
+        )
+        if blocking_fail > 0:
             p_status = "fail"
-        elif stale_analyses or info.get("stale_requirements") or info.get("blocked_unverified"):
+        elif not ok or stale_analyses or info.get("stale_requirements") or info.get("blocked_unverified"):
             p_status = "stale"
-        elif c.get("marginal", 0) > 0:
+        elif c.get("marginal", 0) > 0 or non_blocking_fail > 0:
             p_status = "marginal"
         else:
             p_status = "pass"
@@ -637,6 +676,8 @@ def readiness(s: State, precheck: dict[str, Any]) -> dict:
             "status": p_status,
             "ok": ok,
             "counts": c,
+            "blocking_fail": blocking_fail,
+            "blockers": n_blockers,
             "stale_analyses": stale_analyses,
             "non_waivable": info.get("non_waivable", []),
             "requirements": dom_reqs,

@@ -78,3 +78,5 @@ All adapters live under `src/datum/adapters/`. Basic adapters implement `read(pa
 | `test_v2_cli_mcp.py` | `datum import`, `datum evidence import`, `datum issue precheck`, `datum waivers`, `datum req --domain`, MCP `release_readiness` |
 | `test_v2_api_readiness.py` | `/api/readiness`, `/api/waivers`, extended `POST /api/issues`, v2 Evidence Pack 4-pillar matrix & waiver table |
 | `test_v2_e2e_example.py` | Full `examples/delta_uav` regression -> waiver -> fix -> clean issue loop, `seed.py`, and public-repo hygiene scan |
+| `test_v2_migration.py` | Idempotent zero-loss v1 -> v2 migration (`Datum.migrate_v2`, `datum migrate`) and SHA-256 immutable-record verification |
+| `test_v2_workflows.py` | Collector-only `rerun --stale`, `--domain` filtering, `decide show`, atomic `approve`, non-blocking `warn`/`info` pillar readiness |

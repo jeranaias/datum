@@ -1,0 +1,413 @@
+---
+// Current UI feature tour: exact 6-tab visual twin of OpenTraveler's AppTour.astro.
+// Pairs 1440x900 light/dark WebP captures with an on-demand 10-screen walkthrough GIF
+// (0 GIF bytes on initial load) and direct deep-links into /demo/#<preset>.
+const base = import.meta.env.BASE_URL;
+
+interface TourItem {
+  id: string;
+  num: string;
+  tab: string;
+  title: string;
+  summary: string;
+  bullets: string[];
+  light: string;
+  dark: string;
+  alt: string;
+  caption: string;
+  demoPreset: string;
+  demoLabel: string;
+  gif?: string;
+  gifAlt?: string;
+  secondary?: { light: string; dark: string; alt: string; label: string };
+}
+
+const items: TourItem[] = [
+  {
+    id: 'readiness',
+    num: '01',
+    tab: 'Readiness',
+    title: 'Four-pillar Release Readiness & Evidence Drawer',
+    summary: 'Gather Aircraft, Software & model, Drawings, and Build & manufacturing checks onto one wall with progress rails, inline margin bars, and non-waivable HARD GATE badges.',
+    bullets: [
+      'Click any requirement to slide open its focus-trapped Evidence Drawer with failing checks',
+      'Always-visible "Turns green" action hints tell engineers exactly what clears each blocker',
+      'Non-blocking warn/info checks never falsely mark a READY verification pillar red',
+    ],
+    light: `${base}media/hero-readiness-light.webp`,
+    dark: `${base}media/hero-readiness-dark.webp`,
+    alt: 'Datum 4-pillar Release Readiness wall on Example delta UAV showing Aircraft, Software and model, Drawings, and Build and manufacturing pillars',
+    caption: 'Release Readiness wall (/readiness): 4 pillars, segmented progress rails, inline margin bars, and overall release-gate verdict.',
+    demoPreset: 'readiness',
+    demoLabel: 'Explore Readiness in demo',
+    gif: `${base}media/demo-walkthrough.gif`,
+    gifAlt: 'Animated 10-screen walkthrough of the Datum web UI across readiness, ripple, graph, requirements, runs, decisions, waivers, and evidence pack',
+    secondary: {
+      light: `${base}media/evidence-drawer-light.webp`,
+      dark: `${base}media/evidence-drawer-dark.webp`,
+      alt: 'Slide-over Evidence Drawer on requirement M2 showing failing ground-effect checks and the vertical 4-stage Evidence Chain',
+      label: 'Evidence Drawer (M2)',
+    },
+  },
+  {
+    id: 'ripple',
+    num: '02',
+    tab: 'Live ripple',
+    title: 'Next actions, live ripple & topological re-run plan',
+    summary: 'See in plain sentences what changed, which analyses went stale, and which requirements lost fresh evidence—plus try "What if?" input changes non-destructively.',
+    bullets: [
+      'Tracks scalar, vector, and normalized-text parameter tolerances plus input-file SHA-256 hashes',
+      'Detects artefact-older-than-input timestamp inversions with millisecond resolution',
+      'Plans dependency-ordered re-runs across the whole project or filtered by --domain pillar',
+    ],
+    light: `${base}media/next-actions-light.webp`,
+    dark: `${base}media/next-actions-dark.webp`,
+    alt: 'Next actions dashboard showing 4-pillar readiness strip, live ripple hero for propulsion mass change, and prioritized work queue',
+    caption: 'Next actions dashboard (/): live change ripple hero with interactive "Try changing" preview and prioritized engineering queue.',
+    demoPreset: 'ripple',
+    demoLabel: 'Try live ripple in demo',
+    secondary: {
+      light: `${base}media/needs-rerun-light.webp`,
+      dark: `${base}media/needs-rerun-dark.webp`,
+      alt: 'Needs re-run view showing plain-language staleness causes and dry-run re-run plan',
+      label: 'Needs re-run (/stale)',
+    },
+  },
+  {
+    id: 'graph',
+    num: '03',
+    tab: 'DAG & graph',
+    title: 'Interactive dependency graph with amber stale paths',
+    summary: 'Inspect the full layered DAG from input parameters and files through analyses and outputs to requirements, with instant focus fit and an inspection side panel.',
+    bullets: [
+      'Amber dashed edges highlight live stale cascades from changed inputs to affected checks',
+      'Click any node to inspect changed inputs, historical runs, and targeted re-run plans',
+      'Built locally with React Flow + Dagre with zero external network assets',
+    ],
+    light: `${base}media/dependency-graph-light.webp`,
+    dark: `${base}media/dependency-graph-dark.webp`,
+    alt: 'Layered dependency graph with Mass and CG selected, crisp node status badges, amber stale edges, and run history inspector',
+    caption: 'Dependency graph (/graph): interactive DAG showing propulsion mass propagating through mass_rollup, performance, stability, and cost.',
+    demoPreset: 'graph',
+    demoLabel: 'Explore DAG in demo',
+  },
+  {
+    id: 'provenance',
+    num: '04',
+    tab: 'Reqs & runs',
+    title: 'Requirements register & hash-verified run provenance',
+    summary: 'Inspect every requirement threshold, margin gauge, and immutable run record storing exact inputs used vs current values, file SHA-256 hashes, actor, command, and log.',
+    bullets: [
+      'Safe AST arithmetic evaluator (+ - * / ** abs min max, never eval) with parameter thresholds',
+      'Every run record is immutable JSON under .datum/runs/ showing exact drift diffs',
+      'Trade view compares any two frozen issues or design variants side by side',
+    ],
+    light: `${base}media/requirements-list-light.webp`,
+    dark: `${base}media/requirements-list-dark.webp`,
+    alt: 'Requirements register showing all 12 requirements with thresholds, inline margin bars, slack, and statuses',
+    caption: 'Requirements register (/requirements): all 12 checks with thresholds, inline margin bars, slack, and verification method.',
+    demoPreset: 'requirements',
+    demoLabel: 'Inspect requirements in demo',
+    secondary: {
+      light: `${base}media/run-provenance-light.webp`,
+      dark: `${base}media/run-provenance-dark.webp`,
+      alt: 'Run provenance detail for mass_rollup-0003 showing inputs used vs current, SHA-256 file hashes, actor, command, outputs, and log',
+      label: 'Run provenance',
+    },
+  },
+  {
+    id: 'decisions',
+    num: '05',
+    tab: 'Decisions',
+    title: 'Human-only decisions, release gating & audited waivers',
+    summary: 'Agents can propose design changes and execute declared analyses; only a person can approve decisions, freeze issues, edit thresholds, or sign immutable waivers.',
+    bullets: [
+      'Decision records show proposed parameter diffs, driving evidence, and predicted requirement ripple',
+      'Hard gates (waivable: false) can never be bypassed; waivable blockers require signed W-xxxx.json',
+      'Human-only boundary is enforced in datum.service.Datum across CLI, HTTP 403, and MCP',
+    ],
+    light: `${base}media/decisions-light.webp`,
+    dark: `${base}media/decisions-dark.webp`,
+    alt: 'Decision D-0003 proposed by design-agent awaiting human approval with parameter diff and impacted requirements',
+    caption: 'Decision D-0003 (/decisions/D-0003): agent-proposed battery change with predicted staleness ripple and human-only approval controls.',
+    demoPreset: 'decisions',
+    demoLabel: 'Review D-0003 in demo',
+    secondary: {
+      light: `${base}media/freeze-waiver-light.webp`,
+      dark: `${base}media/freeze-waiver-dark.webp`,
+      alt: 'Freeze an issue showing 4-pillar pre-checks blocked and the human-only Audited Waiver form',
+      label: 'Freeze & Audited Waiver',
+    },
+  },
+  {
+    id: 'pack',
+    num: '06',
+    tab: 'Evidence pack',
+    title: 'Self-contained A4 Issue Evidence Pack & trade compare',
+    summary: 'Freeze a configuration into an immutable manifest SHA-256 and export one deterministic, offline A4 HTML/PDF Evidence Pack ready for design reviews and audits.',
+    bullets: [
+      'Contains cover, manifest SHA-256, 4-pillar readiness matrix, waivers, gauges, and hashed appendices',
+      'Zero external fonts, scripts, or CDN links—opens offline and prints cleanly to A4 PDF',
+      'Compare frozen issues against design variants (e.g., Issue A.2 vs Variant long_range)',
+    ],
+    light: `${base}media/trade-compare-light.webp`,
+    dark: `${base}media/trade-compare-dark.webp`,
+    alt: 'Trade compare showing frozen Issue A.2 side by side against Variant long_range with deltas and dual margin bars',
+    caption: 'Trade compare (/trade): frozen Issue A.2 vs Variant long_range, plus direct A4 Evidence Pack export from every frozen issue.',
+    demoPreset: 'trade',
+    demoLabel: 'Compare A.2 vs long_range',
+    secondary: {
+      light: `${base}media/evidence-pack.webp`,
+      dark: `${base}media/evidence-pack.webp`,
+      alt: 'Offline A4 Issue Evidence Pack cover for Example delta UAV Issue A.2 with manifest SHA-256 and pass/marginal/fail counters',
+      label: 'A4 Evidence Pack cover',
+    },
+  },
+];
+---
+
+<div class="tour" id="app-tour">
+  <div class="tour-tabs" role="tablist" aria-label="Datum application views">
+    {items.map((it, idx) => (
+      <button
+        type="button"
+        role="tab"
+        id={`tour-tab-${it.id}`}
+        aria-selected={idx === 0 ? 'true' : 'false'}
+        aria-controls={`tour-panel-${it.id}`}
+        tabindex={idx === 0 ? 0 : -1}
+        data-tour-tab={it.id}
+      >
+        <span class="tn mono">{it.num}</span>
+        <span class="tl">{it.tab}</span>
+      </button>
+    ))}
+  </div>
+
+  <div class="tour-panels">
+    {items.map((it, idx) => (
+      <div
+        class="tour-panel"
+        role="tabpanel"
+        id={`tour-panel-${it.id}`}
+        aria-labelledby={`tour-tab-${it.id}`}
+        hidden={idx !== 0}
+        data-tour-panel={it.id}
+      >
+        <div class="tp-copy">
+          <p class="label">View {it.num} · Current UI</p>
+          <h3>{it.title}</h3>
+          <p class="tp-sum">{it.summary}</p>
+          <ul class="tp-list">
+            {it.bullets.map((b) => <li>{b}</li>)}
+          </ul>
+          <div class="tp-actions">
+            <a class="btn primary" href={`${base}demo/#${it.demoPreset}`}>{it.demoLabel}</a>
+            {it.gif && (
+              <button
+                type="button"
+                class="btn tour-gif-btn"
+                data-gif={it.gif}
+                data-gif-alt={it.gifAlt}
+                aria-pressed="false"
+              >
+                Play 10-screen tour (GIF)
+              </button>
+            )}
+            {it.secondary && (
+              <button
+                type="button"
+                class="btn tour-alt-btn"
+                data-alt-light={it.secondary.light}
+                data-alt-dark={it.secondary.dark}
+                data-alt-text={it.secondary.alt}
+                data-orig-light={it.light}
+                data-orig-dark={it.dark}
+                data-orig-text={it.alt}
+                data-alt-label={it.secondary.label}
+                aria-pressed="false"
+              >
+                Show: {it.secondary.label}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <figure class="tp-media">
+          <div class="tp-frame">
+            <img
+              class="shot l"
+              src={it.light}
+              alt={it.alt}
+              width="1440"
+              height="900"
+              loading="lazy"
+              decoding="async"
+            />
+            <img
+              class="shot d"
+              src={it.dark}
+              alt=""
+              aria-hidden="true"
+              width="1440"
+              height="900"
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+          <figcaption class="note">{it.caption}</figcaption>
+        </figure>
+      </div>
+    ))}
+  </div>
+</div>
+
+<style>
+  .tour { border: 1px solid var(--ink); background: var(--paper); }
+  .tour-tabs {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    border-bottom: 1px solid var(--ink);
+    background: var(--paper-2);
+  }
+  .tour-tabs button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 10px 8px;
+    border: 0;
+    border-right: 1px solid var(--rule);
+    background: transparent;
+    color: var(--ink-2);
+    font: 500 12px/1.2 var(--font-mono);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    cursor: pointer;
+    position: relative;
+    transition: color 0.18s cubic-bezier(0.23, 1, 0.32, 1), background-color 0.18s cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .tour-tabs button:last-child { border-right: 0; }
+  .tour-tabs button:hover { color: var(--ink); background: var(--paper); }
+  .tour-tabs button[aria-selected='true'] {
+    color: var(--ink);
+    background: var(--paper);
+    box-shadow: inset 0 -2.5px 0 var(--accent);
+  }
+  .tour-tabs .tn { color: var(--accent); font-size: 10.5px; }
+  .tour-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.35fr);
+    gap: 24px;
+    padding: 20px;
+    align-items: start;
+  }
+  .tour-panel[hidden] { display: none; }
+  .tp-copy { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .tp-copy .label { margin: 0; }
+  .tp-copy h3 { margin: 0; font-size: 20px; line-height: 1.25; font-weight: 500; letter-spacing: -0.015em; }
+  .tp-sum { margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink-2); }
+  .tp-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13.5px; line-height: 1.45; color: var(--ink); }
+  .tp-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .tp-media { margin: 0; min-width: 0; }
+  .tp-frame {
+    position: relative;
+    border: 1px solid var(--rule-strong);
+    background: var(--paper-2);
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+  }
+  .tp-frame img.shot { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .tp-frame img.shot.d { display: none; }
+  :global(:root[data-theme='dark']) .tp-frame:not(.playing-gif) img.shot.d { display: block; }
+  :global(:root[data-theme='dark']) .tp-frame:not(.playing-gif) img.shot.l { display: none; }
+  .tp-media figcaption { margin-top: 8px; }
+
+  @media (max-width: 960px) {
+    .tour-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .tour-tabs button { border-bottom: 1px solid var(--rule); }
+    .tour-panel { grid-template-columns: 1fr; padding: 16px; gap: 16px; }
+  }
+  @media (max-width: 600px) {
+    .tour-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tour-tabs button { font-size: 11px; padding: 9px 6px; justify-content: flex-start; }
+    .tour-panel { padding: 14px 12px; }
+    .tp-copy h3 { font-size: 18px; }
+  }
+</style>
+
+<script>
+  const root = document.getElementById('app-tour');
+  if (root) {
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-tour-tab]'));
+    const panels = Array.from(root.querySelectorAll<HTMLElement>('[data-tour-panel]'));
+
+    const activate = (id: string, focus = false) => {
+      tabs.forEach((t) => {
+        const on = t.dataset.tourTab === id;
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        t.tabIndex = on ? 0 : -1;
+        if (on && focus) t.focus();
+      });
+      panels.forEach((p) => { p.hidden = p.dataset.tourPanel !== id; });
+    };
+
+    tabs.forEach((t, idx) => {
+      t.addEventListener('click', () => activate(t.dataset.tourTab!));
+      t.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') { e.preventDefault(); activate(tabs[(idx + 1) % tabs.length].dataset.tourTab!, true); }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); activate(tabs[(idx - 1 + tabs.length) % tabs.length].dataset.tourTab!, true); }
+        else if (e.key === 'Home') { e.preventDefault(); activate(tabs[0].dataset.tourTab!, true); }
+        else if (e.key === 'End') { e.preventDefault(); activate(tabs[tabs.length - 1].dataset.tourTab!, true); }
+      });
+    });
+
+    root.querySelectorAll<HTMLButtonElement>('.tour-gif-btn').forEach((btn) => {
+      const panel = btn.closest('.tour-panel')!;
+      const frame = panel.querySelector('.tp-frame')!;
+      const imgL = frame.querySelector<HTMLImageElement>('img.shot.l')!;
+      const origSrc = imgL.src;
+      const origAlt = imgL.alt;
+      btn.addEventListener('click', () => {
+        const playing = btn.getAttribute('aria-pressed') === 'true';
+        if (playing) {
+          frame.classList.remove('playing-gif');
+          imgL.src = origSrc;
+          imgL.alt = origAlt;
+          btn.setAttribute('aria-pressed', 'false');
+          btn.textContent = 'Play 10-screen tour (GIF)';
+        } else {
+          frame.classList.add('playing-gif');
+          imgL.src = btn.dataset.gif!;
+          imgL.alt = btn.dataset.gifAlt!;
+          btn.setAttribute('aria-pressed', 'true');
+          btn.textContent = 'Show static frame';
+        }
+      });
+    });
+
+    root.querySelectorAll<HTMLButtonElement>('.tour-alt-btn').forEach((btn) => {
+      const panel = btn.closest('.tour-panel')!;
+      const frame = panel.querySelector('.tp-frame')!;
+      const imgL = frame.querySelector<HTMLImageElement>('img.shot.l')!;
+      const imgD = frame.querySelector<HTMLImageElement>('img.shot.d')!;
+      btn.addEventListener('click', () => {
+        const showingAlt = btn.getAttribute('aria-pressed') === 'true';
+        if (showingAlt) {
+          imgL.src = btn.dataset.origLight!;
+          imgD.src = btn.dataset.origDark!;
+          imgL.alt = btn.dataset.origText!;
+          btn.setAttribute('aria-pressed', 'false');
+          btn.textContent = `Show: ${btn.dataset.altLabel}`;
+        } else {
+          imgL.src = btn.dataset.altLight!;
+          imgD.src = btn.dataset.altDark!;
+          imgL.alt = btn.dataset.altText!;
+          btn.setAttribute('aria-pressed', 'true');
+          btn.textContent = 'Show primary view';
+        }
+      });
+    });
+  }
+</script>

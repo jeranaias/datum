@@ -1,6 +1,7 @@
 // The human layer: display labels for ids, values formatted the way people read them, plain status
 // words with explanations, a glossary and a first-visit intro.
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { DEMO_MODE } from "./api";
 import { Link, enc } from "./router";
 import { fmt, isNum } from "./format";
 import type { Value } from "./types";
@@ -153,6 +154,7 @@ export function Intro() {
   const [step, setStep] = useState<number | null>(null);
   useEffect(() => {
     try {
+      if (DEMO_MODE) return;
       const onHome = window.location.pathname === "/";
       const skip = new URLSearchParams(window.location.search).has("nointro");
       if (onHome && !skip && !localStorage.getItem(INTRO_KEY)) setStep(0);

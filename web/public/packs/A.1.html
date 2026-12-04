@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Example delta UAV · Issue A.1 · evidence pack</title><style>
+:root{--bg:#eef1f5;--paper:#fff;--panel-2:#f6f8fa;--panel-3:#eef1f5;--line:#e1e6ec;--line-strong:#c9d1da;
+--text:#121821;--text-2:#4d5a68;--text-3:#8591a0;--accent:#2563c9;--accent-bg:#e8f0fc;--ok:#1d8a4e;--ok-bg:#e2f4e9;
+--warn:#a85f00;--warn-bg:#fff3dd;--warn-line:#f0c27a;--err:#b4362c;--err-bg:#fbe4e1;--err-line:#efb3ab;--ink:#0c1118;
+--violet:#8b5cd6;--mono:ui-monospace,"SF Mono","Cascadia Mono","Segoe UI Mono",Menlo,Consolas,monospace;
+--sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+@media screen and (prefers-color-scheme:dark){:root{--bg:#0b0f14;--paper:#121820;--panel-2:#18202a;--panel-3:#1e2732;--line:#26303c;--line-strong:#364250;--text:#e6ebf0;--text-2:#a9b4c0;--text-3:#76828f;--accent:#6aa3ff;--accent-bg:#14243d;--ok:#4cc38a;--ok-bg:#11291e;--warn:#e5a64a;--warn-bg:#2a2010;--warn-line:#6b4d1e;--err:#ff7b6e;--err-bg:#2e1614;--err-line:#6e2c26;--ink:#05080c}}
+*{box-sizing:border-box}html{background:var(--bg)}
+body{margin:0;color:var(--text);font:13px/1.5 var(--sans);-webkit-font-smoothing:antialiased;
+-webkit-print-color-adjust:exact;print-color-adjust:exact}
+a{color:var(--accent);text-decoration:none}
+.doc{max-width:210mm;margin:24px auto;display:flex;flex-direction:column;gap:18px}
+.doc>section,.doc>nav{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:16mm 15mm;
+box-shadow:0 4px 14px rgba(16,24,40,.06)}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:.94em}.strong{font-weight:650}
+.faint{color:var(--text-3)}.small{font-size:11.5px}.unit{color:var(--text-3)}.r{text-align:right}
+.warn-text{color:var(--warn)}.hash{word-break:break-all;color:var(--text-2)}
+h2{font-size:19px;margin:0 0 14px;letter-spacing:-.01em}h3{font-size:12px;text-transform:uppercase;
+letter-spacing:.07em;color:var(--text-3);margin:20px 0 8px}h4{font-size:13px;margin:18px 0 8px;
+padding-bottom:5px;border-bottom:1px solid var(--line)}
+/* cover */
+.cover{min-height:265mm;display:flex;flex-direction:column;position:relative;overflow:hidden;padding:0 !important}
+.cover-band{background:radial-gradient(120% 140% at 10% 0%,#1c2a3b 0%,#0c1118 60%);padding:14mm 15mm 16mm;
+border-bottom:3px solid #4aa3ff}
+.brandline{display:flex;align-items:center;gap:9px;color:#e7ecf2;font-weight:650;font-size:14px;margin-bottom:34mm}
+.brandline .faint{color:#8fa0b3;font-weight:400}
+.mark{width:18px;height:18px;border-radius:5px;border:1.5px solid #4aa3ff;position:relative}
+.mark::before,.mark::after{content:"";position:absolute;background:#4aa3ff;border-radius:1px}
+.mark::before{left:3px;right:3px;top:7.25px;height:1.5px}.mark::after{top:3px;bottom:3px;left:7.25px;width:1.5px}
+.cover-main{padding:12mm 15mm 0;flex:1}.eyebrow{color:#8bbcff;font-size:13px;font-weight:650;letter-spacing:.05em;
+text-transform:uppercase}
+.cover h1{color:#fff;font-size:44px;margin:6px 0 4px;letter-spacing:-.02em}
+.cover .lead{color:#b9c4cf;max-width:150mm;margin:0;font-size:14px}
+.cover-kv{display:grid;grid-template-columns:1fr 1fr;gap:0 18px;margin:0 0 18px}
+.cover-kv>div{padding:9px 0;border-bottom:1px solid var(--line)}.cover-kv dt{font-size:11px;color:var(--text-3);
+text-transform:uppercase;letter-spacing:.06em}.cover-kv dd{margin:2px 0 0;font-weight:550}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:14px 0}
+.tile{border:1px solid var(--line);border-radius:9px;padding:9px 12px;display:flex;flex-direction:column}
+.tile b{font:700 24px/1.1 var(--mono)}.tile span{font-size:11px;color:var(--text-3);text-transform:uppercase;
+letter-spacing:.05em}.tile.t-ok b{color:var(--ok)}.tile.t-warn b{color:var(--warn)}.tile.t-err b{color:var(--err)}
+.tile.t-neutral b{color:var(--text-2)}
+.verdict.info{background:var(--accent-bg);border-color:var(--accent)}
+.verdict{padding:11px 14px;border-radius:9px;border:1px solid}.verdict.ok{background:var(--ok-bg);
+border-color:color-mix(in srgb,var(--ok) 35%,transparent);color:#0f5a32}.verdict.warn{background:var(--warn-bg);
+border-color:var(--warn-line);color:#6b3d00}
+.cover-foot{padding:0 15mm 12mm;color:var(--text-3);font-size:11px}
+/* toc */
+.toc ol{padding-left:18px;margin:0}.toc-main>li{margin:8px 0;font-weight:600}.toc-main ol li{font-weight:400;
+display:flex;align-items:center;gap:8px;margin:4px 0}.toc-main ol li a{flex:1;color:var(--text);
+border-bottom:1px dotted var(--line-strong)}
+/* chips, actors */
+.chip{display:inline-flex;align-items:center;gap:5px;height:19px;padding:0 8px;border-radius:10px;font-size:11px;
+font-weight:650;white-space:nowrap;border:1px solid var(--line);color:var(--text-2);background:var(--panel-2)}
+.chip i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.chip.ok{color:var(--ok);background:var(--ok-bg);border-color:transparent}
+.chip.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-line)}
+.chip.err{color:var(--err);background:var(--err-bg);border-color:var(--err-line)}
+.actor{font-weight:550}.actor.agent{color:#5b3fb0}.model{font:10.5px var(--mono);border:1px solid #d5c8f2;
+border-radius:4px;padding:0 4px;color:var(--violet)}
+/* tables */
+.grid{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0 10px}
+.grid th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);
+background:var(--panel-2);padding:6px 8px;border-bottom:1px solid var(--line)}
+.grid td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.grid.tight td{padding:4px 8px}.grid tr.changed td{background:var(--warn-bg)}
+.grid tr.changed td:first-child{box-shadow:inset 3px 0 0 var(--warn)}.grid tr.this td{background:var(--accent-bg)}
+.grid tr{break-inside:avoid}
+/* statement */
+.statement{display:flex;gap:14px;align-items:flex-start;padding:12px 14px;border-radius:10px;border:1px solid}
+.statement.ok{background:var(--ok-bg);border-color:color-mix(in srgb,var(--ok) 30%,transparent)}
+.statement.warn{background:var(--warn-bg);border-color:var(--warn-line)}
+.st-big{font:800 30px/1 var(--mono);min-width:34px;text-align:center}.statement.ok .st-big{color:var(--ok)}
+.statement.warn .st-big{color:var(--warn)}.statement ul{margin:6px 0;padding-left:18px}.statement ul.cols{columns:2;column-gap:24px}.bad{color:var(--err);font-weight:600}.small{font-size:10.5px}.statement p{margin:6px 0 0}
+/* requirement */
+.part-eyebrow{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--text-3);font-weight:650;
+margin-bottom:6px}
+.req-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}.req-head h3{all:unset;font-size:19px;
+font-weight:700;flex:1;letter-spacing:-.01em}
+.req-id{font-size:13px;font-weight:700;color:var(--accent);background:var(--accent-bg);padding:3px 8px;border-radius:6px}
+.req-top{display:grid;grid-template-columns:78mm 1fr;gap:16px;align-items:center}
+.gauge-box{border:1px solid var(--line);border-radius:10px;padding:8px;background:radial-gradient(circle at 50% 60%,
+#fbfcfd,#f1f4f7)}
+.kv{margin:0}.kv>div{display:grid;grid-template-columns:34mm 1fr;gap:10px;padding:5px 0;border-bottom:1px dashed var(--line)}
+.kv>div:last-child{border-bottom:0}.kv dt{color:var(--text-3);font-size:11.5px}.kv dd{margin:0}
+.gauge{width:100%;display:block}.gauge path{fill:none;stroke-width:15}.g-track{stroke:var(--panel-3)}
+.g-good{stroke:color-mix(in srgb,var(--ok) 55%,transparent)}.g-band{stroke:color-mix(in srgb,var(--warn) 60%,transparent)}
+.g-bad{stroke:color-mix(in srgb,var(--err) 40%,transparent)}.g-thr{stroke:var(--text);stroke-width:2.5}
+.g-thr-l{fill:var(--text-2);font:600 11px var(--mono)}.g-needle{stroke:var(--text);stroke-width:3;stroke-linecap:round}
+.g-hub{fill:var(--text)}.gauge.s-pass .g-needle,.gauge.s-pass .g-hub{stroke:var(--ok);fill:var(--ok)}
+.gauge.s-marginal .g-needle,.gauge.s-marginal .g-hub{stroke:var(--warn);fill:var(--warn)}
+.gauge.s-fail .g-needle,.gauge.s-fail .g-hub{stroke:var(--err);fill:var(--err)}
+.g-val{fill:var(--text);font:700 28px var(--mono)}.g-sub{fill:var(--text-3);font:12px var(--sans)}
+.g-end{fill:var(--text-3);font:10px var(--mono)}
+.link{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;break-inside:avoid}
+.flow{display:flex;align-items:stretch;gap:0;margin-bottom:6px}
+.node{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:8px;border:1px solid var(--line-strong);
+background:var(--panel-2);min-width:0;flex:1}.node.param{border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
+.node.run{border-color:color-mix(in srgb,var(--ok) 45%,transparent)}.node.evid{flex:none;display:inline-flex}
+.node .k{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--text-3);font-weight:650}
+.arrow{flex:0 0 22px;align-self:center;height:2px;background:var(--line-strong);position:relative}
+.arrow::after{content:"";position:absolute;right:-1px;top:-4px;border:5px solid transparent;
+border-left:6px solid var(--line-strong);border-right:0}
+.hist-row{display:grid;grid-template-columns:1fr 62mm;gap:12px;align-items:start;break-inside:avoid}
+.hist{width:100%;display:block}.h-grid{stroke:var(--line)}.h-ax{fill:var(--text-3);font:9.5px var(--mono)}
+.h-thr{stroke:var(--err);stroke-dasharray:5 4;stroke-width:1.3}.h-band{stroke:var(--warn);stroke-dasharray:2 3}
+.h-thr-l{fill:var(--err);font:600 10px var(--sans)}.h-line{fill:none;stroke:var(--accent);stroke-width:2}
+.h-pt{fill:var(--paper);stroke:var(--accent);stroke-width:2}.h-pt.s-pass{stroke:var(--ok)}.h-pt.s-marginal{stroke:var(--warn)}
+.h-pt.s-fail{stroke:var(--err)}.h-pt.this{fill:var(--accent)}.h-x{fill:var(--text-3);font:10px var(--mono)}
+.h-x.this{fill:var(--accent);font-weight:700}
+/* decisions */
+.decision{border:1px solid var(--line);border-left:3px solid var(--text-3);border-radius:8px;padding:10px 12px;
+margin:8px 0;break-inside:avoid}.decision.d-proposed{border-left-color:var(--warn)}
+.decision.d-approved{border-left-color:var(--ok)}.decision.d-rejected{border-left-color:var(--err)}
+.decision p{margin:4px 0}.d-head{display:flex;align-items:center;gap:8px}.d-head b{flex:1}
+.sets{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.setpill,.ref{background:var(--accent-bg);color:var(--accent);
+border-radius:4px;padding:1px 6px;font-size:11px;margin-right:4px}.ref{background:var(--panel-3);color:var(--text-2)}
+.end{margin-top:14px}
+/* print */
+@page{size:A4;margin:12mm 12mm 14mm;@bottom-center{content:"Example delta UAV · Issue A.1 · manifest d87a0762de47  ·  page " counter(page) " of " counter(pages);
+font:9px ui-monospace,Menlo,Consolas,monospace;color:#8591a0}}
+@page:first{@bottom-center{content:none}}
+@media print{html,body{background:#fff}.doc{max-width:none;margin:0;gap:0;display:block}
+.doc>section,.doc>nav{border:0;border-radius:0;box-shadow:none;padding:0}
+.page-break,.toc{break-before:page}.cover{min-height:271mm;break-after:page;margin:-12mm -12mm 0;
+padding:0 !important}h4,.req-head{break-after:avoid}}
+</style></head><body><main class="doc">
+<section class="cover">
+  <div class="cover-band">
+    <div class="brandline"><span class="mark"></span>Datum<span class="faint">· issue evidence pack</span></div>
+    <div class="eyebrow">Example delta UAV</div>
+    <h1>Issue <span class="mono">A.1</span></h1>
+    <p class="lead">Fictional small delta-wing UAV with toy analyses and 4-pillar verification checks. Every number here is made up for the demo.</p>
+  </div>
+  <div class="cover-main">
+    <dl class="cover-kv">
+      <div><dt>Frozen</dt><dd>22 Oct 2026 16:00 UTC</dd></div><div><dt>Frozen by</dt><dd><span class="actor">Ana Reviewer</span></dd></div>
+      <div><dt>Variant</dt><dd>baseline</dd></div>
+      <div><dt>Previous issue</dt><dd class="mono">none</dd></div>
+      <div><dt>Contents</dt><dd>27 parameters · 9 runs · 7 files ·
+        12 requirements</dd></div>
+      <div><dt>Manifest sha256</dt><dd class="mono hash">d87a0762de47466315d66fd44aa9ba9b93bcbfc3a3640435f895bc3ddd9e3e2e</dd></div>
+    </dl>
+    <div class="tiles"><div class="tile t-ok"><b>12</b><span>pass</span></div><div class="tile t-warn"><b>0</b><span>marginal</span></div><div class="tile t-err"><b>0</b><span>fail</span></div><div class="tile t-warn"><b>0</b><span>stale</span></div><div class="tile t-neutral"><b>0</b><span>unverified</span></div></div>
+    <div class="verdict ok"><b>Clean issue.</b> Every analysis was current and no requirement failed when this configuration was frozen.</div>
+  </div>
+  <div class="cover-foot">Generated 4 Dec 2026 20:17 UTC by Datum 0.1.0 from the files under
+  <span class="mono">.datum/</span>. Values are as frozen in the issue record; later changes do not alter this
+  document.</div>
+</section>
+<nav class="toc">
+  <h2>Contents</h2>
+  <ol class="toc-main">
+    <li><a href="#summary">Summary and staleness statement</a></li>
+    <li><a href="#req-R1">Requirements</a><ol><li><a href="#req-R1"><span class="mono">R1</span> Hand-launchable stall speed</a><span class="chip ok"><i></i>Pass</span></li><li><a href="#req-R2"><span class="mono">R2</span> Endurance with reserve</a><span class="chip ok"><i></i>Pass</span></li><li><a href="#req-R3"><span class="mono">R3</span> Positive static margin</a><span class="chip ok"><i></i>Pass</span></li><li><a href="#req-R4"><span class="mono">R4</span> Take-off mass limit</a><span class="chip ok"><i></i>Pass</span></li><li><a href="#req-R5"><span class="mono">R5</span> Unit cost target</a><span class="chip ok"><i></i>Pass</span></li><li><a href="#req-R6"><span class="mono">R6</span> Wing proof-load test passed</a><span class="chip ok"><i></i>Pass</span></li><li><a href="#req-M1"><span class="mono">M1</span> Flight-model inertia sign matches CAD</a><span class="chip ok"><i></i>Pass</span></li><li><a href="#req-M2"><span class="mono">M2</span> Ground-effect h/b scaling valid</a><span class="chip ok"><i></i>Pass</span></li><li><a href="#req-D1"><span class="mono">D1</span> Zero critical defects on issued drawings</a><span class="chip ok"><i></i>Pass</span></li><li><a href="#req-B1"><span class="mono">B1</span> All 12 assembly release gates evaluated</a><span class="chip ok"><i></i>Pass</span></li><li><a href="#req-B2"><span class="mono">B2</span> Zero blocking assembly gate failures</a><span class="chip ok"><i></i>Pass</span></li><li><a href="#req-B3"><span class="mono">B3</span> Zero critical shop-floor review findings</a><span class="chip ok"><i></i>Pass</span></li></ol></li>
+    <li><a href="#decisions">Decisions and waivers</a></li>
+    <li><a href="#appendix-params">Appendix A · Parameters</a></li>
+    <li><a href="#appendix-runs">Appendix B · Runs, files and artefacts</a></li>
+  </ol>
+</nav>
+<section id="summary" class="page-break">
+  <h2>1 · Summary</h2>
+  <h3>4-Pillar readiness matrix</h3><table class="grid tight"><thead><tr><th>Pillar</th><th class="r">Pass</th><th class="r">Marginal</th><th class="r">Fail</th><th class="r">Stale</th><th class="r">Unverified</th><th class="r">Total</th><th>Verdict</th></tr></thead><tbody><tr><td><b>Aircraft</b> <span class="mono faint">aircraft</span></td><td class="r mono">6</td><td class="r mono">0</td><td class="r mono">0</td><td class="r mono">0</td><td class="r mono">0</td><td class="r mono">6</td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr><td><b>Software &amp; model</b> <span class="mono faint">model</span></td><td class="r mono">2</td><td class="r mono">0</td><td class="r mono">0</td><td class="r mono">0</td><td class="r mono">0</td><td class="r mono">2</td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr><td><b>Drawings</b> <span class="mono faint">drawings</span></td><td class="r mono">1</td><td class="r mono">0</td><td class="r mono">0</td><td class="r mono">0</td><td class="r mono">0</td><td class="r mono">1</td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr><td><b>Build &amp; manufacturing</b> <span class="mono faint">build</span></td><td class="r mono">3</td><td class="r mono">0</td><td class="r mono">0</td><td class="r mono">0</td><td class="r mono">0</td><td class="r mono">3</td><td><span class="chip ok"><i></i>Pass</span></td></tr></tbody></table>
+  <h3>Requirements</h3>
+  <table class="grid">
+    <thead><tr><th>Id</th><th>Requirement</th><th>Criterion</th><th class="r">Value at freeze</th>
+    <th class="r">Slack</th><th>Method</th><th>Status</th></tr></thead>
+    <tbody><tr><td class="mono strong"><a href="#req-R1">R1</a></td><td>Hand-launchable stall speed</td><td class="mono faint">stall_speed_ms &lt;= 14 m/s</td><td class="r mono">12.56 <span class="unit">m/s</span></td><td class="r mono">+1.439</td><td>analysis</td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr><td class="mono strong"><a href="#req-R2">R2</a></td><td>Endurance with reserve</td><td class="mono faint">endurance_min &gt;= 45 min</td><td class="r mono">51.61 <span class="unit">min</span></td><td class="r mono">+6.61</td><td>analysis</td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr><td class="mono strong"><a href="#req-R3">R3</a></td><td>Positive static margin</td><td class="mono faint">static_margin &gt;= 0.05 MAC</td><td class="r mono">0.1115 <span class="unit">MAC</span></td><td class="r mono">+0.0615</td><td>analysis</td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr><td class="mono strong"><a href="#req-R4">R4</a></td><td>Take-off mass limit</td><td class="mono faint">mtow_kg &lt;= 15 kg</td><td class="r mono">13.3 <span class="unit">kg</span></td><td class="r mono">+1.7</td><td>analysis</td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr><td class="mono strong"><a href="#req-R5">R5</a></td><td>Unit cost target</td><td class="mono faint">unit_cost_usd &lt;= 4000 USD</td><td class="r mono">3,538 <span class="unit">USD</span></td><td class="r mono">+462</td><td>analysis</td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr><td class="mono strong"><a href="#req-R6">R6</a></td><td>Wing proof-load test passed</td><td class="mono faint">(test)</td><td class="r mono">– <span class="unit"></span></td><td class="r mono">–</td><td>test</td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr><td class="mono strong"><a href="#req-M1">M1</a></td><td>Flight-model inertia sign matches CAD</td><td class="mono faint">sim_ixz_sign_failures &lt;= 0</td><td class="r mono">0 <span class="unit"></span></td><td class="r mono">+0</td><td>test</td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr><td class="mono strong"><a href="#req-M2">M2</a></td><td>Ground-effect h/b scaling valid</td><td class="mono faint">sim_ge_hb_failures &lt;= 0</td><td class="r mono">0 <span class="unit"></span></td><td class="r mono">+0</td><td>test</td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr><td class="mono strong"><a href="#req-D1">D1</a></td><td>Zero critical defects on issued drawings</td><td class="mono faint">dwg_qa_issued_critical &lt;= 0</td><td class="r mono">0 <span class="unit"></span></td><td class="r mono">+0</td><td>inspection</td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr><td class="mono strong"><a href="#req-B1">B1</a></td><td>All 12 assembly release gates evaluated</td><td class="mono faint">ot_asm_gates_checked &gt;= 12</td><td class="r mono">12 <span class="unit"></span></td><td class="r mono">+0</td><td>inspection</td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr><td class="mono strong"><a href="#req-B2">B2</a></td><td>Zero blocking assembly gate failures</td><td class="mono faint">ot_asm_gates_blocking_fail &lt;= 0</td><td class="r mono">0 <span class="unit"></span></td><td class="r mono">+0</td><td>inspection</td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr><td class="mono strong"><a href="#req-B3">B3</a></td><td>Zero critical shop-floor review findings</td><td class="mono faint">ot_findings_issued_critical &lt;= 0</td><td class="r mono">0 <span class="unit"></span></td><td class="r mono">+0</td><td>review</td><td><span class="chip ok"><i></i>Pass</span></td></tr></tbody>
+  </table>
+  <h3>Staleness statement</h3>
+  <div class="statement ok"><div class="st-big">0</div><div><b>0 stale at freeze.</b> Every one of the 9 analyses had a run built from the frozen values and file hashes, and no requirement failed.</div></div>
+</section>
+<section id="req-R1" class="req page-break">
+  <h2>2 · Requirements</h2>
+  <div class="part-eyebrow">Requirement 1 of 12</div>
+  <div class="req-head"><span class="req-id mono">R1</span><h3>Hand-launchable stall speed</h3><span class="chip ok"><i></i>Pass</span></div>
+  <div class="req-top">
+    <div class="gauge-box"><svg class="gauge s-pass" viewBox="0 0 300 214" role="img" aria-label="12.56 m/s against &lt;= 14"><path class="g-track" d="M56.47,196.00 A108,108 0 1 1 243.53,196.00"/><path class="g-good" d="M56.47,196.00 A108,108 0 0 1 78.16,61.36"/><path class="g-band" d="M78.16,61.36 A108,108 0 0 1 150.00,34.00"/><path class="g-bad" d="M150.00,34.00 A108,108 0 0 1 243.53,196.00"/><line class="g-thr" x1="150.0" y1="22.0" x2="150.0" y2="46.0"/><text class="g-thr-l" x="150.0" y="14.0" text-anchor="middle">14</text><line class="g-needle" x1="72.2" y1="136.2" x2="33.3" y2="133.3"/><circle class="g-hub" cx="72.2" cy="136.2" r="4.5"/><text class="g-val" x="150" y="120" text-anchor="middle">12.56</text><text class="g-sub" x="150" y="142" text-anchor="middle">m/s</text><text class="g-end" x="56.5" y="211.0" text-anchor="middle">11.99</text><text class="g-end" x="243.5" y="211.0" text-anchor="middle">16.01</text></svg></div>
+    <dl class="kv">
+      <div><dt>Criterion</dt><dd class="mono">stall_speed_ms &lt;= 14 m/s</dd></div>
+      
+      <div><dt>Value at freeze</dt><dd class="mono strong">12.56 m/s</dd></div>
+      <div><dt>Slack</dt><dd class="mono">+1.439 m/s</dd></div>
+      <div><dt>Margin band</dt><dd class="mono">±5 % (0.7 m/s)</dd></div>
+      <div><dt>Verification</dt><dd>analysis</dd></div>
+      <div><dt>Status at freeze</dt><dd><span class="chip ok"><i></i>Pass</span></dd></div>
+      
+    </dl>
+  </div>
+  <h4>Evidence chain</h4>
+  
+<div class="link">
+  <div class="flow">
+    <div class="node param"><span class="k">value</span><b class="mono">stall_speed_ms</b><span class="mono">12.56 m/s</span></div>
+    <span class="arrow"></span>
+    <div class="node run"><span class="k">run of performance</span><b class="mono">performance-0002</b>
+      <span><span class="actor agent">design-agent <span class="model">toy-model-1</span></span> · 20 Oct 2026 14:21 UTC</span>
+      <span class="mono faint small">run file d9c2d90f67ae90cc</span></div>
+    <span class="arrow"></span>
+    <div class="node inputs"><span class="k">built from</span><b>8 values · 0 files</b>
+      <span class="faint small">python analyses/performance.py</span></div>
+  </div>
+  <table class="grid tight"><thead><tr><th>Input used</th><th class="r">Value</th><th>Unit</th><th>Owner</th></tr></thead>
+  <tbody><tr><td class="mono">mtow_kg</td><td class="r mono">13.3</td><td class="unit">kg</td><td class="faint">mass_rollup</td></tr><tr><td class="mono">wing_area_m2</td><td class="r mono">1.5</td><td class="unit">m2</td><td class="faint">input</td></tr><tr><td class="mono">cd0</td><td class="r mono">0.0216</td><td class="unit">-</td><td class="faint">aero_polar</td></tr><tr><td class="mono">k</td><td class="r mono">0.1492</td><td class="unit">-</td><td class="faint">aero_polar</td></tr><tr><td class="mono">cl_max</td><td class="r mono">0.9</td><td class="unit">-</td><td class="faint">aero_polar</td></tr><tr><td class="mono">battery_mass_kg</td><td class="r mono">3</td><td class="unit">kg</td><td class="faint">input</td></tr><tr><td class="mono">battery_wh_per_kg</td><td class="r mono">150</td><td class="unit">Wh/kg</td><td class="faint">input</td></tr><tr><td class="mono">prop_efficiency</td><td class="r mono">0.6</td><td class="unit">-</td><td class="faint">input</td></tr></tbody></table>
+  
+  
+</div>
+  <h4>History across issues</h4>
+  <div class="hist-row">
+    <div class="hist-chart"><svg class="hist" viewBox="0 0 520 150" role="img"><line class="h-grid" x1="52" x2="504" y1="124.0" y2="124.0"/><text class="h-ax" x="46" y="127.0" text-anchor="end">12.27</text><line class="h-grid" x1="52" x2="504" y1="87.3" y2="87.3"/><text class="h-ax" x="46" y="90.3" text-anchor="end">12.94</text><line class="h-grid" x1="52" x2="504" y1="50.7" y2="50.7"/><text class="h-ax" x="46" y="53.7" text-anchor="end">13.62</text><line class="h-grid" x1="52" x2="504" y1="14.0" y2="14.0"/><text class="h-ax" x="46" y="17.0" text-anchor="end">14.29</text><line class="h-band" x1="52" x2="504" y1="67.9" y2="67.9"/><line class="h-thr" x1="52" x2="504" y1="29.7" y2="29.7"/><text class="h-thr-l" x="504" y="25.7" text-anchor="end">&lt;= 14</text><polyline class="h-line" points="165.0,108.3 391.0,83.0"/><text class="h-x this" x="165.0" y="142" text-anchor="middle">A.1</text><circle class="h-pt s-pass this" cx="165.0" cy="108.3" r="6"/><text class="h-x" x="391.0" y="142" text-anchor="middle">A.2</text><circle class="h-pt s-pass" cx="391.0" cy="83.0" r="4.5"/></svg></div>
+    <table class="grid tight hist-table"><thead><tr><th>Issue</th><th class="r">Value</th><th>Status</th></tr></thead>
+    <tbody><tr class="this"><td class="mono">A.1</td><td class="r mono">12.56 <span class="unit">m/s</span></td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr class=""><td class="mono">A.2</td><td class="r mono">13.03 <span class="unit">m/s</span></td><td><span class="chip ok"><i></i>Pass</span></td></tr></tbody></table>
+  </div>
+</section>
+<section id="req-R2" class="req page-break">
+  
+  <div class="part-eyebrow">Requirement 2 of 12</div>
+  <div class="req-head"><span class="req-id mono">R2</span><h3>Endurance with reserve</h3><span class="chip ok"><i></i>Pass</span></div>
+  <div class="req-top">
+    <div class="gauge-box"><svg class="gauge s-pass" viewBox="0 0 300 214" role="img" aria-label="51.61 min against &gt;= 45"><path class="g-track" d="M56.47,196.00 A108,108 0 1 1 243.53,196.00"/><path class="g-bad" d="M56.47,196.00 A108,108 0 0 1 150.00,34.00"/><path class="g-band" d="M150.00,34.00 A108,108 0 0 1 202.65,47.70"/><path class="g-good" d="M202.65,47.70 A108,108 0 0 1 243.53,196.00"/><line class="g-thr" x1="150.0" y1="22.0" x2="150.0" y2="46.0"/><text class="g-thr-l" x="150.0" y="14.0" text-anchor="middle">45</text><line class="g-needle" x1="227.8" y1="136.2" x2="266.7" y2="133.3"/><circle class="g-hub" cx="227.8" cy="136.2" r="4.5"/><text class="g-val" x="150" y="120" text-anchor="middle">51.61</text><text class="g-sub" x="150" y="142" text-anchor="middle">min</text><text class="g-end" x="56.5" y="211.0" text-anchor="middle">35.75</text><text class="g-end" x="243.5" y="211.0" text-anchor="middle">54.25</text></svg></div>
+    <dl class="kv">
+      <div><dt>Criterion</dt><dd class="mono">endurance_min &gt;= 45 min</dd></div>
+      
+      <div><dt>Value at freeze</dt><dd class="mono strong">51.61 min</dd></div>
+      <div><dt>Slack</dt><dd class="mono">+6.61 min</dd></div>
+      <div><dt>Margin band</dt><dd class="mono">±5 % (2.25 min)</dd></div>
+      <div><dt>Verification</dt><dd>analysis</dd></div>
+      <div><dt>Status at freeze</dt><dd><span class="chip ok"><i></i>Pass</span></dd></div>
+      
+    </dl>
+  </div>
+  <h4>Evidence chain</h4>
+  
+<div class="link">
+  <div class="flow">
+    <div class="node param"><span class="k">value</span><b class="mono">endurance_min</b><span class="mono">51.61 min</span></div>
+    <span class="arrow"></span>
+    <div class="node run"><span class="k">run of performance</span><b class="mono">performance-0002</b>
+      <span><span class="actor agent">design-agent <span class="model">toy-model-1</span></span> · 20 Oct 2026 14:21 UTC</span>
+      <span class="mono faint small">run file d9c2d90f67ae90cc</span></div>
+    <span class="arrow"></span>
+    <div class="node inputs"><span class="k">built from</span><b>8 values · 0 files</b>
+      <span class="faint small">python analyses/performance.py</span></div>
+  </div>
+  <table class="grid tight"><thead><tr><th>Input used</th><th class="r">Value</th><th>Unit</th><th>Owner</th></tr></thead>
+  <tbody><tr><td class="mono">mtow_kg</td><td class="r mono">13.3</td><td class="unit">kg</td><td class="faint">mass_rollup</td></tr><tr><td class="mono">wing_area_m2</td><td class="r mono">1.5</td><td class="unit">m2</td><td class="faint">input</td></tr><tr><td class="mono">cd0</td><td class="r mono">0.0216</td><td class="unit">-</td><td class="faint">aero_polar</td></tr><tr><td class="mono">k</td><td class="r mono">0.1492</td><td class="unit">-</td><td class="faint">aero_polar</td></tr><tr><td class="mono">cl_max</td><td class="r mono">0.9</td><td class="unit">-</td><td class="faint">aero_polar</td></tr><tr><td class="mono">battery_mass_kg</td><td class="r mono">3</td><td class="unit">kg</td><td class="faint">input</td></tr><tr><td class="mono">battery_wh_per_kg</td><td class="r mono">150</td><td class="unit">Wh/kg</td><td class="faint">input</td></tr><tr><td class="mono">prop_efficiency</td><td class="r mono">0.6</td><td class="unit">-</td><td class="faint">input</td></tr></tbody></table>
+  
+  
+</div>
+  <h4>History across issues</h4>
+  <div class="hist-row">
+    <div class="hist-chart"><svg class="hist" viewBox="0 0 520 150" role="img"><line class="h-grid" x1="52" x2="504" y1="124.0" y2="124.0"/><text class="h-ax" x="46" y="127.0" text-anchor="end">43.68</text><line class="h-grid" x1="52" x2="504" y1="87.3" y2="87.3"/><text class="h-ax" x="46" y="90.3" text-anchor="end">46.76</text><line class="h-grid" x1="52" x2="504" y1="50.7" y2="50.7"/><text class="h-ax" x="46" y="53.7" text-anchor="end">49.85</text><line class="h-grid" x1="52" x2="504" y1="14.0" y2="14.0"/><text class="h-ax" x="46" y="17.0" text-anchor="end">52.93</text><line class="h-band" x1="52" x2="504" y1="81.5" y2="81.5"/><line class="h-thr" x1="52" x2="504" y1="108.3" y2="108.3"/><text class="h-thr-l" x="504" y="104.3" text-anchor="end">&gt;= 45</text><polyline class="h-line" points="165.0,29.7 391.0,56.2"/><text class="h-x this" x="165.0" y="142" text-anchor="middle">A.1</text><circle class="h-pt s-pass this" cx="165.0" cy="29.7" r="6"/><text class="h-x" x="391.0" y="142" text-anchor="middle">A.2</text><circle class="h-pt s-pass" cx="391.0" cy="56.2" r="4.5"/></svg></div>
+    <table class="grid tight hist-table"><thead><tr><th>Issue</th><th class="r">Value</th><th>Status</th></tr></thead>
+    <tbody><tr class="this"><td class="mono">A.1</td><td class="r mono">51.61 <span class="unit">min</span></td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr class=""><td class="mono">A.2</td><td class="r mono">49.38 <span class="unit">min</span></td><td><span class="chip ok"><i></i>Pass</span></td></tr></tbody></table>
+  </div>
+</section>
+<section id="req-R3" class="req page-break">
+  
+  <div class="part-eyebrow">Requirement 3 of 12</div>
+  <div class="req-head"><span class="req-id mono">R3</span><h3>Positive static margin</h3><span class="chip ok"><i></i>Pass</span></div>
+  <div class="req-top">
+    <div class="gauge-box"><svg class="gauge s-pass" viewBox="0 0 300 214" role="img" aria-label="0.1115 MAC against &gt;= 0.05"><path class="g-track" d="M56.47,196.00 A108,108 0 1 1 243.53,196.00"/><path class="g-bad" d="M56.47,196.00 A108,108 0 0 1 150.00,34.00"/><path class="g-band" d="M150.00,34.00 A108,108 0 0 1 200.49,46.53"/><path class="g-good" d="M200.49,46.53 A108,108 0 0 1 243.53,196.00"/><line class="g-thr" x1="150.0" y1="22.0" x2="150.0" y2="46.0"/><text class="g-thr-l" x="150.0" y="14.0" text-anchor="middle">0.05</text><line class="g-needle" x1="227.8" y1="136.2" x2="266.7" y2="133.3"/><circle class="g-hub" cx="227.8" cy="136.2" r="4.5"/><text class="g-val" x="150" y="120" text-anchor="middle">0.1115</text><text class="g-sub" x="150" y="142" text-anchor="middle">MAC</text><text class="g-end" x="56.5" y="211.0" text-anchor="middle">-0.0361</text><text class="g-end" x="243.5" y="211.0" text-anchor="middle">0.1361</text></svg></div>
+    <dl class="kv">
+      <div><dt>Criterion</dt><dd class="mono">static_margin &gt;= 0.05 MAC</dd></div>
+      
+      <div><dt>Value at freeze</dt><dd class="mono strong">0.1115 MAC</dd></div>
+      <div><dt>Slack</dt><dd class="mono">+0.0615 MAC</dd></div>
+      <div><dt>Margin band</dt><dd class="mono">±0.02 MAC (0.02 MAC)</dd></div>
+      <div><dt>Verification</dt><dd>analysis</dd></div>
+      <div><dt>Status at freeze</dt><dd><span class="chip ok"><i></i>Pass</span></dd></div>
+      
+    </dl>
+  </div>
+  <h4>Evidence chain</h4>
+  
+<div class="link">
+  <div class="flow">
+    <div class="node param"><span class="k">value</span><b class="mono">static_margin</b><span class="mono">0.1115 MAC</span></div>
+    <span class="arrow"></span>
+    <div class="node run"><span class="k">run of stability</span><b class="mono">stability-0001</b>
+      <span><span class="actor agent">design-agent <span class="model">toy-model-1</span></span> · 19 Oct 2026 10:03 UTC</span>
+      <span class="mono faint small">run file 626e30fa8fa57349</span></div>
+    <span class="arrow"></span>
+    <div class="node inputs"><span class="k">built from</span><b>3 values · 0 files</b>
+      <span class="faint small">python analyses/stability.py</span></div>
+  </div>
+  <table class="grid tight"><thead><tr><th>Input used</th><th class="r">Value</th><th>Unit</th><th>Owner</th></tr></thead>
+  <tbody><tr><td class="mono">cg_x_m</td><td class="r mono">0.6385</td><td class="unit">m</td><td class="faint">mass_rollup</td></tr><tr><td class="mono">x_np_m</td><td class="r mono">0.75</td><td class="unit">m</td><td class="faint">aero_polar</td></tr><tr><td class="mono">mac_m</td><td class="r mono">1</td><td class="unit">m</td><td class="faint">aero_polar</td></tr></tbody></table>
+  
+  
+</div>
+  <h4>History across issues</h4>
+  <div class="hist-row">
+    <div class="hist-chart"><svg class="hist" viewBox="0 0 520 150" role="img"><line class="h-grid" x1="52" x2="504" y1="124.0" y2="124.0"/><text class="h-ax" x="46" y="127.0" text-anchor="end">0.03532</text><line class="h-grid" x1="52" x2="504" y1="87.3" y2="87.3"/><text class="h-ax" x="46" y="90.3" text-anchor="end">0.06957</text><line class="h-grid" x1="52" x2="504" y1="50.7" y2="50.7"/><text class="h-ax" x="46" y="53.7" text-anchor="end">0.1038</text><line class="h-grid" x1="52" x2="504" y1="14.0" y2="14.0"/><text class="h-ax" x="46" y="17.0" text-anchor="end">0.1381</text><line class="h-band" x1="52" x2="504" y1="86.9" y2="86.9"/><line class="h-thr" x1="52" x2="504" y1="108.3" y2="108.3"/><text class="h-thr-l" x="504" y="104.3" text-anchor="end">&gt;= 0.05</text><polyline class="h-line" points="165.0,42.5 391.0,29.7"/><text class="h-x this" x="165.0" y="142" text-anchor="middle">A.1</text><circle class="h-pt s-pass this" cx="165.0" cy="42.5" r="6"/><text class="h-x" x="391.0" y="142" text-anchor="middle">A.2</text><circle class="h-pt s-pass" cx="391.0" cy="29.7" r="4.5"/></svg></div>
+    <table class="grid tight hist-table"><thead><tr><th>Issue</th><th class="r">Value</th><th>Status</th></tr></thead>
+    <tbody><tr class="this"><td class="mono">A.1</td><td class="r mono">0.1115 <span class="unit">MAC</span></td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr class=""><td class="mono">A.2</td><td class="r mono">0.1234 <span class="unit">MAC</span></td><td><span class="chip ok"><i></i>Pass</span></td></tr></tbody></table>
+  </div>
+</section>
+<section id="req-R4" class="req page-break">
+  
+  <div class="part-eyebrow">Requirement 4 of 12</div>
+  <div class="req-head"><span class="req-id mono">R4</span><h3>Take-off mass limit</h3><span class="chip ok"><i></i>Pass</span></div>
+  <div class="req-top">
+    <div class="gauge-box"><svg class="gauge s-pass" viewBox="0 0 300 214" role="img" aria-label="13.3 kg against &lt;= 15"><path class="g-track" d="M56.47,196.00 A108,108 0 1 1 243.53,196.00"/><path class="g-good" d="M56.47,196.00 A108,108 0 0 1 83.78,56.68"/><path class="g-band" d="M83.78,56.68 A108,108 0 0 1 150.00,34.00"/><path class="g-bad" d="M150.00,34.00 A108,108 0 0 1 243.53,196.00"/><line class="g-thr" x1="150.0" y1="22.0" x2="150.0" y2="46.0"/><text class="g-thr-l" x="150.0" y="14.0" text-anchor="middle">15</text><line class="g-needle" x1="72.2" y1="136.2" x2="33.3" y2="133.3"/><circle class="g-hub" cx="72.2" cy="136.2" r="4.5"/><text class="g-val" x="150" y="120" text-anchor="middle">13.3</text><text class="g-sub" x="150" y="142" text-anchor="middle">kg</text><text class="g-end" x="56.5" y="211.0" text-anchor="middle">12.62</text><text class="g-end" x="243.5" y="211.0" text-anchor="middle">17.38</text></svg></div>
+    <dl class="kv">
+      <div><dt>Criterion</dt><dd class="mono">mtow_kg &lt;= 15 kg</dd></div>
+      
+      <div><dt>Value at freeze</dt><dd class="mono strong">13.3 kg</dd></div>
+      <div><dt>Slack</dt><dd class="mono">+1.7 kg</dd></div>
+      <div><dt>Margin band</dt><dd class="mono">±5 % (0.75 kg)</dd></div>
+      <div><dt>Verification</dt><dd>analysis</dd></div>
+      <div><dt>Status at freeze</dt><dd><span class="chip ok"><i></i>Pass</span></dd></div>
+      
+    </dl>
+  </div>
+  <h4>Evidence chain</h4>
+  
+<div class="link">
+  <div class="flow">
+    <div class="node param"><span class="k">value</span><b class="mono">mtow_kg</b><span class="mono">13.3 kg</span></div>
+    <span class="arrow"></span>
+    <div class="node run"><span class="k">run of mass_rollup</span><b class="mono">mass_rollup-0002</b>
+      <span><span class="actor agent">design-agent <span class="model">toy-model-1</span></span> · 20 Oct 2026 14:07 UTC</span>
+      <span class="mono faint small">run file 1c0c1b60b683c65a</span></div>
+    <span class="arrow"></span>
+    <div class="node inputs"><span class="k">built from</span><b>4 values · 1 files</b>
+      <span class="faint small">python analyses/mass_rollup.py</span></div>
+  </div>
+  <table class="grid tight"><thead><tr><th>Input used</th><th class="r">Value</th><th>Unit</th><th>Owner</th></tr></thead>
+  <tbody><tr><td class="mono">payload_mass_kg</td><td class="r mono">2</td><td class="unit">kg</td><td class="faint">input</td></tr><tr><td class="mono">battery_mass_kg</td><td class="r mono">3</td><td class="unit">kg</td><td class="faint">input</td></tr><tr><td class="mono">airframe_mass_kg</td><td class="r mono">5.3</td><td class="unit">kg</td><td class="faint">input</td></tr><tr><td class="mono">propulsion_mass_kg</td><td class="r mono">2</td><td class="unit">kg</td><td class="faint">input</td></tr></tbody></table>
+  <table class="grid tight"><thead><tr><th>Input file</th><th colspan="3">sha256</th></tr></thead><tbody><tr><td class="mono">data/mass_layout.json</td><td class="mono hash" colspan="3">171c27573623cd69ed66636a7ec3c088131ed06f7a81fbd6cf341c873a2c5d11</td></tr></tbody></table>
+  
+</div>
+  <h4>History across issues</h4>
+  <div class="hist-row">
+    <div class="hist-chart"><svg class="hist" viewBox="0 0 520 150" role="img"><line class="h-grid" x1="52" x2="504" y1="124.0" y2="124.0"/><text class="h-ax" x="46" y="127.0" text-anchor="end">12.96</text><line class="h-grid" x1="52" x2="504" y1="87.3" y2="87.3"/><text class="h-ax" x="46" y="90.3" text-anchor="end">13.75</text><line class="h-grid" x1="52" x2="504" y1="50.7" y2="50.7"/><text class="h-ax" x="46" y="53.7" text-anchor="end">14.55</text><line class="h-grid" x1="52" x2="504" y1="14.0" y2="14.0"/><text class="h-ax" x="46" y="17.0" text-anchor="end">15.34</text><line class="h-band" x1="52" x2="504" y1="64.4" y2="64.4"/><line class="h-thr" x1="52" x2="504" y1="29.7" y2="29.7"/><text class="h-thr-l" x="504" y="25.7" text-anchor="end">&lt;= 15</text><polyline class="h-line" points="165.0,108.3 391.0,62.1"/><text class="h-x this" x="165.0" y="142" text-anchor="middle">A.1</text><circle class="h-pt s-pass this" cx="165.0" cy="108.3" r="6"/><text class="h-x" x="391.0" y="142" text-anchor="middle">A.2</text><circle class="h-pt s-marginal" cx="391.0" cy="62.1" r="4.5"/></svg></div>
+    <table class="grid tight hist-table"><thead><tr><th>Issue</th><th class="r">Value</th><th>Status</th></tr></thead>
+    <tbody><tr class="this"><td class="mono">A.1</td><td class="r mono">13.3 <span class="unit">kg</span></td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr class=""><td class="mono">A.2</td><td class="r mono">14.3 <span class="unit">kg</span></td><td><span class="chip warn"><i></i>Marginal</span></td></tr></tbody></table>
+  </div>
+</section>
+<section id="req-R5" class="req page-break">
+  
+  <div class="part-eyebrow">Requirement 5 of 12</div>
+  <div class="req-head"><span class="req-id mono">R5</span><h3>Unit cost target</h3><span class="chip ok"><i></i>Pass</span></div>
+  <div class="req-top">
+    <div class="gauge-box"><svg class="gauge s-pass" viewBox="0 0 300 214" role="img" aria-label="3,538 USD against &lt;= 4,000"><path class="g-track" d="M56.47,196.00 A108,108 0 1 1 243.53,196.00"/><path class="g-good" d="M56.47,196.00 A108,108 0 0 1 84.84,55.87"/><path class="g-band" d="M84.84,55.87 A108,108 0 0 1 150.00,34.00"/><path class="g-bad" d="M150.00,34.00 A108,108 0 0 1 243.53,196.00"/><line class="g-thr" x1="150.0" y1="22.0" x2="150.0" y2="46.0"/><text class="g-thr-l" x="150.0" y="14.0" text-anchor="middle">4,000</text><line class="g-needle" x1="72.2" y1="136.2" x2="33.3" y2="133.3"/><circle class="g-hub" cx="72.2" cy="136.2" r="4.5"/><text class="g-val" x="150" y="120" text-anchor="middle">3,538</text><text class="g-sub" x="150" y="142" text-anchor="middle">USD</text><text class="g-end" x="56.5" y="211.0" text-anchor="middle">3,353.2</text><text class="g-end" x="243.5" y="211.0" text-anchor="middle">4,646.8</text></svg></div>
+    <dl class="kv">
+      <div><dt>Criterion</dt><dd class="mono">unit_cost_usd &lt;= 4000 USD</dd></div>
+      
+      <div><dt>Value at freeze</dt><dd class="mono strong">3,538 USD</dd></div>
+      <div><dt>Slack</dt><dd class="mono">+462 USD</dd></div>
+      <div><dt>Margin band</dt><dd class="mono">±5 % (200 USD)</dd></div>
+      <div><dt>Verification</dt><dd>analysis</dd></div>
+      <div><dt>Status at freeze</dt><dd><span class="chip ok"><i></i>Pass</span></dd></div>
+      
+    </dl>
+  </div>
+  <h4>Evidence chain</h4>
+  
+<div class="link">
+  <div class="flow">
+    <div class="node param"><span class="k">value</span><b class="mono">unit_cost_usd</b><span class="mono">3,538 USD</span></div>
+    <span class="arrow"></span>
+    <div class="node run"><span class="k">run of cost</span><b class="mono">cost-0002</b>
+      <span><span class="actor agent">design-agent <span class="model">toy-model-1</span></span> · 20 Oct 2026 14:14 UTC</span>
+      <span class="mono faint small">run file d9366e2687b3d9a2</span></div>
+    <span class="arrow"></span>
+    <div class="node inputs"><span class="k">built from</span><b>1 values · 1 files</b>
+      <span class="faint small">python analyses/cost.py</span></div>
+  </div>
+  <table class="grid tight"><thead><tr><th>Input used</th><th class="r">Value</th><th>Unit</th><th>Owner</th></tr></thead>
+  <tbody><tr><td class="mono">mtow_kg</td><td class="r mono">13.3</td><td class="unit">kg</td><td class="faint">mass_rollup</td></tr></tbody></table>
+  <table class="grid tight"><thead><tr><th>Input file</th><th colspan="3">sha256</th></tr></thead><tbody><tr><td class="mono">data/bom.csv</td><td class="mono hash" colspan="3">884a28414e7094a365c036b54980fbc18f07ac6201100823a5d3bbc75a6215da</td></tr></tbody></table>
+  <table class="grid tight"><thead><tr><th>Artefact produced</th><th colspan="3">sha256</th></tr></thead><tbody><tr><td class="mono">out/cost.csv</td><td class="mono hash" colspan="3">0cdb400a36396b61726bd370a69c2fa35b97bc1e79bdbf80ab7cf4cdd3aa3079</td></tr></tbody></table>
+</div>
+  <h4>History across issues</h4>
+  <div class="hist-row">
+    <div class="hist-chart"><svg class="hist" viewBox="0 0 520 150" role="img"><line class="h-grid" x1="52" x2="504" y1="124.0" y2="124.0"/><text class="h-ax" x="46" y="127.0" text-anchor="end">3,445.6</text><line class="h-grid" x1="52" x2="504" y1="87.3" y2="87.3"/><text class="h-ax" x="46" y="90.3" text-anchor="end">3,661.2</text><line class="h-grid" x1="52" x2="504" y1="50.7" y2="50.7"/><text class="h-ax" x="46" y="53.7" text-anchor="end">3,876.8</text><line class="h-grid" x1="52" x2="504" y1="14.0" y2="14.0"/><text class="h-ax" x="46" y="17.0" text-anchor="end">4,092.4</text><line class="h-band" x1="52" x2="504" y1="63.7" y2="63.7"/><line class="h-thr" x1="52" x2="504" y1="29.7" y2="29.7"/><text class="h-thr-l" x="504" y="25.7" text-anchor="end">&lt;= 4,000</text><polyline class="h-line" points="165.0,108.3 391.0,98.1"/><text class="h-x this" x="165.0" y="142" text-anchor="middle">A.1</text><circle class="h-pt s-pass this" cx="165.0" cy="108.3" r="6"/><text class="h-x" x="391.0" y="142" text-anchor="middle">A.2</text><circle class="h-pt s-pass" cx="391.0" cy="98.1" r="4.5"/></svg></div>
+    <table class="grid tight hist-table"><thead><tr><th>Issue</th><th class="r">Value</th><th>Status</th></tr></thead>
+    <tbody><tr class="this"><td class="mono">A.1</td><td class="r mono">3,538 <span class="unit">USD</span></td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr class=""><td class="mono">A.2</td><td class="r mono">3,598 <span class="unit">USD</span></td><td><span class="chip ok"><i></i>Pass</span></td></tr></tbody></table>
+  </div>
+</section>
+<section id="req-R6" class="req page-break">
+  
+  <div class="part-eyebrow">Requirement 6 of 12</div>
+  <div class="req-head"><span class="req-id mono">R6</span><h3>Wing proof-load test passed</h3><span class="chip ok"><i></i>Pass</span></div>
+  <div class="req-top">
+    <div class="gauge-box"><svg class="gauge" viewBox="0 0 300 214" role="img"><path class="g-track" d="M56.47,196.00 A108,108 0 1 1 243.53,196.00"/><text x="150" y="124" class="g-val" text-anchor="middle">–</text><text x="150" y="146" class="g-sub" text-anchor="middle">test evidence</text></svg></div>
+    <dl class="kv">
+      <div><dt>Criterion</dt><dd class="mono">(test)</dd></div>
+      
+      <div><dt>Value at freeze</dt><dd class="mono strong">– </dd></div>
+      <div><dt>Slack</dt><dd class="mono">– </dd></div>
+      <div><dt>Margin band</dt><dd class="mono">–</dd></div>
+      <div><dt>Verification</dt><dd>test</dd></div>
+      <div><dt>Status at freeze</dt><dd><span class="chip ok"><i></i>Pass</span></dd></div>
+      <div><dt>Notes</dt><dd>Verified by a test report attached as evidence.</dd></div>
+    </dl>
+  </div>
+  <h4>Evidence chain</h4>
+  <div class="link"><div class="node evid"><span class="k">evidence E-0001</span><b><span class="chip ok"><i></i>Pass</span></b><span><span class="actor">Ben Analyst</span> · 21 Oct 2026 11:00 UTC</span></div><p>proof load 1.5 x limit, held 30 s</p><p class="mono small">data/proof_load_test.txt · sha256 <span class="hash">33e3645b4c118ee00dd1860868dcf3eefa64db65b5e0bacbc54ed495cdb28f6c</span></p></div>
+  <h4>History across issues</h4>
+  <div class="hist-row">
+    <div class="hist-chart"><p class="faint">No numeric history.</p></div>
+    <table class="grid tight hist-table"><thead><tr><th>Issue</th><th class="r">Value</th><th>Status</th></tr></thead>
+    <tbody><tr class="this"><td class="mono">A.1</td><td class="r mono">– <span class="unit"></span></td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr class=""><td class="mono">A.2</td><td class="r mono">– <span class="unit"></span></td><td><span class="chip ok"><i></i>Pass</span></td></tr></tbody></table>
+  </div>
+</section>
+<section id="req-M1" class="req page-break">
+  
+  <div class="part-eyebrow">Requirement 7 of 12</div>
+  <div class="req-head"><span class="req-id mono">M1</span><h3>Flight-model inertia sign matches CAD</h3><span class="chip ok"><i></i>Pass</span></div>
+  <div class="req-top">
+    <div class="gauge-box"><svg class="gauge s-pass" viewBox="0 0 300 214" role="img" aria-label="0  against &lt;= 0"><path class="g-track" d="M56.47,196.00 A108,108 0 1 1 243.53,196.00"/><path class="g-good" d="M56.47,196.00 A108,108 0 0 1 150.00,34.00"/><path class="g-bad" d="M150.00,34.00 A108,108 0 0 1 243.53,196.00"/><line class="g-thr" x1="150.0" y1="22.0" x2="150.0" y2="46.0"/><text class="g-thr-l" x="150.0" y="14.0" text-anchor="middle">0</text><line class="g-needle" x1="150.0" y1="64.0" x2="150.0" y2="25.0"/><circle class="g-hub" cx="150.0" cy="64.0" r="4.5"/><text class="g-val" x="150" y="120" text-anchor="middle">0</text><text class="g-sub" x="150" y="142" text-anchor="middle"></text><text class="g-end" x="56.5" y="211.0" text-anchor="middle">-0.000000001</text><text class="g-end" x="243.5" y="211.0" text-anchor="middle">0.000000001</text></svg></div>
+    <dl class="kv">
+      <div><dt>Criterion</dt><dd class="mono">sim_ixz_sign_failures &lt;= 0</dd></div>
+      
+      <div><dt>Value at freeze</dt><dd class="mono strong">0 </dd></div>
+      <div><dt>Slack</dt><dd class="mono">+0 </dd></div>
+      <div><dt>Margin band</dt><dd class="mono">exact</dd></div>
+      <div><dt>Verification</dt><dd>test</dd></div>
+      <div><dt>Status at freeze</dt><dd><span class="chip ok"><i></i>Pass</span></dd></div>
+      
+    </dl>
+  </div>
+  <h4>Evidence chain</h4>
+  
+<div class="link">
+  <div class="flow">
+    <div class="node param"><span class="k">value</span><b class="mono">sim_ixz_sign_failures</b><span class="mono">0 -</span></div>
+    <span class="arrow"></span>
+    <div class="node run"><span class="k">run of model_physics</span><b class="mono">model_physics-0001</b>
+      <span><span class="actor agent">design-agent <span class="model">toy-model-1</span></span> · 19 Oct 2026 09:49 UTC</span>
+      <span class="mono faint small">run file fa30e537bbccff2f</span></div>
+    <span class="arrow"></span>
+    <div class="node inputs"><span class="k">built from</span><b>0 values · 1 files</b>
+      <span class="faint small">python checks/verify_model.py</span></div>
+  </div>
+  <table class="grid tight"><thead><tr><th>Input used</th><th class="r">Value</th><th>Unit</th><th>Owner</th></tr></thead>
+  <tbody><tr><td colspan="4" class="faint">No inputs recorded.</td></tr></tbody></table>
+  <table class="grid tight"><thead><tr><th>Input file</th><th colspan="3">sha256</th></tr></thead><tbody><tr><td class="mono">checks/model_physics.json</td><td class="mono hash" colspan="3">d8577bd6968f6edf7b26a53c1ba6cd6321767e89304ac045bb3ba89c8d87c4f8</td></tr></tbody></table>
+  
+</div>
+  <h4>History across issues</h4>
+  <div class="hist-row">
+    <div class="hist-chart"><svg class="hist" viewBox="0 0 520 150" role="img"><line class="h-grid" x1="52" x2="504" y1="124.0" y2="124.0"/><text class="h-ax" x="46" y="127.0" text-anchor="end">-1</text><line class="h-grid" x1="52" x2="504" y1="87.3" y2="87.3"/><text class="h-ax" x="46" y="90.3" text-anchor="end">-0.3333</text><line class="h-grid" x1="52" x2="504" y1="50.7" y2="50.7"/><text class="h-ax" x="46" y="53.7" text-anchor="end">0.3333</text><line class="h-grid" x1="52" x2="504" y1="14.0" y2="14.0"/><text class="h-ax" x="46" y="17.0" text-anchor="end">1</text><line class="h-thr" x1="52" x2="504" y1="69.0" y2="69.0"/><text class="h-thr-l" x="504" y="65.0" text-anchor="end">&lt;= 0</text><polyline class="h-line" points="165.0,69.0 391.0,69.0"/><text class="h-x this" x="165.0" y="142" text-anchor="middle">A.1</text><circle class="h-pt s-pass this" cx="165.0" cy="69.0" r="6"/><text class="h-x" x="391.0" y="142" text-anchor="middle">A.2</text><circle class="h-pt s-pass" cx="391.0" cy="69.0" r="4.5"/></svg></div>
+    <table class="grid tight hist-table"><thead><tr><th>Issue</th><th class="r">Value</th><th>Status</th></tr></thead>
+    <tbody><tr class="this"><td class="mono">A.1</td><td class="r mono">0 <span class="unit"></span></td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr class=""><td class="mono">A.2</td><td class="r mono">0 <span class="unit"></span></td><td><span class="chip ok"><i></i>Pass</span></td></tr></tbody></table>
+  </div>
+</section>
+<section id="req-M2" class="req page-break">
+  
+  <div class="part-eyebrow">Requirement 8 of 12</div>
+  <div class="req-head"><span class="req-id mono">M2</span><h3>Ground-effect h/b scaling valid</h3><span class="chip ok"><i></i>Pass</span></div>
+  <div class="req-top">
+    <div class="gauge-box"><svg class="gauge s-pass" viewBox="0 0 300 214" role="img" aria-label="0  against &lt;= 0"><path class="g-track" d="M56.47,196.00 A108,108 0 1 1 243.53,196.00"/><path class="g-good" d="M56.47,196.00 A108,108 0 0 1 150.00,34.00"/><path class="g-bad" d="M150.00,34.00 A108,108 0 0 1 243.53,196.00"/><line class="g-thr" x1="150.0" y1="22.0" x2="150.0" y2="46.0"/><text class="g-thr-l" x="150.0" y="14.0" text-anchor="middle">0</text><line class="g-needle" x1="150.0" y1="64.0" x2="150.0" y2="25.0"/><circle class="g-hub" cx="150.0" cy="64.0" r="4.5"/><text class="g-val" x="150" y="120" text-anchor="middle">0</text><text class="g-sub" x="150" y="142" text-anchor="middle"></text><text class="g-end" x="56.5" y="211.0" text-anchor="middle">-0.000000001</text><text class="g-end" x="243.5" y="211.0" text-anchor="middle">0.000000001</text></svg></div>
+    <dl class="kv">
+      <div><dt>Criterion</dt><dd class="mono">sim_ge_hb_failures &lt;= 0</dd></div>
+      
+      <div><dt>Value at freeze</dt><dd class="mono strong">0 </dd></div>
+      <div><dt>Slack</dt><dd class="mono">+0 </dd></div>
+      <div><dt>Margin band</dt><dd class="mono">exact</dd></div>
+      <div><dt>Verification</dt><dd>test</dd></div>
+      <div><dt>Status at freeze</dt><dd><span class="chip ok"><i></i>Pass</span></dd></div>
+      
+    </dl>
+  </div>
+  <h4>Evidence chain</h4>
+  
+<div class="link">
+  <div class="flow">
+    <div class="node param"><span class="k">value</span><b class="mono">sim_ge_hb_failures</b><span class="mono">0 -</span></div>
+    <span class="arrow"></span>
+    <div class="node run"><span class="k">run of model_physics</span><b class="mono">model_physics-0001</b>
+      <span><span class="actor agent">design-agent <span class="model">toy-model-1</span></span> · 19 Oct 2026 09:49 UTC</span>
+      <span class="mono faint small">run file fa30e537bbccff2f</span></div>
+    <span class="arrow"></span>
+    <div class="node inputs"><span class="k">built from</span><b>0 values · 1 files</b>
+      <span class="faint small">python checks/verify_model.py</span></div>
+  </div>
+  <table class="grid tight"><thead><tr><th>Input used</th><th class="r">Value</th><th>Unit</th><th>Owner</th></tr></thead>
+  <tbody><tr><td colspan="4" class="faint">No inputs recorded.</td></tr></tbody></table>
+  <table class="grid tight"><thead><tr><th>Input file</th><th colspan="3">sha256</th></tr></thead><tbody><tr><td class="mono">checks/model_physics.json</td><td class="mono hash" colspan="3">d8577bd6968f6edf7b26a53c1ba6cd6321767e89304ac045bb3ba89c8d87c4f8</td></tr></tbody></table>
+  
+</div>
+  <h4>History across issues</h4>
+  <div class="hist-row">
+    <div class="hist-chart"><svg class="hist" viewBox="0 0 520 150" role="img"><line class="h-grid" x1="52" x2="504" y1="124.0" y2="124.0"/><text class="h-ax" x="46" y="127.0" text-anchor="end">-1</text><line class="h-grid" x1="52" x2="504" y1="87.3" y2="87.3"/><text class="h-ax" x="46" y="90.3" text-anchor="end">-0.3333</text><line class="h-grid" x1="52" x2="504" y1="50.7" y2="50.7"/><text class="h-ax" x="46" y="53.7" text-anchor="end">0.3333</text><line class="h-grid" x1="52" x2="504" y1="14.0" y2="14.0"/><text class="h-ax" x="46" y="17.0" text-anchor="end">1</text><line class="h-thr" x1="52" x2="504" y1="69.0" y2="69.0"/><text class="h-thr-l" x="504" y="65.0" text-anchor="end">&lt;= 0</text><polyline class="h-line" points="165.0,69.0 391.0,69.0"/><text class="h-x this" x="165.0" y="142" text-anchor="middle">A.1</text><circle class="h-pt s-pass this" cx="165.0" cy="69.0" r="6"/><text class="h-x" x="391.0" y="142" text-anchor="middle">A.2</text><circle class="h-pt s-pass" cx="391.0" cy="69.0" r="4.5"/></svg></div>
+    <table class="grid tight hist-table"><thead><tr><th>Issue</th><th class="r">Value</th><th>Status</th></tr></thead>
+    <tbody><tr class="this"><td class="mono">A.1</td><td class="r mono">0 <span class="unit"></span></td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr class=""><td class="mono">A.2</td><td class="r mono">0 <span class="unit"></span></td><td><span class="chip ok"><i></i>Pass</span></td></tr></tbody></table>
+  </div>
+</section>
+<section id="req-D1" class="req page-break">
+  
+  <div class="part-eyebrow">Requirement 9 of 12</div>
+  <div class="req-head"><span class="req-id mono">D1</span><h3>Zero critical defects on issued drawings</h3><span class="chip ok"><i></i>Pass</span></div>
+  <div class="req-top">
+    <div class="gauge-box"><svg class="gauge s-pass" viewBox="0 0 300 214" role="img" aria-label="0  against &lt;= 0"><path class="g-track" d="M56.47,196.00 A108,108 0 1 1 243.53,196.00"/><path class="g-good" d="M56.47,196.00 A108,108 0 0 1 150.00,34.00"/><path class="g-bad" d="M150.00,34.00 A108,108 0 0 1 243.53,196.00"/><line class="g-thr" x1="150.0" y1="22.0" x2="150.0" y2="46.0"/><text class="g-thr-l" x="150.0" y="14.0" text-anchor="middle">0</text><line class="g-needle" x1="150.0" y1="64.0" x2="150.0" y2="25.0"/><circle class="g-hub" cx="150.0" cy="64.0" r="4.5"/><text class="g-val" x="150" y="120" text-anchor="middle">0</text><text class="g-sub" x="150" y="142" text-anchor="middle"></text><text class="g-end" x="56.5" y="211.0" text-anchor="middle">-0.000000001</text><text class="g-end" x="243.5" y="211.0" text-anchor="middle">0.000000001</text></svg></div>
+    <dl class="kv">
+      <div><dt>Criterion</dt><dd class="mono">dwg_qa_issued_critical &lt;= 0</dd></div>
+      
+      <div><dt>Value at freeze</dt><dd class="mono strong">0 </dd></div>
+      <div><dt>Slack</dt><dd class="mono">+0 </dd></div>
+      <div><dt>Margin band</dt><dd class="mono">exact</dd></div>
+      <div><dt>Verification</dt><dd>inspection</dd></div>
+      <div><dt>Status at freeze</dt><dd><span class="chip ok"><i></i>Pass</span></dd></div>
+      
+    </dl>
+  </div>
+  <h4>Evidence chain</h4>
+  
+<div class="link">
+  <div class="flow">
+    <div class="node param"><span class="k">value</span><b class="mono">dwg_qa_issued_critical</b><span class="mono">0 -</span></div>
+    <span class="arrow"></span>
+    <div class="node run"><span class="k">run of drawing_audit</span><b class="mono">drawing_audit-0001</b>
+      <span><span class="actor agent">design-agent <span class="model">toy-model-1</span></span> · 19 Oct 2026 09:28 UTC</span>
+      <span class="mono faint small">run file f11c7fab5bc098df</span></div>
+    <span class="arrow"></span>
+    <div class="node inputs"><span class="k">built from</span><b>0 values · 1 files</b>
+      <span class="faint small">python checks/collect_noop.py</span></div>
+  </div>
+  <table class="grid tight"><thead><tr><th>Input used</th><th class="r">Value</th><th>Unit</th><th>Owner</th></tr></thead>
+  <tbody><tr><td colspan="4" class="faint">No inputs recorded.</td></tr></tbody></table>
+  <table class="grid tight"><thead><tr><th>Input file</th><th colspan="3">sha256</th></tr></thead><tbody><tr><td class="mono">checks/drawing_audit.json</td><td class="mono hash" colspan="3">e6b2ad54e746664a9085fd144df5ded14d9c78d2565bba74186e6c79081240ae</td></tr></tbody></table>
+  
+</div>
+  <h4>History across issues</h4>
+  <div class="hist-row">
+    <div class="hist-chart"><svg class="hist" viewBox="0 0 520 150" role="img"><line class="h-grid" x1="52" x2="504" y1="124.0" y2="124.0"/><text class="h-ax" x="46" y="127.0" text-anchor="end">-1</text><line class="h-grid" x1="52" x2="504" y1="87.3" y2="87.3"/><text class="h-ax" x="46" y="90.3" text-anchor="end">-0.3333</text><line class="h-grid" x1="52" x2="504" y1="50.7" y2="50.7"/><text class="h-ax" x="46" y="53.7" text-anchor="end">0.3333</text><line class="h-grid" x1="52" x2="504" y1="14.0" y2="14.0"/><text class="h-ax" x="46" y="17.0" text-anchor="end">1</text><line class="h-thr" x1="52" x2="504" y1="69.0" y2="69.0"/><text class="h-thr-l" x="504" y="65.0" text-anchor="end">&lt;= 0</text><polyline class="h-line" points="165.0,69.0 391.0,69.0"/><text class="h-x this" x="165.0" y="142" text-anchor="middle">A.1</text><circle class="h-pt s-pass this" cx="165.0" cy="69.0" r="6"/><text class="h-x" x="391.0" y="142" text-anchor="middle">A.2</text><circle class="h-pt s-pass" cx="391.0" cy="69.0" r="4.5"/></svg></div>
+    <table class="grid tight hist-table"><thead><tr><th>Issue</th><th class="r">Value</th><th>Status</th></tr></thead>
+    <tbody><tr class="this"><td class="mono">A.1</td><td class="r mono">0 <span class="unit"></span></td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr class=""><td class="mono">A.2</td><td class="r mono">0 <span class="unit"></span></td><td><span class="chip ok"><i></i>Pass</span></td></tr></tbody></table>
+  </div>
+</section>
+<section id="req-B1" class="req page-break">
+  
+  <div class="part-eyebrow">Requirement 10 of 12</div>
+  <div class="req-head"><span class="req-id mono">B1</span><h3>All 12 assembly release gates evaluated</h3><span class="chip ok"><i></i>Pass</span></div>
+  <div class="req-top">
+    <div class="gauge-box"><svg class="gauge s-pass" viewBox="0 0 300 214" role="img" aria-label="12  against &gt;= 12"><path class="g-track" d="M56.47,196.00 A108,108 0 1 1 243.53,196.00"/><path class="g-bad" d="M56.47,196.00 A108,108 0 0 1 150.00,34.00"/><path class="g-good" d="M150.00,34.00 A108,108 0 0 1 243.53,196.00"/><line class="g-thr" x1="150.0" y1="22.0" x2="150.0" y2="46.0"/><text class="g-thr-l" x="150.0" y="14.0" text-anchor="middle">12</text><line class="g-needle" x1="150.0" y1="64.0" x2="150.0" y2="25.0"/><circle class="g-hub" cx="150.0" cy="64.0" r="4.5"/><text class="g-val" x="150" y="120" text-anchor="middle">12</text><text class="g-sub" x="150" y="142" text-anchor="middle"></text><text class="g-end" x="56.5" y="211.0" text-anchor="middle">11.28</text><text class="g-end" x="243.5" y="211.0" text-anchor="middle">12.72</text></svg></div>
+    <dl class="kv">
+      <div><dt>Criterion</dt><dd class="mono">ot_asm_gates_checked &gt;= 12</dd></div>
+      
+      <div><dt>Value at freeze</dt><dd class="mono strong">12 </dd></div>
+      <div><dt>Slack</dt><dd class="mono">+0 </dd></div>
+      <div><dt>Margin band</dt><dd class="mono">exact</dd></div>
+      <div><dt>Verification</dt><dd>inspection</dd></div>
+      <div><dt>Status at freeze</dt><dd><span class="chip ok"><i></i>Pass</span></dd></div>
+      
+    </dl>
+  </div>
+  <h4>Evidence chain</h4>
+  
+<div class="link">
+  <div class="flow">
+    <div class="node param"><span class="k">value</span><b class="mono">ot_asm_gates_checked</b><span class="mono">12 -</span></div>
+    <span class="arrow"></span>
+    <div class="node run"><span class="k">run of assembly_gates</span><b class="mono">assembly_gates-0001</b>
+      <span><span class="actor agent">design-agent <span class="model">toy-model-1</span></span> · 19 Oct 2026 09:14 UTC</span>
+      <span class="mono faint small">run file 7ebfa0b25dc8cbba</span></div>
+    <span class="arrow"></span>
+    <div class="node inputs"><span class="k">built from</span><b>0 values · 1 files</b>
+      <span class="faint small">python checks/collect_noop.py</span></div>
+  </div>
+  <table class="grid tight"><thead><tr><th>Input used</th><th class="r">Value</th><th>Unit</th><th>Owner</th></tr></thead>
+  <tbody><tr><td colspan="4" class="faint">No inputs recorded.</td></tr></tbody></table>
+  <table class="grid tight"><thead><tr><th>Input file</th><th colspan="3">sha256</th></tr></thead><tbody><tr><td class="mono">checks/ot_gates.json</td><td class="mono hash" colspan="3">6f52ac19b154f848cd9e290cbe6a0f4d1b2ade1533ba46308c29126377b4ecfd</td></tr></tbody></table>
+  
+</div>
+  <h4>History across issues</h4>
+  <div class="hist-row">
+    <div class="hist-chart"><svg class="hist" viewBox="0 0 520 150" role="img"><line class="h-grid" x1="52" x2="504" y1="124.0" y2="124.0"/><text class="h-ax" x="46" y="127.0" text-anchor="end">11.4</text><line class="h-grid" x1="52" x2="504" y1="87.3" y2="87.3"/><text class="h-ax" x="46" y="90.3" text-anchor="end">11.8</text><line class="h-grid" x1="52" x2="504" y1="50.7" y2="50.7"/><text class="h-ax" x="46" y="53.7" text-anchor="end">12.2</text><line class="h-grid" x1="52" x2="504" y1="14.0" y2="14.0"/><text class="h-ax" x="46" y="17.0" text-anchor="end">12.6</text><line class="h-thr" x1="52" x2="504" y1="69.0" y2="69.0"/><text class="h-thr-l" x="504" y="65.0" text-anchor="end">&gt;= 12</text><polyline class="h-line" points="165.0,69.0 391.0,69.0"/><text class="h-x this" x="165.0" y="142" text-anchor="middle">A.1</text><circle class="h-pt s-pass this" cx="165.0" cy="69.0" r="6"/><text class="h-x" x="391.0" y="142" text-anchor="middle">A.2</text><circle class="h-pt s-pass" cx="391.0" cy="69.0" r="4.5"/></svg></div>
+    <table class="grid tight hist-table"><thead><tr><th>Issue</th><th class="r">Value</th><th>Status</th></tr></thead>
+    <tbody><tr class="this"><td class="mono">A.1</td><td class="r mono">12 <span class="unit"></span></td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr class=""><td class="mono">A.2</td><td class="r mono">12 <span class="unit"></span></td><td><span class="chip ok"><i></i>Pass</span></td></tr></tbody></table>
+  </div>
+</section>
+<section id="req-B2" class="req page-break">
+  
+  <div class="part-eyebrow">Requirement 11 of 12</div>
+  <div class="req-head"><span class="req-id mono">B2</span><h3>Zero blocking assembly gate failures</h3><span class="chip ok"><i></i>Pass</span></div>
+  <div class="req-top">
+    <div class="gauge-box"><svg class="gauge s-pass" viewBox="0 0 300 214" role="img" aria-label="0  against &lt;= 0"><path class="g-track" d="M56.47,196.00 A108,108 0 1 1 243.53,196.00"/><path class="g-good" d="M56.47,196.00 A108,108 0 0 1 150.00,34.00"/><path class="g-bad" d="M150.00,34.00 A108,108 0 0 1 243.53,196.00"/><line class="g-thr" x1="150.0" y1="22.0" x2="150.0" y2="46.0"/><text class="g-thr-l" x="150.0" y="14.0" text-anchor="middle">0</text><line class="g-needle" x1="150.0" y1="64.0" x2="150.0" y2="25.0"/><circle class="g-hub" cx="150.0" cy="64.0" r="4.5"/><text class="g-val" x="150" y="120" text-anchor="middle">0</text><text class="g-sub" x="150" y="142" text-anchor="middle"></text><text class="g-end" x="56.5" y="211.0" text-anchor="middle">-0.000000001</text><text class="g-end" x="243.5" y="211.0" text-anchor="middle">0.000000001</text></svg></div>
+    <dl class="kv">
+      <div><dt>Criterion</dt><dd class="mono">ot_asm_gates_blocking_fail &lt;= 0</dd></div>
+      
+      <div><dt>Value at freeze</dt><dd class="mono strong">0 </dd></div>
+      <div><dt>Slack</dt><dd class="mono">+0 </dd></div>
+      <div><dt>Margin band</dt><dd class="mono">exact</dd></div>
+      <div><dt>Verification</dt><dd>inspection</dd></div>
+      <div><dt>Status at freeze</dt><dd><span class="chip ok"><i></i>Pass</span></dd></div>
+      
+    </dl>
+  </div>
+  <h4>Evidence chain</h4>
+  
+<div class="link">
+  <div class="flow">
+    <div class="node param"><span class="k">value</span><b class="mono">ot_asm_gates_blocking_fail</b><span class="mono">0 -</span></div>
+    <span class="arrow"></span>
+    <div class="node run"><span class="k">run of assembly_gates</span><b class="mono">assembly_gates-0001</b>
+      <span><span class="actor agent">design-agent <span class="model">toy-model-1</span></span> · 19 Oct 2026 09:14 UTC</span>
+      <span class="mono faint small">run file 7ebfa0b25dc8cbba</span></div>
+    <span class="arrow"></span>
+    <div class="node inputs"><span class="k">built from</span><b>0 values · 1 files</b>
+      <span class="faint small">python checks/collect_noop.py</span></div>
+  </div>
+  <table class="grid tight"><thead><tr><th>Input used</th><th class="r">Value</th><th>Unit</th><th>Owner</th></tr></thead>
+  <tbody><tr><td colspan="4" class="faint">No inputs recorded.</td></tr></tbody></table>
+  <table class="grid tight"><thead><tr><th>Input file</th><th colspan="3">sha256</th></tr></thead><tbody><tr><td class="mono">checks/ot_gates.json</td><td class="mono hash" colspan="3">6f52ac19b154f848cd9e290cbe6a0f4d1b2ade1533ba46308c29126377b4ecfd</td></tr></tbody></table>
+  
+</div>
+  <h4>History across issues</h4>
+  <div class="hist-row">
+    <div class="hist-chart"><svg class="hist" viewBox="0 0 520 150" role="img"><line class="h-grid" x1="52" x2="504" y1="124.0" y2="124.0"/><text class="h-ax" x="46" y="127.0" text-anchor="end">-1</text><line class="h-grid" x1="52" x2="504" y1="87.3" y2="87.3"/><text class="h-ax" x="46" y="90.3" text-anchor="end">-0.3333</text><line class="h-grid" x1="52" x2="504" y1="50.7" y2="50.7"/><text class="h-ax" x="46" y="53.7" text-anchor="end">0.3333</text><line class="h-grid" x1="52" x2="504" y1="14.0" y2="14.0"/><text class="h-ax" x="46" y="17.0" text-anchor="end">1</text><line class="h-thr" x1="52" x2="504" y1="69.0" y2="69.0"/><text class="h-thr-l" x="504" y="65.0" text-anchor="end">&lt;= 0</text><polyline class="h-line" points="165.0,69.0 391.0,69.0"/><text class="h-x this" x="165.0" y="142" text-anchor="middle">A.1</text><circle class="h-pt s-pass this" cx="165.0" cy="69.0" r="6"/><text class="h-x" x="391.0" y="142" text-anchor="middle">A.2</text><circle class="h-pt s-pass" cx="391.0" cy="69.0" r="4.5"/></svg></div>
+    <table class="grid tight hist-table"><thead><tr><th>Issue</th><th class="r">Value</th><th>Status</th></tr></thead>
+    <tbody><tr class="this"><td class="mono">A.1</td><td class="r mono">0 <span class="unit"></span></td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr class=""><td class="mono">A.2</td><td class="r mono">0 <span class="unit"></span></td><td><span class="chip ok"><i></i>Pass</span></td></tr></tbody></table>
+  </div>
+</section>
+<section id="req-B3" class="req page-break">
+  
+  <div class="part-eyebrow">Requirement 12 of 12</div>
+  <div class="req-head"><span class="req-id mono">B3</span><h3>Zero critical shop-floor review findings</h3><span class="chip ok"><i></i>Pass</span></div>
+  <div class="req-top">
+    <div class="gauge-box"><svg class="gauge s-pass" viewBox="0 0 300 214" role="img" aria-label="0  against &lt;= 0"><path class="g-track" d="M56.47,196.00 A108,108 0 1 1 243.53,196.00"/><path class="g-good" d="M56.47,196.00 A108,108 0 0 1 150.00,34.00"/><path class="g-bad" d="M150.00,34.00 A108,108 0 0 1 243.53,196.00"/><line class="g-thr" x1="150.0" y1="22.0" x2="150.0" y2="46.0"/><text class="g-thr-l" x="150.0" y="14.0" text-anchor="middle">0</text><line class="g-needle" x1="150.0" y1="64.0" x2="150.0" y2="25.0"/><circle class="g-hub" cx="150.0" cy="64.0" r="4.5"/><text class="g-val" x="150" y="120" text-anchor="middle">0</text><text class="g-sub" x="150" y="142" text-anchor="middle"></text><text class="g-end" x="56.5" y="211.0" text-anchor="middle">-0.000000001</text><text class="g-end" x="243.5" y="211.0" text-anchor="middle">0.000000001</text></svg></div>
+    <dl class="kv">
+      <div><dt>Criterion</dt><dd class="mono">ot_findings_issued_critical &lt;= 0</dd></div>
+      
+      <div><dt>Value at freeze</dt><dd class="mono strong">0 </dd></div>
+      <div><dt>Slack</dt><dd class="mono">+0 </dd></div>
+      <div><dt>Margin band</dt><dd class="mono">exact</dd></div>
+      <div><dt>Verification</dt><dd>review</dd></div>
+      <div><dt>Status at freeze</dt><dd><span class="chip ok"><i></i>Pass</span></dd></div>
+      
+    </dl>
+  </div>
+  <h4>Evidence chain</h4>
+  
+<div class="link">
+  <div class="flow">
+    <div class="node param"><span class="k">value</span><b class="mono">ot_findings_issued_critical</b><span class="mono">0 -</span></div>
+    <span class="arrow"></span>
+    <div class="node run"><span class="k">run of build_findings</span><b class="mono">build_findings-0001</b>
+      <span><span class="actor agent">design-agent <span class="model">toy-model-1</span></span> · 19 Oct 2026 09:21 UTC</span>
+      <span class="mono faint small">run file fb9330f8f9030cbf</span></div>
+    <span class="arrow"></span>
+    <div class="node inputs"><span class="k">built from</span><b>0 values · 1 files</b>
+      <span class="faint small">python checks/collect_noop.py</span></div>
+  </div>
+  <table class="grid tight"><thead><tr><th>Input used</th><th class="r">Value</th><th>Unit</th><th>Owner</th></tr></thead>
+  <tbody><tr><td colspan="4" class="faint">No inputs recorded.</td></tr></tbody></table>
+  <table class="grid tight"><thead><tr><th>Input file</th><th colspan="3">sha256</th></tr></thead><tbody><tr><td class="mono">checks/ot_findings.csv</td><td class="mono hash" colspan="3">2d6d1f7c74c30d14d44841d4c2c30b4f2ba766c584fcdd39114c7892ac007312</td></tr></tbody></table>
+  
+</div>
+  <h4>History across issues</h4>
+  <div class="hist-row">
+    <div class="hist-chart"><svg class="hist" viewBox="0 0 520 150" role="img"><line class="h-grid" x1="52" x2="504" y1="124.0" y2="124.0"/><text class="h-ax" x="46" y="127.0" text-anchor="end">-1</text><line class="h-grid" x1="52" x2="504" y1="87.3" y2="87.3"/><text class="h-ax" x="46" y="90.3" text-anchor="end">-0.3333</text><line class="h-grid" x1="52" x2="504" y1="50.7" y2="50.7"/><text class="h-ax" x="46" y="53.7" text-anchor="end">0.3333</text><line class="h-grid" x1="52" x2="504" y1="14.0" y2="14.0"/><text class="h-ax" x="46" y="17.0" text-anchor="end">1</text><line class="h-thr" x1="52" x2="504" y1="69.0" y2="69.0"/><text class="h-thr-l" x="504" y="65.0" text-anchor="end">&lt;= 0</text><polyline class="h-line" points="165.0,69.0 391.0,69.0"/><text class="h-x this" x="165.0" y="142" text-anchor="middle">A.1</text><circle class="h-pt s-pass this" cx="165.0" cy="69.0" r="6"/><text class="h-x" x="391.0" y="142" text-anchor="middle">A.2</text><circle class="h-pt s-pass" cx="391.0" cy="69.0" r="4.5"/></svg></div>
+    <table class="grid tight hist-table"><thead><tr><th>Issue</th><th class="r">Value</th><th>Status</th></tr></thead>
+    <tbody><tr class="this"><td class="mono">A.1</td><td class="r mono">0 <span class="unit"></span></td><td><span class="chip ok"><i></i>Pass</span></td></tr><tr class=""><td class="mono">A.2</td><td class="r mono">0 <span class="unit"></span></td><td><span class="chip ok"><i></i>Pass</span></td></tr></tbody></table>
+  </div>
+</section>
+<section id="decisions" class="page-break">
+  <h2>3 · Decisions and waivers</h2>
+  <h3>Waivers</h3>
+  <p class="faint">No waiver: the issue passed its pre-checks.</p>
+  <h3>Open at freeze (0)</h3>
+  <p class="faint">None: every proposal had been decided.</p>
+  <h3>Decided before this issue (0)</h3>
+  <p class="faint">None.</p>
+</section>
+<section id="appendix-params" class="page-break">
+  <h2>Appendix A · Parameters</h2>
+  <p class="faint small">Every value frozen in issue A.1.</p>
+  <table class="grid tight">
+    <thead><tr><th>Parameter</th><th>Name</th><th>Owner</th><th class="r">A.1</th><th>Unit</th><th>Tolerance</th></tr></thead>
+    <tbody><tr class=""><td class="mono strong">airframe_mass_kg</td><td>Airframe structure mass</td><td class="faint">input</td><td class="r mono">5.3</td><td class="unit">kg</td><td class="mono faint">±0.01 kg</td></tr><tr class=""><td class="mono strong">battery_mass_kg</td><td>Battery mass</td><td class="faint">input</td><td class="r mono">3</td><td class="unit">kg</td><td class="mono faint">±0.01 kg</td></tr><tr class=""><td class="mono strong">battery_wh_per_kg</td><td>Battery specific energy</td><td class="faint">input</td><td class="r mono">150</td><td class="unit">Wh/kg</td><td class="mono faint">±1 %</td></tr><tr class=""><td class="mono strong">best_endurance_speed_ms</td><td>Best-endurance speed</td><td class="faint">performance</td><td class="r mono">14.68</td><td class="unit">m/s</td><td class="mono faint">±1 %</td></tr><tr class=""><td class="mono strong">cd0</td><td>Zero-lift drag coefficient</td><td class="faint">aero_polar</td><td class="r mono">0.0216</td><td class="unit">-</td><td class="mono faint">±2 %</td></tr><tr class=""><td class="mono strong">cg_x_m</td><td>CG position aft of apex</td><td class="faint">mass_rollup</td><td class="r mono">0.6398</td><td class="unit">m</td><td class="mono faint">±0.002 m</td></tr><tr class=""><td class="mono strong">cl_max</td><td>Maximum lift coefficient</td><td class="faint">aero_polar</td><td class="r mono">0.9</td><td class="unit">-</td><td class="mono faint">±2 %</td></tr><tr class=""><td class="mono strong">dwg_qa_issued_critical</td><td>Critical defects on issued drawings</td><td class="faint">drawing_audit</td><td class="r mono">0</td><td class="unit">-</td><td class="mono faint">exact</td></tr><tr class=""><td class="mono strong">endurance_min</td><td>Endurance at best-endurance speed</td><td class="faint">performance</td><td class="r mono">51.61</td><td class="unit">min</td><td class="mono faint">±1 %</td></tr><tr class=""><td class="mono strong">k</td><td>Induced drag factor</td><td class="faint">aero_polar</td><td class="r mono">0.1492</td><td class="unit">-</td><td class="mono faint">±2 %</td></tr><tr class=""><td class="mono strong">mac_m</td><td>Mean aerodynamic chord</td><td class="faint">aero_polar</td><td class="r mono">1</td><td class="unit">m</td><td class="mono faint">±0.002 m</td></tr><tr class=""><td class="mono strong">mtow_kg</td><td>Take-off mass</td><td class="faint">mass_rollup</td><td class="r mono">13.3</td><td class="unit">kg</td><td class="mono faint">±0.02 kg</td></tr><tr class=""><td class="mono strong">ot_asm_critical_findings</td><td>Critical assembly interference findings</td><td class="faint">assembly_gates</td><td class="r mono">0</td><td class="unit">-</td><td class="mono faint">exact</td></tr><tr class=""><td class="mono strong">ot_asm_gates_blocking_fail</td><td>Blocking assembly release gate failures</td><td class="faint">assembly_gates</td><td class="r mono">0</td><td class="unit">-</td><td class="mono faint">exact</td></tr><tr class=""><td class="mono strong">ot_asm_gates_checked</td><td>Assembly release gates evaluated</td><td class="faint">assembly_gates</td><td class="r mono">12</td><td class="unit">-</td><td class="mono faint">exact</td></tr><tr class=""><td class="mono strong">ot_findings_issued_critical</td><td>Critical shop-floor review findings</td><td class="faint">build_findings</td><td class="r mono">0</td><td class="unit">-</td><td class="mono faint">exact</td></tr><tr class=""><td class="mono strong">payload_mass_kg</td><td>Payload mass</td><td class="faint">input</td><td class="r mono">2</td><td class="unit">kg</td><td class="mono faint">±0.01 kg</td></tr><tr class=""><td class="mono strong">prop_efficiency</td><td>Propulsive efficiency</td><td class="faint">input</td><td class="r mono">0.6</td><td class="unit">-</td><td class="mono faint">±0.005 -</td></tr><tr class=""><td class="mono strong">propulsion_mass_kg</td><td>Motor ESC and propeller mass</td><td class="faint">input</td><td class="r mono">2</td><td class="unit">kg</td><td class="mono faint">±0.01 kg</td></tr><tr class=""><td class="mono strong">sim_ge_hb_failures</td><td>Ground-effect h/b check failures</td><td class="faint">model_physics</td><td class="r mono">0</td><td class="unit">-</td><td class="mono faint">exact</td></tr><tr class=""><td class="mono strong">sim_ixz_sign_failures</td><td>Inertia sign check failures</td><td class="faint">model_physics</td><td class="r mono">0</td><td class="unit">-</td><td class="mono faint">exact</td></tr><tr class=""><td class="mono strong">span_m</td><td>Wing span</td><td class="faint">input</td><td class="r mono">2</td><td class="unit">m</td><td class="mono faint">±0.005 m</td></tr><tr class=""><td class="mono strong">stall_speed_ms</td><td>Stall speed at MTOW</td><td class="faint">performance</td><td class="r mono">12.56</td><td class="unit">m/s</td><td class="mono faint">±1 %</td></tr><tr class=""><td class="mono strong">static_margin</td><td>Static margin</td><td class="faint">stability</td><td class="r mono">0.1115</td><td class="unit">MAC</td><td class="mono faint">±0.005 MAC</td></tr><tr class=""><td class="mono strong">unit_cost_usd</td><td>Unit cost at 50 per year</td><td class="faint">cost</td><td class="r mono">3,538</td><td class="unit">USD</td><td class="mono faint">±1 %</td></tr><tr class=""><td class="mono strong">wing_area_m2</td><td>Reference wing area</td><td class="faint">input</td><td class="r mono">1.5</td><td class="unit">m2</td><td class="mono faint">±0.5 %</td></tr><tr class=""><td class="mono strong">x_np_m</td><td>Neutral point aft of apex</td><td class="faint">aero_polar</td><td class="r mono">0.75</td><td class="unit">m</td><td class="mono faint">±0.002 m</td></tr></tbody>
+  </table>
+</section>
+<section id="appendix-runs" class="page-break">
+  <h2>Appendix B · Runs, files and artefacts</h2>
+  <table class="grid tight">
+    <thead><tr><th>Analysis</th><th>Run</th><th>By</th><th>When</th><th class="r">Duration</th><th>Run-file sha256</th></tr></thead>
+    <tbody><tr><td>aero_polar</td><td class="mono strong">aero_polar-0001</td><td><span class="actor agent">design-agent <span class="model">toy-model-1</span></span></td><td class="faint">19 Oct 2026 09:07 UTC</td><td class="r mono">0.13 s</td><td class="mono hash">bee7f5ee6f1bdee1e82ebf822397ceea6be1a9e0b7a94f9748ddf7021b952331</td></tr><tr><td>assembly_gates</td><td class="mono strong">assembly_gates-0001</td><td><span class="actor agent">design-agent <span class="model">toy-model-1</span></span></td><td class="faint">19 Oct 2026 09:14 UTC</td><td class="r mono">0.06 s</td><td class="mono hash">7ebfa0b25dc8cbba599dd2984b03cdfc09e54195e41a5f4b6568765ada5834a9</td></tr><tr><td>build_findings</td><td class="mono strong">build_findings-0001</td><td><span class="actor agent">design-agent <span class="model">toy-model-1</span></span></td><td class="faint">19 Oct 2026 09:21 UTC</td><td class="r mono">0.07 s</td><td class="mono hash">fb9330f8f9030cbfc493a8c5b348b2998165541e7b83e3eddfc2078f5e6ab63f</td></tr><tr><td>drawing_audit</td><td class="mono strong">drawing_audit-0001</td><td><span class="actor agent">design-agent <span class="model">toy-model-1</span></span></td><td class="faint">19 Oct 2026 09:28 UTC</td><td class="r mono">0.09 s</td><td class="mono hash">f11c7fab5bc098df29255602541b92104e96732cc3d7805468238202efadf1ef</td></tr><tr><td>mass_rollup</td><td class="mono strong">mass_rollup-0002</td><td><span class="actor agent">design-agent <span class="model">toy-model-1</span></span></td><td class="faint">20 Oct 2026 14:07 UTC</td><td class="r mono">0.14 s</td><td class="mono hash">1c0c1b60b683c65a801f2ee3585b548eb94bca1a4a273854d9cd398ead80ead1</td></tr><tr><td>cost</td><td class="mono strong">cost-0002</td><td><span class="actor agent">design-agent <span class="model">toy-model-1</span></span></td><td class="faint">20 Oct 2026 14:14 UTC</td><td class="r mono">0.11 s</td><td class="mono hash">d9366e2687b3d9a2e558cacf4c0b8610c895e97cb62aaece2020d66213da558b</td></tr><tr><td>model_physics</td><td class="mono strong">model_physics-0001</td><td><span class="actor agent">design-agent <span class="model">toy-model-1</span></span></td><td class="faint">19 Oct 2026 09:49 UTC</td><td class="r mono">0.19 s</td><td class="mono hash">fa30e537bbccff2f33f2279dee66e93c75d546949e364ae3c85f1f8afc6206ae</td></tr><tr><td>performance</td><td class="mono strong">performance-0002</td><td><span class="actor agent">design-agent <span class="model">toy-model-1</span></span></td><td class="faint">20 Oct 2026 14:21 UTC</td><td class="r mono">0.12 s</td><td class="mono hash">d9c2d90f67ae90cc698baf6f28a5a46a1d60551b6bc85ab03d78d625b0e2479b</td></tr><tr><td>stability</td><td class="mono strong">stability-0001</td><td><span class="actor agent">design-agent <span class="model">toy-model-1</span></span></td><td class="faint">19 Oct 2026 10:03 UTC</td><td class="r mono">0.11 s</td><td class="mono hash">626e30fa8fa57349c490688882e7ba60154a0da0b23b2048f33f6a4e6fec70eb</td></tr></tbody>
+  </table>
+  <h3>Files</h3>
+  <table class="grid tight">
+    <thead><tr><th>Path</th><th>Role</th><th>sha256</th></tr></thead>
+    <tbody><tr><td class="mono">checks/drawing_audit.json</td><td>input</td><td class="mono hash">e6b2ad54e746664a9085fd144df5ded14d9c78d2565bba74186e6c79081240ae</td></tr><tr><td class="mono">checks/model_physics.json</td><td>input</td><td class="mono hash">d8577bd6968f6edf7b26a53c1ba6cd6321767e89304ac045bb3ba89c8d87c4f8</td></tr><tr><td class="mono">checks/ot_findings.csv</td><td>input</td><td class="mono hash">2d6d1f7c74c30d14d44841d4c2c30b4f2ba766c584fcdd39114c7892ac007312</td></tr><tr><td class="mono">checks/ot_gates.json</td><td>input</td><td class="mono hash">6f52ac19b154f848cd9e290cbe6a0f4d1b2ade1533ba46308c29126377b4ecfd</td></tr><tr><td class="mono">data/bom.csv</td><td>input</td><td class="mono hash">884a28414e7094a365c036b54980fbc18f07ac6201100823a5d3bbc75a6215da</td></tr><tr><td class="mono">data/geometry.json</td><td>input</td><td class="mono hash">cb11377883fd62a96f66e3b2150b7702f93933172c538710ce49991d7fbbfe6c</td></tr><tr><td class="mono">data/mass_layout.json</td><td>input</td><td class="mono hash">171c27573623cd69ed66636a7ec3c088131ed06f7a81fbd6cf341c873a2c5d11</td></tr><tr><td class="mono">out/polar.csv</td><td>artefact of <span class="mono">aero_polar-0001</span></td><td class="mono hash">aef69ccaf68cfc1d36767dda3ade24b3baeee2ec4d78c8aca6bb2fceb4a4248d</td></tr><tr><td class="mono">out/cost.csv</td><td>artefact of <span class="mono">cost-0002</span></td><td class="mono hash">0cdb400a36396b61726bd370a69c2fa35b97bc1e79bdbf80ab7cf4cdd3aa3079</td></tr></tbody>
+  </table>
+  <p class="faint small end">The manifest hash <span class="mono hash">d87a0762de47466315d66fd44aa9ba9b93bcbfc3a3640435f895bc3ddd9e3e2e</span> covers every value,
+  run id, run-file hash, file hash and requirement status in this document.</p>
+</section></main></body></html>

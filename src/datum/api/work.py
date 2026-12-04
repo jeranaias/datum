@@ -641,11 +641,12 @@ def pillar_summaries(s: State) -> list[dict]:
                      if s.req_domain(rid) == d.id and res.req.gate == "block" and res.status == "unverified"
                      and Datum._blocks_unverified(res.req, s.project)]
         ok = not (stale_an or block_fail or block_stale or block_unv)
-        if block_fail or c["fail"] > 0:
+        non_block_fail = max(0, c["fail"] - len(block_fail))
+        if block_fail:
             status = "fail"
         elif stale_an or block_stale or block_unv:
             status = "stale"
-        elif c["marginal"] > 0:
+        elif c["marginal"] > 0 or non_block_fail > 0:
             status = "marginal"
         else:
             status = "pass"

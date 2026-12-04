@@ -6,7 +6,8 @@ issues, with every interface built cleanly on top. Open an issue before starting
 two people do not build the same thing.
 
 New here? Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
-[docs/CONCEPTS.md](docs/CONCEPTS.md) first.
+[docs/CONCEPTS.md](docs/CONCEPTS.md) first. All participation is covered by our
+[Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Development setup
 
@@ -56,8 +57,8 @@ Run all three checks locally and keep them green:
 
 ```sh
 pytest -q
-ruff check .
-cd web && npm run typecheck && npm run build
+ruff check src tests examples
+cd web && npm run typecheck && npm run build && npm run build:demo
 ```
 
 ## Layout

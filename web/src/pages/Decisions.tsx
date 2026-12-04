@@ -119,6 +119,12 @@ export function DecisionDetail({ id }: { id: string }) {
                 <div className="impact-flow">{d.impact.map((a, i) => <span key={a}>{i > 0 && <span className="faint"> → </span>}<Link to={`/analyses/${enc(a)}`} className="num cons stale">{a}</Link></span>)}</div>
               </div>
             )}
+            {(d.affected_requirements?.length ?? 0) > 0 && (
+              <div className="impact">
+                <span className="faint small">Requirements impacted</span>
+                <div className="impact-flow">{d.affected_requirements!.map((rid) => <Link key={rid} to={`/requirements/${enc(rid)}`} className="num cons">{rid}</Link>)}</div>
+              </div>
+            )}
           </Panel>
           {d.status === "proposed" ? (
             <Panel title="Approve or reject" className="approve-panel">
@@ -139,6 +145,12 @@ export function DecisionDetail({ id }: { id: string }) {
                 <Chip status={d.status} />
                 <span>by <ActorTag actor={d.approved_by} /> on {date(d.approved_at)}</span>
               </div>
+              {d.status === "approved" && d.impact.length > 0 && (
+                <div className="form-actions" style={{ marginTop: 12 }}>
+                  <Link to="/stale" className="btn primary small">View Needs re-run →</Link>
+                  <Link to="/readiness" className="btn small">Release readiness</Link>
+                </div>
+              )}
             </Panel>
           )}
         </div>

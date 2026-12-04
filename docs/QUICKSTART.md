@@ -95,13 +95,13 @@ Global options: `--root / -C PATH` (project folder; defaults to searching upward
 | `datum params` | Parameter register with value, unit, owner, tolerance, history count |
 | `datum set PARAM VALUE [-m REASON] [--force]` | Set a design-input parameter (recorded in history) |
 | `datum run ANALYSIS [--echo]` | Run one analysis's declared command (low priority, capped threads) and record |
-| `datum rerun --stale [--yes] [--skip-never-run]` | Dependency-ordered re-run plan (dry run unless `--yes`) |
+| `datum rerun --stale [--yes] [--skip-never-run] [--domain PILLAR]` | Dependency-ordered re-run plan (runs commands and collects reader-only analyses; dry run unless `--yes`) |
 | `datum record [FILE] [--collect ANALYSIS]` | Record a `datum.run.json` stanza or collect outputs using an analysis's adapter |
 | `datum import KIND PATH... --analysis A [-o k=v]` | Import verification output (`model-physics`, `drawing-review`, `ot-gates`, `ot-findings`) as a `Run` |
 | `datum req [--domain PILLAR]` | Requirements table with value, slack, status, evidence; exits **`3`** if any shown fail |
 | `datum evidence add REQ --result pass\|fail\|marginal [--file F] [--run R] [--note N]` | Attach manual evidence (backing file SHA-256 watched for staleness) |
 | `datum evidence import KIND PATH... --req R [-o k=v]` | Import verification output directly as hashed `Evidence` with failures |
-| `datum decide propose / approve / reject / list` | Decision log (`approve` and `reject` are human-only) |
+| `datum decide propose / show / approve / reject / list` | Decision log (`show` previews diffs & staleness ripple; `approve` and `reject` are human-only) |
 | `datum issue precheck [--variant V] [--json]` | 4-pillar release readiness table and blockers; exits **`0`** ready, **`3`** blocked |
 | `datum issue NAME [--waive REASON --waive-scope ... --waive-mitigation ... --waive-expires ... --waive-items ...]` | Freeze an issue or sign an immutable audited waiver `W-xxxx` (human-only; hard gates cannot be waived) |
 | `datum issue pack ISSUE [-o FILE]` | Self-contained A4 HTML/PDF Evidence Pack |
@@ -109,6 +109,7 @@ Global options: `--root / -C PATH` (project folder; defaults to searching upward
 | `datum waivers [--json]` | List all audited waivers recorded in `.datum/waivers/` |
 | `datum report [-o FILE]` | Static single-file HTML project report |
 | `datum index` | Rebuild optional `.datum/index.sqlite` cache from plain files |
+| `datum migrate [--dry-run] [--json] [-a NAME=PILLAR] [-r REQ=PILLAR]` | Idempotently upgrade a v1 project to schema v2 without modifying immutable records (SHA-256 verified) |
 | `datum variant [NAME]` | List variants or switch the active variant |
 | `datum serve [--port 8851] [--host 127.0.0.1] [--web-dist DIR]` | Serve the local web app and JSON API |
 | `datum mcp` | Zero-dependency stdio JSON-RPC 2.0 MCP server for AI agents |

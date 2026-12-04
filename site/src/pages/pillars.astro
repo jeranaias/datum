@@ -1,0 +1,114 @@
+---
+import Sheet from '../layouts/Sheet.astro';
+import Dim from '../components/Dim.astro';
+import siteData from '../data/site.json';
+
+const base = import.meta.env.BASE_URL;
+const S: any = siteData;
+const pillars: any[] = S.pillars ?? [];
+const issues: any[] = S.issues ?? [];
+---
+<Sheet title="Four-pillar verification" description="Four verification pillars, requirement margins, non-waivable hard gates, and offline A4 Issue Evidence Packs generated from Example delta UAV." sheet={2} og="pillars">
+  <section class="section">
+    <div class="wrap">
+      <Dim n="02">Four-pillar release readiness</Dim>
+      <p class="lede">Every requirement belongs to a verification pillar. Freezing an issue checks all four pillars in one pass: non-waivable <strong>hard gates</strong> can never be bypassed, and waivable blockers require a structured human-signed waiver (<code>.datum/waivers/W-xxxx.json</code>).</p>
+
+      <div class="pillars-grid">
+        {pillars.map((p: any) => (
+          <div class="pcard">
+            <div class="pcard-head">
+              <h3>{p.title}</h3>
+              <span class={`badge mono st-${p.status}`}>{p.status}</span>
+            </div>
+            <p class="pcard-meta mono">
+              {p.counts?.pass ?? 0} pass · {p.counts?.fail ?? 0} fail · {p.counts?.stale ?? 0} stale
+            </p>
+            <ul class="pcard-reqs">
+              {(p.requirements ?? []).map((r: any) => (
+                <li>
+                  <div class="rq-top">
+                    <span class="mono rq-id">{r.id}</span>
+                    <span class="rq-title">{r.title}</span>
+                    {!r.waivable && <span class="hg mono">HARD GATE</span>}
+                    <span class={`rq-st mono st-${r.status}`}>{r.status}</span>
+                  </div>
+                  <div class="rq-val mono">
+                    <span>Measured: {r.value ?? '–'}{r.unit ? ` ${r.unit}` : ''}</span>
+                    <span>Limit: {r.describe}</span>
+                  </div>
+                  {r.turns_green && <p class="rq-green">Turns green: {r.turns_green}</p>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <Dim n="03">Offline A4 Issue Evidence Packs</Dim>
+      <p class="lede">Every frozen issue renders a single deterministic, offline HTML document laid out for A4 print/PDF—containing the cover, canonical <code>manifest_sha256</code>, 4-pillar matrix, waivers, gauges, evidence chains, and hashed appendices.</p>
+
+      <div class="pack-grid">
+        <div class="pack-copy">
+          <table class="data" tabindex="0">
+            <thead>
+              <tr><th>Issue</th><th>Variant</th><th>Frozen by</th><th>Evidence Pack</th></tr>
+            </thead>
+            <tbody>
+              {issues.map((iss: any) => (
+                <tr>
+                  <td class="mono">{iss.name}</td>
+                  <td class="mono">{iss.variant}</td>
+                  <td class="mono">{iss.actor}</td>
+                  <td><a class="mono" href={`${base}demo/app/packs/${encodeURIComponent(iss.name)}.html`} target="_blank" rel="noopener">Open A4 HTML &#8599;</a></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div class="pack-actions">
+            <a class="btn primary" href={`${base}demo/app/packs/A.2.html`} target="_blank" rel="noopener">Open Issue A.2 Evidence Pack &#8599;</a>
+            <a class="btn" href={`${base}demo/#readiness`}>Inspect in read-only demo</a>
+          </div>
+        </div>
+        <figure class="pack-fig">
+          <img src={`${base}media/evidence-pack.webp`} alt="Offline A4 Issue Evidence Pack cover for Example delta UAV Issue A.2" width="1440" height="900" loading="lazy" decoding="async" />
+          <figcaption class="note">Cover sheet rendered directly by <code>datum issue pack A.2</code> (zero external network requests).</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+</Sheet>
+
+<style>
+  .pillars-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; margin-top: 18px; border-top: 1px solid var(--ink); border-left: 1px solid var(--rule); }
+  .pcard { border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 16px; min-width: 0; }
+  .pcard-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .pcard-head h3 { margin: 0; font-size: 16px; font-weight: 500; }
+  .pcard-meta { margin: 4px 0 12px; font-size: 11.5px; color: var(--ink-3); }
+  .badge { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 7px; border: 1px solid var(--rule-strong); }
+  .badge.st-fail, .badge.st-blocked, .rq-st.st-fail { color: var(--fail); border-color: var(--fail); }
+  .badge.st-stale, .rq-st.st-stale { color: var(--warn); border-color: var(--warn); }
+  .badge.st-pass, .badge.st-ready, .rq-st.st-pass { color: var(--ok); border-color: var(--ok); }
+  .pcard-reqs { list-style: none; margin: 0; padding: 0; }
+  .pcard-reqs li { padding: 10px 0; border-top: 1px dotted var(--rule); }
+  .rq-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .rq-id { font-size: 11.5px; color: var(--accent); font-weight: 600; }
+  .rq-title { font-size: 13.5px; font-weight: 500; flex: 1; min-width: 140px; }
+  .hg { font-size: 9.5px; letter-spacing: 0.08em; padding: 1px 5px; border: 1px solid var(--fail); color: var(--fail); }
+  .rq-st { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; padding: 1px 6px; border: 1px solid var(--rule); }
+  .rq-val { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: var(--ink-2); margin-top: 4px; }
+  .rq-green { margin: 4px 0 0; font-size: 12px; color: var(--ink-3); }
+
+  .pack-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; margin-top: 18px; align-items: start; }
+  .pack-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .pack-fig { margin: 0; border: 1px solid var(--rule-strong); background: var(--paper-2); padding: 8px; }
+  .pack-fig figcaption { margin-top: 8px; }
+
+  @media (max-width: 860px) {
+    .pillars-grid, .pack-grid { grid-template-columns: 1fr; }
+  }
+</style>

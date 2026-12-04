@@ -2,13 +2,20 @@
 
 Datum tracks a hardware design's key parameters, analysis runs, verification evidence, and decisions in plain files beside your code. Change one input and it flags every stale result and requirement across every verification pillar—and refuses to freeze an issue until a person verifies or waives the blockers.
 
+[![CI](https://github.com/jeranaias/datum/actions/workflows/ci.yml/badge.svg)](https://github.com/jeranaias/datum/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+[![Live Demo & Docs](https://img.shields.io/badge/docs%20%26%20demo-GitHub%20Pages-1e56b3)](https://jeranaias.github.io/datum/)
 ![Local-first: plain files](https://img.shields.io/badge/storage-plain%20YAML%20%26%20JSON-2d6a4f)
 
-<img alt="Datum 4-pillar Release Readiness wall on the fictional Example delta UAV demo project: Aircraft stale, Software & model, Drawings, and Build & manufacturing checks with progress rails, margin bars, hard-gate badge, and release-gate verdict" src="docs/images/hero-readiness.png" width="900">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-readiness-dark.webp">
+  <img alt="Datum 4-pillar Release Readiness wall on the fictional Example delta UAV demo project: Aircraft (5 stale), Software and model (1 red), Drawings (1 red), and Build and manufacturing (2 red) with progress rails, margin bars, hard-gate badge, and release-gate verdict" src="docs/images/hero-readiness-light.webp" width="900">
+</picture>
 
-<sub>Release Readiness wall captured live from the fictional <a href="examples/delta_uav/README.md">Example delta UAV</a> demo dataset (<code>examples/delta_uav/seed.py</code>).</sub>
+<sub>Release Readiness wall captured live from the fictional [Example delta UAV](examples/delta_uav/README.md) demo dataset (`examples/delta_uav/seed.py`).</sub>
+
+**Try it in your browser:** [read-only live demo](https://jeranaias.github.io/datum/demo/) (runs in-page on synthetic sample data; nothing is sent anywhere) · **Docs:** [docs/README.md](docs/README.md) · **Measured status:** [docs/STATUS.md](docs/STATUS.md) · **Companion tool:** [OpenTraveler](https://github.com/jeranaias/opentraveler).
 
 ## Who it's for
 
@@ -18,7 +25,7 @@ Teams designing physical hardware—aircraft, vessels, vehicles, robotics, tooli
 
 ## Quickstart
 
-Requires Python 3.11+ (tested on a clean virtual environment with zero network calls beyond initial package install):
+Explore the 11-page UI immediately in your browser at **[jeranaias.github.io/datum/demo/](https://jeranaias.github.io/datum/demo/)**, or run locally in 60 seconds with Python 3.11+ (zero network calls beyond initial package install):
 
 ```sh
 git clone https://github.com/jeranaias/datum && cd datum
@@ -46,10 +53,11 @@ uv pip install -e ".[web]"
 ```sh
 datum init --name "My vehicle" my_vehicle && cd my_vehicle
 # declare .datum/parameters.yaml, analyses.yaml, and requirements.yaml (see examples/delta_uav/.datum/)
-datum rerun --stale --yes      # run analyses in dependency order
+datum rerun --stale --yes      # run commands & collect adapters in dependency order
 datum status                   # 4-pillar summary + analysis table
 datum issue precheck           # exit 0 ready, exit 3 blocked
 datum issue A.1                # freeze configuration A.1 (human-only)
+datum migrate --dry-run        # upgrade an existing v1 project to v2 without touching history
 ```
 
 <details>
@@ -109,15 +117,18 @@ Full formal semantics and file schemas are in [docs/CONCEPTS.md](docs/CONCEPTS.m
 
 ## Feature tour
 
-<img alt="Animated walkthrough of the Datum web UI on the fictional Example delta UAV: Next Actions live ripple, 4-pillar Release Readiness, Evidence Drawer, Needs Re-run, Dependency Graph, Decision awaiting human approval, Release Gate and Audited Waiver form, and frozen Issue Evidence Pack" src="docs/images/demo-walkthrough.gif" width="900">
+<img alt="Animated 10-screen walkthrough of the Datum web UI on the fictional Example delta UAV: Next Actions live ripple, 4-pillar Release Readiness, Evidence Drawer, Needs Re-run, Dependency Graph, Requirements register with thresholds, Run Provenance, Decision awaiting human approval, Release Gate and Audited Waiver form, and frozen Issue Evidence Pack" src="docs/images/demo-walkthrough.gif" width="900">
 
-<sub>Eight-screen tour recorded directly from <code>datum serve</code> on the fictional <code>Example delta UAV</code> demo dataset (no mock-ups).</sub>
+<sub>Ten-screen tour recorded directly from `datum serve` on the fictional `Example delta UAV` demo dataset (`1024x640`, zero mock-ups).</sub>
 
 ### 1. Four-pillar Release Readiness & Evidence Drawer
 
 `/readiness` gathers every verification pillar onto one screen with segmented progress rails, inline margin bars, non-waivable `HARD GATE` badges, and always-visible "Turns green" guidance. Clicking any requirement opens a focus-trapped slide-over **Evidence Drawer** (`/readiness?req=M2`) showing failing checks and the vertical 4-stage Evidence Chain (`requirement -> analysis run -> input files -> issue`).
 
-<img alt="Slide-over Evidence Drawer on requirement M2 showing failing ground-effect checks and the vertical 4-stage Evidence Chain" src="docs/images/evidence-drawer.png" width="900">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/evidence-drawer-dark.webp">
+  <img alt="Slide-over Evidence Drawer on requirement M2 showing failing ground-effect checks and the vertical 4-stage Evidence Chain" src="docs/images/evidence-drawer-light.webp" width="900">
+</picture>
 
 <sub>Clicking any requirement opens its Evidence Drawer with exact failing checks and hash-verified provenance back to input files.</sub>
 
@@ -125,33 +136,94 @@ Full formal semantics and file schemas are in [docs/CONCEPTS.md](docs/CONCEPTS.m
 
 The home dashboard (`/`), Needs re-run (`/stale`), and Graph (`/graph`) explain what changed in plain sentences and show how one edited parameter or file propagates through the DAG before you run anything.
 
-<img alt="Next actions dashboard with 4-pillar readiness strip, live ripple hero showing Motor ESC and propeller mass changing from 2 kg to 2.14 kg, and prioritized work queue" src="docs/images/next-actions.png" width="900">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/next-actions-dark.webp">
+  <img alt="Next actions dashboard with 4-pillar readiness strip, live ripple hero showing Motor ESC and propeller mass changing from 2 kg to 2.14 kg, and prioritized work queue" src="docs/images/next-actions-light.webp" width="900">
+</picture>
 
 <sub>Next actions: one readiness sentence, compact 4-pillar strip, live change ripple with interactive "Try changing" preview, and prioritized work queue.</sub>
 
-| | |
-|---|---|
-| ![Needs re-run: plain-language staleness causes and Plan re-run controls](docs/images/needs-rerun.png) | ![Dependency graph with Mass and CG selected and amber stale edges](docs/images/dependency-graph.png) |
-| **Needs re-run (`/stale`):** plain-language causes, dry-run re-run plan, and Advanced input matrix | **Dependency graph (`/graph`):** interactive layered DAG with amber stale edges and node inspector |
-| ![Requirement detail with radial margin gauge and 4-stage evidence chain](docs/images/requirement-detail.png) | ![Trade compare: Issue A.2 side by side with Variant long_range](docs/images/trade-compare.png) |
-| **Requirement detail (`/requirements/R2`):** Met? / Why / Next summary, margin gauge, and evidence chain | **Compare (`/trade`):** two frozen issues or variants side by side against all requirements with deltas |
+<table>
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/needs-rerun-dark.webp">
+        <img alt="Needs re-run: plain-language staleness causes and Plan re-run controls" src="docs/images/needs-rerun-light.webp" width="440">
+      </picture><br>
+      <sub><b>Needs re-run (<code>/stale</code>):</b> plain-language causes, dry-run re-run plan, and Advanced input matrix</sub>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/dependency-graph-dark.webp">
+        <img alt="Dependency graph with Mass and CG selected, crisp node badges, and amber stale edges" src="docs/images/dependency-graph-light.webp" width="440">
+      </picture><br>
+      <sub><b>Dependency graph (<code>/graph</code>):</b> interactive layered DAG with amber stale edges and node inspector</sub>
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/requirements-list-dark.webp">
+        <img alt="Requirements register showing all 12 requirements with thresholds, margin bars, and slack" src="docs/images/requirements-list-light.webp" width="440">
+      </picture><br>
+      <sub><b>Requirements (<code>/requirements</code>):</b> every requirement with threshold, inline margin bar, slack, and status</sub>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/requirement-detail-dark.webp">
+        <img alt="Requirement detail with radial margin gauge and 4-stage evidence chain" src="docs/images/requirement-detail-light.webp" width="440">
+      </picture><br>
+      <sub><b>Requirement detail (<code>/requirements/R2</code>):</b> Met? / Why / Next summary, radial gauge, and evidence chain</sub>
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/run-provenance-dark.webp">
+        <img alt="Run provenance detail for mass_rollup-0003 showing inputs used vs current, SHA-256 file hashes, actor, command, outputs, and log" src="docs/images/run-provenance-light.webp" width="440">
+      </picture><br>
+      <sub><b>Run provenance (<code>/runs/mass_rollup-0003</code>):</b> exact inputs used vs current, file SHA-256 hashes, actor, command, outputs, and log</sub>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/trade-compare-dark.webp">
+        <img alt="Trade compare: Issue A.2 side by side with Variant long_range" src="docs/images/trade-compare-light.webp" width="440">
+      </picture><br>
+      <sub><b>Compare (<code>/trade</code>):</b> two frozen issues or variants side by side against all requirements with deltas</sub>
+    </td>
+  </tr>
+</table>
 
 ### 3. Human-only decisions, release gating & audited waivers
 
 Agents can propose changes and execute declared analyses, while people hold approval and release authority. Freezing an issue runs 4-pillar pre-checks and requires a structured, human-signed waiver (`W-xxxx.json`) acknowledging every active waivable blocker before permitting a waived release.
 
-| | |
-|---|---|
-| ![Decision D-0003 proposed by design-agent awaiting human approval](docs/images/decisions.png) | ![Freeze an issue showing 4-pillar pre-checks blocked and Audited Waiver form](docs/images/freeze-waiver.png) |
-| **Decisions (`/decisions/D-0003`):** agent proposal with driving evidence, predicted ripple, and human-only approval | **Freeze & waiver (`/issues/freeze`):** 4-pillar pre-checks and structured Audited Waiver form (`W-xxxx.json`) |
+<table>
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/decisions-dark.webp">
+        <img alt="Decision D-0003 proposed by design-agent awaiting human approval" src="docs/images/decisions-light.webp" width="440">
+      </picture><br>
+      <sub><b>Decisions (<code>/decisions/D-0003</code>):</b> agent proposal with driving evidence, predicted ripple, and human-only approval</sub>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/freeze-waiver-dark.webp">
+        <img alt="Freeze an issue showing 4-pillar pre-checks blocked and Audited Waiver form" src="docs/images/freeze-waiver-light.webp" width="440">
+      </picture><br>
+      <sub><b>Freeze &amp; waiver (<code>/issues/freeze</code>):</b> 4-pillar pre-checks and structured Audited Waiver form (<code>W-xxxx.json</code>)</sub>
+    </td>
+  </tr>
+</table>
 
 ### 4. Self-contained Issue Evidence Pack
 
 `datum issue pack A.2` (or **Evidence pack** on an issue page) renders one deterministic, offline HTML document laid out for A4 print/PDF—containing the cover and manifest SHA-256, 4-pillar readiness matrix, audited waiver table, per-requirement gauges and evidence chains, decision log, and hashed appendices.
 
-<img alt="Offline A4 Issue Evidence Pack cover for Example delta UAV Issue A.2 with manifest SHA-256 and pass/marginal/fail counters" src="docs/images/evidence-pack.png" width="760">
+<img alt="Offline A4 Issue Evidence Pack cover for Example delta UAV Issue A.2 with manifest SHA-256 and pass/marginal/fail counters" src="docs/images/evidence-pack.webp" width="760">
 
-<sub>Deterministic Issue Evidence Pack for frozen Issue <code>A.2</code> (zero external network assets; prints cleanly to PDF from any browser).</sub>
+<sub>Deterministic Issue Evidence Pack for frozen Issue `A.2` (zero external network assets; prints cleanly to PDF from any browser).</sub>
 
 ### 5. Language-agnostic run contract, adapters & verification importers
 
@@ -183,10 +255,22 @@ datum.record({"stall_speed_ms": vs})
 
 ## How it pairs with OpenTraveler
 
-[OpenTraveler](https://github.com/jeranaias/opentraveler) drafts routings, inspection plans, and 2D drawings from CAD and releases approved builds to the shop floor. **Datum is design to issue; OpenTraveler is issue to shop floor.**
+[OpenTraveler](https://github.com/jeranaias/opentraveler) ([site & live demo](https://jeranaias.github.io/opentraveler/)) drafts routings, inspection plans, 2D drawings, and collision-checked 3D assembly packages from CAD and releases approved builds to the shop floor. **Datum is design to issue; OpenTraveler is issue to shop floor.**
 
 - Datum freezes the hashed design configuration (`datum issue`) and ingests OpenTraveler assembly release gates (`ot_gates`, opened strictly read-only `mode=ro`) and shop-floor review findings (`ot_findings`) directly into the `Build & manufacturing` verification pillar.
-- Both web apps share dark/light theme tokens so they read as one engineering tool family.
+- Both web apps and GitHub Pages sites share one engineering visual language (matched light/dark tokens and drafting-sheet documentation) so the pair reads as one tool family.
+
+## Status and roadmap
+
+**Be clear before adopting:** Datum has not yet run a large multi-team production hardware programme; `datum serve` runs in local single-host mode (place behind an authenticating reverse proxy for shared access); and the bundled example (`examples/delta_uav/`) is fictional. Full measured baselines and limitations live in [docs/STATUS.md](docs/STATUS.md).
+
+| Area | Current state | Next / open work |
+|---|---|---|
+| Plain-file store & migration | YAML/JSON `.datum/` store (v1/v2), zero-loss `datum migrate`, rebuildable SQLite index | Team reverse-proxy auth & multi-approver release policies |
+| Staleness & runner | Pure-function scalar/vector/text/file/glob/order/upstream checks, `rerun --stale [--domain]` | Sensitivity sweeps & trade-space explorers over recorded runs |
+| 4-pillar readiness & waivers | Hard gates (`waivable: false`), immutable SHA-256 waivers, offline A4 Issue Evidence Pack | Direct issue-to-manufacturing hand-off package for OpenTraveler |
+| Adapters & importers | 5 output adapters (`json`, `csv`, `excel`, `openfoam`, `keyvalue`) + 4 importers (`model_physics`, `drawing_review`, `ot_gates`, `ot_findings`) | FEA margin summaries, CAD mass-property exports, test-rig telemetry logs |
+| Web UI, demo & MCP | 11-page React/TypeScript UI (light/dark, zero CDNs), static read-only browser demo, 7-tool stdio MCP | Additional live-graph filters & saved trade views |
 
 ## Documentation
 
@@ -196,28 +280,13 @@ datum.record({"stall_speed_ms": vs})
 | [docs/QUICKSTART.md](docs/QUICKSTART.md) | Clean-venv install, CLI reference, HTTP API reference, web UI setup |
 | [docs/CONCEPTS.md](docs/CONCEPTS.md) | Parameters, runs, staleness rules, requirements, evidence, decisions, 4-pillar gating & waivers |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module layout, plain-file store, adapters/importers, web UI, test suite map |
+| [docs/STATUS.md](docs/STATUS.md) | Measured baselines, test counts, and honest limitations |
 | [docs/MCP.md](docs/MCP.md) | Stdio JSON-RPC 2.0 MCP server and tool schemas |
+| [docs/images/README.md](docs/images/README.md) | Inventory of `1440x900` light/dark WebP captures and walkthrough GIF |
 | [examples/delta_uav/README.md](examples/delta_uav/README.md) | Runnable fictional 4-pillar delta UAV project (`demo.py` and `seed.py`) |
+| [CHANGELOG.md](CHANGELOG.md) & [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md) | Revision history and `v0.1.0` draft release notes |
 
-## Where it stands
+## Licensing & contributing
 
-**Implemented and verified today:**
-
-- Plain-file `.datum/` store (schema v1 and v2 compatible), strict Pydantic models, safe AST expression evaluator, and optional SQLite index.
-- Staleness engine (parameter tolerances, vectors, normalized text, input-file and `files_glob` SHA-256 hashing, artefact order, upstream propagation, baselines, unverified history) and dependency-ordered low-priority runner (`tolerate_exit_codes`).
-- 4-pillar release gating, non-waivable hard gates, immutable SHA-256 audited waivers, evidence-file staleness, 5 output adapters + 4 rich verification importers (`datum import`, `datum evidence import`).
-- 11-page local React/TypeScript web UI (`datum serve`, zero external CDNs), deterministic offline A4 Issue Evidence Pack (`datum issue pack`), static HTML report (`datum report`), and zero-dependency stdio MCP server (`datum mcp`).
-
-**Next:**
-
-- Direct issue-to-manufacturing hand-off package for OpenTraveler (parts, materials, revisions, and make/buy).
-- Additional domain packs and adapters (FEA margin summaries, CAD mass-property exports, test-rig telemetry logs).
-- Sensitivity sweeps and trade-space explorers over recorded runs.
-
-## Licensing
-
-Apache License 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). All direct dependencies use permissive licenses (MIT, BSD-3-Clause, Apache-2.0). The example project under `examples/delta_uav/` is fictional and describes no real product.
-
-## Contributing
-
-Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) before starting; run `pytest -q`, `ruff check .`, and `(cd web && npm run typecheck && npm run build)` before opening a PR.
+- **License:** Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). All direct dependencies use permissive licenses (MIT, BSD-3-Clause, Apache-2.0). The example project under `examples/delta_uav/` is fictional and describes no real product.
+- **Contributing:** Read [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md); run `pytest -q`, `ruff check src tests examples`, and `(cd web && npm run typecheck && npm run build && npm run build:demo)` before opening a PR.
