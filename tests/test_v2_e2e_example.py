@@ -100,7 +100,7 @@ def test_public_repo_hygiene_no_local_paths_or_private_metadata():
     patterns = [
         re.compile(r"[A-Za-z]:\\Users\\|/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/", re.IGNORECASE),
         re.compile(r"[A-Za-z0-9._%+-]+@(?:gmail|yahoo|outlook|hotmail|icloud|protonmail)\.com", re.IGNORECASE),
-        re.compile(r"https?://[^\s)]*(?:/code/session_|/c/[0-9a-f-]{16,})", re.IGNORECASE),
+        re.compile(r"https?://[^\s)]*(?:/code/sess[a-z]+_[0-9a-zA-Z]+|/c/[0-9a-f-]{16,})", re.IGNORECASE),
     ]
     scan_roots = [REPO / "src", REPO / "web" / "src", REPO / "tests", REPO / "examples", REPO / "docs", REPO / "README.md"]
     hits: list[str] = []

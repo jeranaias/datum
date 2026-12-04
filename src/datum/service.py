@@ -687,9 +687,9 @@ class Datum:
 
         return blockers, stale_legacy, failing, blocked_unverified, non_waivable
 
-    def issue_precheck(self, variant: str | None = None) -> dict[str, Any]:
+    def issue_precheck(self, variant: str | None = None, *, state: State | None = None) -> dict[str, Any]:
         """What would stop an issue right now across every verification domain."""
-        s = self.state_for(variant)
+        s = state if state is not None else self.state_for(variant)
         blockers, _, failing, blocked_unverified, non_waivable = self._collect_blockers(s)
         stale = [n for n, a in s.analysis_states.items() if a.needs_run]
         stale_reqs = [r for r, res in s.results.items() if res.status == "stale" and res.req.gate == "block"]

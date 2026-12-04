@@ -88,6 +88,11 @@ export function RerunButton({ analysis, label = "Plan re-run of stale analyses" 
   );
 }
 
+function lowerFirst(s: string): string {
+  if (!s || (s.length > 1 && s[1] === s[1].toUpperCase() && s[1] !== s[1].toLowerCase())) return s;
+  return s[0].toLowerCase() + s.slice(1);
+}
+
 export function Stale() {
   const { data, error } = useApi<StaleData>("/stale");
   const home = useApi<Home>("/home");
@@ -110,9 +115,9 @@ export function Stale() {
               <tr key={r.name}>
                 <td><Link to={`/analyses/${enc(r.name)}`} className="strong plain">{aLabel(L, r.name)}</Link> <span className="nm-id num">{r.name}</span></td>
                 <td><Word of="analysis" status={r.status} /></td>
-                <td className="muted">{r.status === "upstream" ? `Waiting on ${r.causes.map((c) => aLabel(L, c).toLowerCase()).join(", ")}.`
+                <td className="muted">{r.status === "upstream" ? `Waiting on ${r.causes.map((c) => lowerFirst(aLabel(L, c))).join(", ")}.`
                   : r.status === "baseline" ? (L?.analyses[r.name]?.baseline ?? ANALYSIS_WORD.baseline[1])
-                  : r.status === "stale" ? data.details.filter((d) => d.analysis === r.name && d.kind !== "upstream").slice(0, 2).map((d) => (d.kind === "file" || d.name.includes("/") || d.name.includes(".") ? `the ${fLabel(L, d.name)} changed` : `${pLabel(L, d.name)}: ${d.detail}`)).join("; ")
+                  : r.status === "stale" ? data.details.filter((d) => d.analysis === r.name && d.kind !== "upstream").slice(0, 2).map((d) => (d.kind === "order" ? `${d.name.split("/").pop()}: ${d.detail}` : d.kind === "file" ? `the ${fLabel(L, d.name)} changed` : `${pLabel(L, d.name)}: ${d.detail}`)).join("; ")
                   : ANALYSIS_WORD[r.status]?.[1] ?? ""}</td>
               </tr>
             ))}

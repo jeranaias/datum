@@ -186,7 +186,7 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
     @r.get("/readiness")
     def readiness(variant: str | None = None):
         s = svc.state_for(variant)
-        pre = svc.issue_precheck(variant)
+        pre = svc.issue_precheck(variant, state=s)
         return views.readiness(s, pre)
 
     @r.get("/waivers")

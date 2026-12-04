@@ -323,8 +323,8 @@ def issue(name: str = typer.Argument(..., help="Issue name to freeze, or 'preche
         from .api import work as _work
 
         d = _d()
-        pre = d.issue_precheck(variant)
         s = d.state_for(variant)
+        pre = d.issue_precheck(variant, state=s)
         rd = _views.readiness(s, pre)
         if as_json:
             typer.echo(json.dumps({**rd, "ok": pre["ok"]}, indent=2, default=str))
@@ -334,10 +334,7 @@ def issue(name: str = typer.Argument(..., help="Issue name to freeze, or 'preche
             p_rows = []
             for pl in rd["pillars"]:
                 c = pl["counts"]
-                n_blk = len(pre["by_domain"].get(pl["id"], {}).get("stale", [])) + len(
-                    pre["by_domain"].get(pl["id"], {}).get("failing", [])) + len(
-                    pre["by_domain"].get(pl["id"], {}).get("stale_requirements", [])) + len(
-                    pre["by_domain"].get(pl["id"], {}).get("blocked_unverified", []))
+                n_blk = pl.get("blockers", 0)
                 p_rows.append([
                     pl["label"], "READY" if pl["ok"] else "BLOCKED",
                     c["pass"], c["marginal"], c["fail"], c["stale"], c["unverified"], n_blk,
@@ -355,6 +352,19 @@ def issue(name: str = typer.Argument(..., help="Issue name to freeze, or 'preche
                         green = f"Re-run {b['id']}"
                     b_rows.append([b["id"], b["kind"], b["domain"], b["status"].upper(), waivable_s, green])
                 typer.echo(table(["blocker", "kind", "pillar", "status", "waivable", "what turns green"], b_rows))
+                n_nw = len(pre["non_waivable"])
+                n_w = len(pre["waivable_blockers"])
+                typer.echo("")
+                if n_nw:
+                    typer.echo(
+                        f"summary: {len(pre['blockers'])} blocker(s) ({n_w} waivable, {n_nw} non-waivable hard gate(s)); "
+                        f"close {', '.join(pre['non_waivable'])} before issuing"
+                    )
+                else:
+                    typer.echo(
+                        f"summary: {len(pre['blockers'])} waivable blocker(s), 0 non-waivable hard gates; "
+                        f"fix blockers or freeze with a human audited waiver (datum issue <NAME> --waive ...)"
+                    )
         if not pre["ok"]:
             raise typer.Exit(3)
         return

@@ -192,6 +192,8 @@ export interface PillarSummary {
 export interface ReadinessPillar {
   id: string; label: string; order: number; description: string; status: string; ok: boolean;
   counts: PillarCounts;
+  blocking_fail?: number;
+  blockers?: number;
   stale_analyses: { name: string; label: string; status: string; why: string[] }[];
   non_waivable: string[];
   requirements: ReqRow[];

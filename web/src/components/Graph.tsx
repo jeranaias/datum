@@ -18,6 +18,16 @@ const KIND_LABEL: Record<GraphNode["kind"], string> = {
   input: "input", file: "file", analysis: "analysis", output: "output", requirement: "requirement",
 };
 
+const NODE_STATUS: Record<string, string> = {
+  stale: "Stale",
+  upstream: "Upstream stale",
+  never_run: "Never run",
+  fail: "Not met",
+  marginal: "Marginal",
+  unverified: "Unknown",
+  baseline: "Baseline",
+};
+
 type NData = GraphNode & { selected?: boolean; dim?: boolean; compact?: boolean; wave?: number } & Record<string, unknown>;
 
 const DNode = memo(function DNode({ data }: NodeProps<Node<NData>>) {
@@ -31,7 +41,7 @@ const DNode = memo(function DNode({ data }: NodeProps<Node<NData>>) {
         <span className="gn-dot" />
         <span className="gn-kind">{KIND_LABEL[data.kind]}</span>
         {(data.kind === "analysis" || data.kind === "requirement") && data.status !== "ok" && data.status !== "pass" && (
-          <span className="gn-st">{statusLabel(data.status)}</span>
+          <span className="gn-st">{NODE_STATUS[data.status] ?? statusLabel(data.status)}</span>
         )}
       </div>
       <div className="gn-label">{data.label}</div>

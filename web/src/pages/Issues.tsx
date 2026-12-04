@@ -302,7 +302,7 @@ export function Freeze() {
                   <span className="faint small">Saved immutably as <code>W-xxxx.json</code> and hashed into the issue manifest</span>
                 </div>
                 <label className="field"><span>Waiver reason (required)</span>
-                  <textarea className="input" rows={3} value={waive} onChange={(e) => setWaive(e.target.value)} placeholder="e.g. Ground-taxi and static engine-run build only; remaining defects tracked for next release" /></label>
+                  <textarea className="input" rows={2} value={waive} onChange={(e) => setWaive(e.target.value)} placeholder="e.g. Ground-taxi and static engine-run build only; remaining defects tracked for next release" /></label>
                 <label className="field"><span>Operational scope</span>
                   <input className="input" value={waiveScope} onChange={(e) => setWaiveScope(e.target.value)} placeholder="e.g. Static ground test and taxi trials only (no flight)" /></label>
                 <label className="field"><span>Mitigation / compensating control</span>

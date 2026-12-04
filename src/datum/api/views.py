@@ -652,11 +652,19 @@ def readiness(s: State, precheck: dict[str, Any]) -> dict:
             if n in s.analyses
         ]
         ok = bool(info.get("ok", True))
-        if info.get("failing") or c.get("fail", 0) > 0:
+        blocking_fail = len(info.get("failing", []))
+        non_blocking_fail = max(0, c.get("fail", 0) - blocking_fail)
+        n_blockers = (
+            len(stale_analyses)
+            + blocking_fail
+            + len(info.get("stale_requirements", []))
+            + len(info.get("blocked_unverified", []))
+        )
+        if blocking_fail > 0:
             p_status = "fail"
-        elif stale_analyses or info.get("stale_requirements") or info.get("blocked_unverified"):
+        elif not ok or stale_analyses or info.get("stale_requirements") or info.get("blocked_unverified"):
             p_status = "stale"
-        elif c.get("marginal", 0) > 0:
+        elif c.get("marginal", 0) > 0 or non_blocking_fail > 0:
             p_status = "marginal"
         else:
             p_status = "pass"
@@ -668,6 +676,8 @@ def readiness(s: State, precheck: dict[str, Any]) -> dict:
             "status": p_status,
             "ok": ok,
             "counts": c,
+            "blocking_fail": blocking_fail,
+            "blockers": n_blockers,
             "stale_analyses": stale_analyses,
             "non_waivable": info.get("non_waivable", []),
             "requirements": dom_reqs,

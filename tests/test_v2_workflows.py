@@ -105,3 +105,53 @@ def test_decide_show_and_approve_ripple_and_atomicity(chain: Datum):
     # Neither parameter nor decision status was mutated
     assert chain.store.load_parameters()["a"].value == 2.5
     assert chain._decision(d_bad.id).status == "proposed"
+
+
+def test_readiness_non_blocking_warn_info_and_precheck_summary(tmp_path: Path):
+    fastapi = pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    assert fastapi is not None
+    from fastapi.testclient import TestClient
+
+    from datum.api.app import create_app
+
+    d = Datum.init(tmp_path, "Warn Gate Synth")
+    write_yaml(d.store.dir / "parameters.yaml", [
+        {"id": "mass_kg", "value": 10.0, "unit": "kg"},
+        {"id": "ref_ok", "value": 0},
+        {"id": "gates_checked", "value": 10},
+    ])
+    write_yaml(d.store.dir / "requirements.yaml", [
+        {"id": "MASS", "title": "Mass limit", "domain": "aircraft",
+         "expression": "mass_kg", "op": "<=", "threshold": 15.0, "unit": "kg"},
+        {"id": "ADVISORY", "title": "Reference benchmark", "domain": "aircraft",
+         "expression": "ref_ok", "op": ">=", "threshold": 1, "gate": "warn"},
+        {"id": "HARD_COV", "title": "All 12 gates checked", "domain": "build",
+         "expression": "gates_checked", "op": ">=", "threshold": 12, "waivable": False},
+    ])
+
+    c = TestClient(create_app(d.root, web_dist=False))
+    rd = c.get("/api/readiness").json()
+    ac = next(p for p in rd["pillars"] if p["id"] == "aircraft")
+    bld = next(p for p in rd["pillars"] if p["id"] == "build")
+    # Aircraft has 1 failing warn-only req, 0 blocking failures -> READY (ok=True, status != fail)
+    assert ac["ok"] is True
+    assert ac["blocking_fail"] == 0 and ac["blockers"] == 0
+    assert ac["status"] == "marginal"
+    # Build has 1 non-waivable blocking failure -> BLOCKED (status == fail)
+    assert bld["ok"] is False and bld["blocking_fail"] == 1 and bld["status"] == "fail"
+
+    # Home pillar strip agrees with readiness
+    home = c.get("/api/home").json()
+    ac_home = next(p for p in home["pillars"] if p["id"] == "aircraft")
+    assert ac_home["ok"] is True and ac_home["status"] == "marginal"
+
+    # CLI precheck prints explicit non-waivable hard gate summary
+    pre_txt = _cli(d.root, "issue", "precheck", code=3)
+    assert "non-waivable hard gate(s)" in pre_txt and "HARD_COV" in pre_txt
+
+    # Once HARD_COV passes, project is ready despite advisory warn failure
+    d.set_parameter("gates_checked", 12, PERSON)
+    pre_ok = _cli(d.root, "issue", "precheck", code=0)
+    assert "ready to issue" in pre_ok
+
