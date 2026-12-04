@@ -2,6 +2,7 @@
 
 Datum tracks a hardware design's key parameters, analysis runs, verification evidence, and decisions in plain files beside your code. Change one input and it flags every stale result and requirement across every verification pillar—and refuses to freeze an issue until a person verifies or waives the blockers.
 
+[![CI](https://github.com/jeranaias/datum/actions/workflows/ci.yml/badge.svg)](https://github.com/jeranaias/datum/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![Local-first: plain files](https://img.shields.io/badge/storage-plain%20YAML%20%26%20JSON-2d6a4f)
