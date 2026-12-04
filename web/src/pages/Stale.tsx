@@ -70,7 +70,11 @@ export function RerunButton({ analysis, label = "Plan re-run of stale analyses" 
                 <div key={p.name} className={`plan-step${p.manual ? " manual" : ""}`}>
                   <span className="ps-n num">{i + 1}</span>
                   <div className="ps-b">
-                    <div><b className="num">{p.name}</b> <Chip status={p.status} small /> {p.manual && <Tag tone="warn">manual: record by hand</Tag>}</div>
+                    <div>
+                      <b className="num">{p.name}</b> <Chip status={p.status} small />{" "}
+                      {p.collect && <Tag tone="accent">collect via {p.adapter ?? "adapter"}</Tag>}
+                      {p.manual && <Tag tone="warn">manual: record by hand</Tag>}
+                    </div>
                     {p.command && <code className="ps-cmd num">$ {p.command}</code>}
                     {p.why.length > 0 && <div className="ps-why faint">{p.why.join(" · ")}</div>}
                   </div>

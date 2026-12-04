@@ -225,7 +225,7 @@ export const useActing = () => useContext(ActingContext);
 export function HumanOnlyNote({ action }: { action: string }) {
   const a = useActing();
   if (a.human && !a.problem) {
-    return <div className="note ok"><b>Human-only.</b> {action} is recorded under <b>{a.name}</b>. Agents can propose but never {action.toLowerCase()}.</div>;
+    return <div className="note ok"><b>Human-only.</b> {action} is recorded under <b>{a.name}</b>. Agents can propose changes and run analyses, never approve decisions or freeze issues.</div>;
   }
   return (
     <div className="note err">

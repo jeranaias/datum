@@ -426,25 +426,51 @@ class Datum:
             self.store._write_json(self.store.run_file(res.run), res.run)
         return res
 
-    def rerun_plan(self, include_never_run: bool = True) -> list[str]:
+    def rerun_plan(self, include_never_run: bool = True, domain: str | None = None) -> list[str]:
         s = self.state()
-        return [n for n in s.order if s.analysis_states[n].is_stale
-                or (include_never_run and s.analysis_states[n].status == "never_run")]
+        eligible = {
+            n for n in s.order
+            if s.analysis_states[n].is_stale or (include_never_run and s.analysis_states[n].status == "never_run")
+        }
+        if not domain:
+            return [n for n in s.order if n in eligible]
+        dom_norm = domain.strip().lower()
+        wanted = {n for n in eligible if engine.analysis_domain(s.analyses[n]).lower() == dom_norm}
+        # Include stale/never-run upstream prerequisites so downstream runs always consume fresh outputs.
+        frontier = list(wanted)
+        while frontier:
+            cur = frontier.pop()
+            for u in engine.upstream(s.analyses[cur], s.params, s.analyses):
+                if u in eligible and u not in wanted:
+                    wanted.add(u)
+                    frontier.append(u)
+        return [n for n in s.order if n in wanted]
 
-    def rerun(self, actor: Actor, include_never_run: bool = True) -> list[RunResult]:
-        """Re-run stale analyses in dependency order, recomputing after each one."""
+    def rerun(self, actor: Actor, include_never_run: bool = True, domain: str | None = None) -> list[RunResult]:
+        """Re-run stale analyses in dependency order, recomputing after each one.
+
+        Analyses with a declared ``command`` are executed via :meth:`run`. Collector-only analyses
+        (no ``command``, but a declared ``reader``) are refreshed via :meth:`collect`. Truly manual
+        analyses (neither ``command`` nor ``reader``) are skipped cleanly.
+        """
         done: list[RunResult] = []
         attempted: set[str] = set()
         while True:
-            todo = [n for n in self.rerun_plan(include_never_run) if n not in attempted]
+            todo = [n for n in self.rerun_plan(include_never_run, domain=domain) if n not in attempted]
             if not todo:
                 return done
             name = todo[0]
             attempted.add(name)
             a = self._analysis(name)
-            if not a.command:
+            if a.command:
+                done.append(self.run(name, actor))
+            elif a.reader is not None:
+                project = self.store.load_project()
+                if not actor.is_person and not project.runner.allow_agent_runs:
+                    raise DatumError("this project does not allow agents to run analyses")
+                done.append(self.collect(name, actor))
+            else:
                 continue  # manual analyses need a person to record them
-            done.append(self.run(name, actor))
 
     # ----------------------------------------------------------------- decisions
     def propose(self, title: str, actor: Actor, change: str = "", rationale: str = "",
@@ -476,6 +502,16 @@ class Datum:
         d = self._decision(did)
         if d.status != "proposed":
             raise DatumError(f"{did} is already {d.status}")
+        # Validate every parameter change up front so approval is atomic (no partial register writes).
+        if d.set:
+            params = self.store.load_parameters()
+            for pid in d.set:
+                if pid not in params:
+                    raise DatumError(f"decision {did} sets unknown parameter {pid!r}")
+                if params[pid].owner != INPUT_OWNER:
+                    raise DatumError(
+                        f"decision {did} cannot set {pid!r}: it is owned by analysis {params[pid].owner!r}"
+                    )
         for pid, v in d.set.items():
             self.set_parameter(pid, v, actor, note=d.title, source=d.id)
         d.status, d.approved_by, d.approved_at, d.resolution_note = "approved", actor, now_iso(), note

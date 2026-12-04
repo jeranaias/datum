@@ -199,24 +199,28 @@ def run(analysis: str, echo: bool = typer.Option(False, "--echo", help="Show the
 @_guard
 def rerun(stale_only: bool = typer.Option(False, "--stale", help="Re-run stale and never-run analyses."),
           yes: bool = typer.Option(False, "--yes", "-y", help="Execute (default is a dry run)."),
-          skip_never_run: bool = typer.Option(False, "--skip-never-run", help="Only analyses with a stale run.")):
+          skip_never_run: bool = typer.Option(False, "--skip-never-run", help="Only analyses with a stale run."),
+          domain: Optional[str] = typer.Option(None, "--domain", "-d", help="Limit to a verification pillar/domain (plus stale upstreams).")):
     """Re-run stale analyses in dependency order. Dry run unless --yes."""
     if not stale_only:
         _fail("say what to re-run: --stale")
     d = _d()
-    plan = d.rerun_plan(include_never_run=not skip_never_run)
+    plan = d.rerun_plan(include_never_run=not skip_never_run, domain=domain)
     if not plan:
         typer.echo("nothing is stale")
         return
     s = d.state()
-    manual = [n for n in plan if not s.analyses[n].command]
+    collect = [n for n in plan if not s.analyses[n].command and s.analyses[n].reader is not None]
+    manual = [n for n in plan if not s.analyses[n].command and s.analyses[n].reader is None]
     typer.echo("plan (dependency order): " + " -> ".join(plan))
+    if collect:
+        typer.echo("collect (via adapter): " + ", ".join(collect))
     if manual:
         typer.echo("manual (record by hand): " + ", ".join(manual))
     if not yes:
         typer.echo("dry run: add --yes to execute")
         return
-    for res in d.rerun(_actor(), include_never_run=not skip_never_run):
+    for res in d.rerun(_actor(), include_never_run=not skip_never_run, domain=domain):
         typer.echo(f"  {res.run.id:<22} " + ", ".join(f"{k}={fmt(v)}" for k, v in res.run.outputs.items()))
         for w in res.warnings:
             typer.echo(f"    warning: {w}")
@@ -555,9 +559,48 @@ def decide_propose(title: str = typer.Option(..., "--title", "-t"), change: str 
 @_guard
 def decide_approve(decision: str, note: str = typer.Option("", "--note")):
     """Approve a decision and apply its parameter changes (human-only)."""
-    dec = _d().approve(decision, _actor(), note)
+    d = _d()
+    dec = d.approve(decision, _actor(), note)
     typer.echo(f"approved {dec.id} by {dec.approved_by.label() if dec.approved_by else '?'}"
                + (": set " + ", ".join(f"{k}={fmt(v)}" for k, v in dec.set.items()) if dec.set else ""))
+    if dec.set:
+        stale_now = d.rerun_plan(include_never_run=False)
+        if stale_now:
+            typer.echo(f"stale now: {', '.join(stale_now)} (run 'datum rerun --stale' to preview)")
+
+
+@decide_app.command("show")
+@_guard
+def decide_show(decision: str, as_json: bool = typer.Option(False, "--json", help="Machine-readable JSON output.")):
+    """Inspect a decision's rationale, evidence, parameter changes, and predicted staleness impact."""
+    from .api import views as _views
+
+    det = _views.decision_detail(_d().state(), decision)
+    if as_json:
+        typer.echo(json.dumps(det, indent=2, default=str))
+        return
+    typer.echo(f"{det['id']} [{det['status'].upper()}] {det['title']}")
+    typer.echo(f"proposed by: {det['proposed_by']['label']}  ({det['proposed_at'][:16]})")
+    if det["approved_by"]:
+        typer.echo(f"{det['status']} by: {det['approved_by']['label']}  ({(det['approved_at'] or '')[:16]})")
+    if det["change"]:
+        typer.echo(f"change:      {det['change']}")
+    if det["rationale"]:
+        typer.echo(f"rationale:   {det['rationale']}")
+    if det["resolution_note"]:
+        typer.echo(f"resolution:  {det['resolution_note']}")
+    if det["changes"]:
+        typer.echo("sets:")
+        for c in det["changes"]:
+            u = f" {c['unit']}" if c["unit"] else ""
+            typer.echo(f"  {c['param']}: {fmt(c['from'])} -> {fmt(c['to'])}{u}")
+    if det["evidence"]:
+        typer.echo("evidence:    " + ", ".join(det["evidence"]))
+    if det["impact"]:
+        verb = "made stale" if det["status"] == "approved" else "will become stale"
+        typer.echo(f"impact ({verb}): " + " -> ".join(det["impact"]))
+    if det.get("affected_requirements"):
+        typer.echo("requirements affected: " + ", ".join(det["affected_requirements"]))
 
 
 @decide_app.command("reject")

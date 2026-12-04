@@ -104,6 +104,7 @@ class IssueBody(BaseModel):
 class RerunBody(BaseModel):
     yes: bool = False
     include_never_run: bool = True
+    domain: str | None = None
 
 
 class SetBody(BaseModel):
@@ -242,8 +243,8 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
         return {**views.stale_matrix(s), "plan": views.rerun_plan(s)}
 
     @r.get("/rerun/plan")
-    def plan(include_never_run: bool = True):
-        return {"plan": views.rerun_plan(svc.state(), include_never_run)}
+    def plan(include_never_run: bool = True, domain: str | None = None):
+        return {"plan": views.rerun_plan(svc.state(), include_never_run, domain=domain)}
 
     @r.get("/decisions")
     def decisions():
@@ -283,9 +284,9 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
     @r.post("/rerun")
     def rerun(body: RerunBody, a: Actor = Depends(who)):
         if not body.yes:
-            return {"dry_run": True, "plan": views.rerun_plan(svc.state(), body.include_never_run)}
+            return {"dry_run": True, "plan": views.rerun_plan(svc.state(), body.include_never_run, domain=body.domain)}
         with _lock:
-            done = svc.rerun(a, include_never_run=body.include_never_run)
+            done = svc.rerun(a, include_never_run=body.include_never_run, domain=body.domain)
         s = svc.state()
         return {"dry_run": False, "runs": [views.run_summary(x.run, s) for x in done], "counts": views.counts(s)}
 

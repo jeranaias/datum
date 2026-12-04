@@ -123,7 +123,7 @@ export interface RunDetail extends Omit<RunSummary, "outputs"> {
 }
 
 export interface StaleCell { status: string; used: Value; current: Value; detail: string; kind: string; tolerance: string }
-export interface PlanItem { name: string; status: string; command: string | null; manual: boolean; why: string[] }
+export interface PlanItem { name: string; status: string; command: string | null; collect?: boolean; adapter?: string | null; manual: boolean; why: string[] }
 export interface StaleData {
   rows: { name: string; status: AnalysisStatus; causes: string[]; run: string | null }[];
   cols: { id: string; kind: "param" | "file"; unit: string; owner: string | null }[];
@@ -141,6 +141,7 @@ export interface RefLink { ref: string; kind: string; link: string | null; label
 export interface DecisionDetail extends DecisionSummary {
   change: string; rationale: string; resolution_note: string; evidence_links: RefLink[]; affected: RefLink[];
   changes: { param: string; to: Value; from: Value; unit: string; current: Value; downstream: string[] }[]; impact: string[];
+  affected_requirements?: string[];
 }
 
 export interface WaivedBlocker {
