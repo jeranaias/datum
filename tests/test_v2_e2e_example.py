@@ -4,9 +4,9 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import struct
 from pathlib import Path
 
-import pytest
 from typer.testing import CliRunner
 
 from datum.cli import app
@@ -95,16 +95,19 @@ def test_seed_script_runs_cleanly_in_temp(tmp_path: Path):
     assert all(p["counts"]["total"] >= 1 for p in pre["pillars"])
 
 
-def test_public_repo_hygiene_no_private_or_banned_terms():
-    """Verify Apache 2.0 public repo contains zero private programme names or banned terms."""
-    banned = re.compile(
-        r"([A-Za-z]:\\Users\\|/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|@(?:gmail|yahoo|outlook)\.com)",
-        re.IGNORECASE,
-    )
-    scan_roots = [REPO / "src", REPO / "web" / "src", REPO / "tests", REPO / "examples", REPO / "README.md"]
+def test_public_repo_hygiene_no_local_paths_or_private_metadata():
+    """Verify the public repo contains no local workstation paths, personal emails, session URLs, or image metadata."""
+    patterns = [
+        re.compile(r"[A-Za-z]:\\Users\\|/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/", re.IGNORECASE),
+        re.compile(r"[A-Za-z0-9._%+-]+@(?:gmail|yahoo|outlook|hotmail|icloud|protonmail)\.com", re.IGNORECASE),
+        re.compile(r"https?://[^\s)]*(?:/code/session_|/c/[0-9a-f-]{16,})", re.IGNORECASE),
+    ]
+    scan_roots = [REPO / "src", REPO / "web" / "src", REPO / "tests", REPO / "examples", REPO / "docs", REPO / "README.md"]
     hits: list[str] = []
     this_file = Path(__file__).resolve()
     for root in scan_roots:
+        if not root.exists():
+            continue
         paths = [root] if root.is_file() else [
             p for p in root.rglob("*")
             if p.is_file() and p.suffix in {".py", ".ts", ".tsx", ".css", ".json", ".yaml", ".yml", ".csv", ".md"}
@@ -114,6 +117,19 @@ def test_public_repo_hygiene_no_private_or_banned_terms():
             if p.resolve() == this_file:
                 continue
             text = p.read_text(encoding="utf-8", errors="ignore")
-            for m in banned.finditer(text):
-                hits.append(f"{p.relative_to(REPO)}: {m.group(0)!r}")
-    assert not hits, "Private/banned terms leaked into public repo:\n" + "\n".join(hits[:20])
+            for pat in patterns:
+                for m in pat.finditer(text):
+                    hits.append(f"{p.relative_to(REPO)}: {m.group(0)!r}")
+    # Also ensure tracked PNGs under docs/images/ carry no text/EXIF/time metadata chunks.
+    img_dir = REPO / "docs" / "images"
+    if img_dir.is_dir():
+        for png in sorted(img_dir.glob("*.png")):
+            data = png.read_bytes()
+            pos = 8
+            while pos + 8 <= len(data):
+                length, ctype = struct.unpack(">I4s", data[pos:pos + 8])
+                name = ctype.decode("latin1")
+                if name in {"tEXt", "iTXt", "zTXt", "eXIf", "tIME"}:
+                    hits.append(f"{png.relative_to(REPO)}: forbidden PNG chunk {name}")
+                pos += 12 + length
+    assert not hits, "Public repo hygiene violations:\n" + "\n".join(hits[:20])

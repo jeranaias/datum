@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from datum.model import Project, Waiver
+from datum.model import Project
 from datum.service import Datum
 from datum.store import DatumError, HumanOnly, sha256_bytes
 

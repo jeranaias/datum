@@ -6,7 +6,6 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-import yaml
 
 from datum.adapters import ADAPTERS, IMPORTERS, import_payload, read_all
 from datum.service import Datum
@@ -148,7 +147,7 @@ def test_ot_gates_sqlite_readonly_and_blocking_classification(tmp_path):
     checks[8].update(ok=False, severity="critical", findings=["Part A overlaps Part B by 0.5 mm", "Part C overlaps Part D"])
     checks[10].update(ok=False, severity="major", mode="warn", findings=["advisory only"])
     checks[11].update(ok=False, severity="major", waived=True, findings=["waived in OT"])
-    db = _make_ot_sqlite(tmp_path / "mfgr.sqlite3", checks)
+    _make_ot_sqlite(tmp_path / "mfgr.sqlite3", checks)
 
     st = _make_store(tmp_path)
     p = import_payload("ot_gates", st, "mfgr.sqlite3", options={"root": "A-MAIN"})

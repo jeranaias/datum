@@ -3,11 +3,10 @@ Copyright 2026 The Datum contributors
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
-It depends on third-party software distributed under their own licenses:
-pydantic (MIT), Typer (MIT), PyYAML (MIT), and optionally openpyxl (MIT) for
-the Excel adapter, FastAPI (MIT) and uvicorn (BSD-3-Clause) for `datum serve`,
-and React, Vite, @xyflow/react, @tanstack/react-table and @dagrejs/dagre (all
-MIT) in the web UI. None of their source code is committed in this repository.
+It depends on third-party software distributed under permissive licenses (MIT,
+BSD-3-Clause, Apache-2.0); see THIRD_PARTY_NOTICES.md for the full list. None of
+their source code is committed in this repository.
 
-The example project in examples/ is fictional. Its names, numbers and
-analyses are invented for demonstration and describe no real product.
+The example project in examples/delta_uav/ is fictional. Its names, numbers,
+analyses, and verification fixtures are invented for demonstration and describe
+no real product.

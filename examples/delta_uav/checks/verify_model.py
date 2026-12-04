@@ -6,7 +6,6 @@ Reads checks/model_physics.json, exits 1 when any physics assertion fails (toler
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
