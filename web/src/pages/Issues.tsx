@@ -303,12 +303,14 @@ export function Freeze() {
                 </div>
                 <label className="field"><span>Waiver reason (required)</span>
                   <textarea className="input" rows={2} value={waive} onChange={(e) => setWaive(e.target.value)} placeholder="e.g. Ground-taxi and static engine-run build only; remaining defects tracked for next release" /></label>
-                <label className="field"><span>Operational scope</span>
-                  <input className="input" value={waiveScope} onChange={(e) => setWaiveScope(e.target.value)} placeholder="e.g. Static ground test and taxi trials only (no flight)" /></label>
+                <div className="waive-grid-2">
+                  <label className="field"><span>Operational scope</span>
+                    <input className="input" value={waiveScope} onChange={(e) => setWaiveScope(e.target.value)} placeholder="e.g. Static ground test only" /></label>
+                  <label className="field"><span>Expiry date or milestone</span>
+                    <input className="input num" value={waiveExpires} onChange={(e) => setWaiveExpires(e.target.value)} placeholder="e.g. 2026-12-20" /></label>
+                </div>
                 <label className="field"><span>Mitigation / compensating control</span>
                   <input className="input" value={waiveMitigation} onChange={(e) => setWaiveMitigation(e.target.value)} placeholder="e.g. Manual QA checklist signed; flight blocked until all 4 pillars green" /></label>
-                <label className="field"><span>Expiry date or milestone</span>
-                  <input className="input num" value={waiveExpires} onChange={(e) => setWaiveExpires(e.target.value)} placeholder="e.g. 2026-12-20 or before first flight" /></label>
 
                 {blockers.length > 0 && (
                   <div className="waive-ack">

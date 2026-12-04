@@ -1,6 +1,6 @@
 // Interactive dependency graph: parameters -> analyses -> outputs -> requirements.
 // React Flow for pan/zoom/minimap, dagre for the layered layout.
-import React, { memo, useEffect, useMemo } from "react";
+import React, { memo, useEffect, useMemo, useRef } from "react";
 import dagre from "@dagrejs/dagre";
 import {
   Background, BackgroundVariant, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider,
@@ -125,9 +125,11 @@ function Inner({ graph, selected, onSelect, compact, focusKey, ripple }: Props) 
     for (const e of graph.edges) { if (e.source === selected) ids.add(e.target); if (e.target === selected) ids.add(e.source); }
     return [...ids].map((id) => ({ id }));
   }, [graph, selected, compact]);
+  const firstFit = useRef(true);
   useEffect(() => {
+    const dur = compact || firstFit.current ? 0 : 240;
     const t = setTimeout(async () => {
-      await rf.fitView({ padding: 0.14, duration: compact ? 0 : 300, maxZoom: 1.15, nodes: fitIds });
+      await rf.fitView({ padding: 0.14, duration: dur, maxZoom: 1.15, nodes: fitIds });
       // Whole-graph fit on a big project shrinks labels below legibility: hold a readable zoom
       // around the middle of the graph instead, and let the minimap carry the overview.
       if (!compact && !fitIds && rf.getZoom() < LEGIBLE) {
@@ -137,13 +139,14 @@ function Inner({ graph, selected, onSelect, compact, focusKey, ripple }: Props) 
         const focus = stale.length ? stale : ns;
         const cx = focus.reduce((a, n) => a + n.position.x + (n.width ?? 0) / 2, 0) / focus.length;
         const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-        rf.setCenter(Math.max(cx, Math.min(...xs) + 500), cy, { zoom: LEGIBLE, duration: 300 });
+        rf.setCenter(Math.max(cx, Math.min(...xs) + 500), cy, { zoom: LEGIBLE, duration: dur });
       }
+      firstFit.current = false;
     }, 30);
     return () => clearTimeout(t);
   }, [rf, focusKey, base, fitIds, compact]);
   return (
-    <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView minZoom={0.15} maxZoom={2.2}
+    <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView={!fitIds} minZoom={0.15} maxZoom={2.2}
       proOptions={{ hideAttribution: true }} nodesDraggable={false} nodesConnectable={false} elementsSelectable={!compact}
       panOnDrag={!compact} zoomOnScroll={!compact} zoomOnPinch={!compact} zoomOnDoubleClick={!compact} preventScrolling={!compact}
       onNodeClick={(_, n) => onSelect?.(n.data as unknown as NData)} onPaneClick={() => onSelect?.(null)}>
