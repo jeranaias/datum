@@ -15,54 +15,78 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            ci/constraints.txt
 
       - name: Generate synthetic demo dataset and Evidence Packs
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -c ci/constraints.txt -e ".[dev]"
           python web/scripts/export_demo_data.py
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            site/package-lock.json
 
-      - name: Build read-only web demo
+      - name: Install web demo dependencies
         working-directory: web
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build:demo
+        run: npm ci --no-audit --no-fund
 
-      - name: Install site dependencies & build site
+      - name: Install site dependencies & build site (includes read-only web demo)
         working-directory: site
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run build
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site/dist
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Check GitHub Pages configuration
+        id: pages-check
+        continue-on-error: true
+        uses: actions/configure-pages@v6
+
+      - name: Fail with setup instructions if Pages is not enabled
+        if: steps.pages-check.outcome != 'success'
+        run: |
+          {
+            echo "## GitHub Pages is not enabled for \`${GITHUB_REPOSITORY}\`"
+            echo ""
+            echo "The site artifact built cleanly, but deployment cannot proceed until GitHub Pages is configured to deploy from GitHub Actions."
+            echo ""
+            echo "**Fix:** Open https://github.com/${GITHUB_REPOSITORY}/settings/pages , set **Build and deployment -> Source** to **GitHub Actions**, save, and re-run this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=GitHub Pages not enabled::Site built cleanly, but GitHub Pages is not enabled (or not set to 'GitHub Actions' source). Enable it at https://github.com/${GITHUB_REPOSITORY}/settings/pages and re-run."
+          exit 1
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Weekly upstream-dependency check (Monday 06:17 UTC) to catch breaking releases early.
+    - cron: "17 6 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -11,7 +14,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
@@ -19,12 +22,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ci/constraints.txt
       - name: Install ruff
-        run: python -m pip install --upgrade pip "ruff==0.14.10"
+        run: python -m pip install -c ci/constraints.txt "ruff==0.14.10"
       - name: Run ruff check
         run: ruff check src tests examples web/scripts
 
@@ -38,17 +43,26 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         python-version: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      - name: Install Datum with dev dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          cache-dependency-path: |
+            pyproject.toml
+            ci/constraints.txt
+      - name: Install Datum with constrained dev dependencies
+        run: python -m pip install -c ci/constraints.txt -e ".[dev]"
       - name: Run pytest
-        run: pytest -v
+        run: pytest -v --junitxml=pytest-report.xml
+      - name: Upload pytest report on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pytest-report-${{ matrix.os }}-py${{ matrix.python-version }}
+          path: pytest-report.xml
+          retention-days: 14
+          if-no-files-found: ignore
       - name: Verify quickstart demo and seed dataset
         shell: bash
         run: |
@@ -61,8 +75,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -76,12 +90,47 @@ jobs:
           npm run typecheck
           npm run build:demo
           npm run build
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            ci/constraints.txt
       - name: Install Datum & run UI smoke tests against built web/dist
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install -c ci/constraints.txt -e ".[dev]"
+          pytest -v --junitxml=ui-smoke-report.xml tests/test_ui_smoke.py
+      - name: Upload UI smoke report on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-smoke-report
+          path: ui-smoke-report.xml
+          retention-days: 14
+          if-no-files-found: ignore
+
+  upstream-compat:
+    name: Upstream dependency check (unconstrained)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install latest allowed dependencies (no constraints file)
+        run: |
           python -m pip install -e ".[dev]"
-          pytest -v tests/test_ui_smoke.py
+          python -m pip freeze
+      - name: Run pytest against latest upstream dependencies
+        run: pytest -v --junitxml=upstream-pytest-report.xml
+      - name: Upload upstream test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: upstream-pytest-report
+          path: upstream-pytest-report.xml
+          retention-days: 14
+          if-no-files-found: ignore
