@@ -1,23 +1,55 @@
 name: Adapter or staleness issue
-description: Report a missed stale dependency, false stale flag, or adapter/importer parsing problem.
+description: Report a missed stale dependency, false stale flag, governance/provenance defect, or adapter/importer parsing problem.
 labels: [bug, accuracy]
 body:
   - type: markdown
     attributes:
       value: |
-        Attach only synthetic or non-proprietary input snippets. Never upload confidential or export-controlled files.
+        Attach only synthetic or non-proprietary input snippets. Never upload confidential, proprietary, or export-controlled files, secrets, or local host paths.
+        For security vulnerabilities (including authorization bypasses), use private reporting via the Security tab instead of a public issue.
+  - type: checkboxes
+    id: hygiene_confirm
+    attributes:
+      label: Confidentiality and data hygiene
+      options:
+        - label: I confirm this report contains only synthetic or anonymized snippets and no confidential, export-controlled, or private data, paths, or tokens.
+          required: true
   - type: dropdown
     id: area
     attributes:
       label: Component
-      options: [Staleness engine (parameter/file/order/upstream), Safe AST expression evaluator, Basic adapter (json/csv/excel/openfoam/keyvalue), Verification importer (model_physics/drawing_review/ot_gates/ot_findings)]
+      options:
+        - Staleness engine (parameter/file/order/upstream)
+        - Safe AST expression evaluator
+        - Basic adapter (json/csv/excel/openfoam/keyvalue)
+        - Verification importer (model_physics/drawing_review/ot_gates/ot_findings)
+        - Governance / Provenance (human-only boundary 403/MCP or manifest_sha256)
     validations:
       required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit or Datum version
+      description: Output of `git rev-parse --short HEAD` or `datum --version`.
+      placeholder: abc1234 or datum 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: analysis_id
+    attributes:
+      label: Analysis or requirement ID (if applicable)
+      placeholder: mass_rollup or R2
+  - type: input
+    id: run_path
+    attributes:
+      label: Run or artifact path (relative, anonymized)
+      description: Relative path under `.datum/` (for example `.datum/runs/<analysis>/<analysis>-0001.json`), with local filesystem prefixes removed.
+      placeholder: .datum/runs/mass_rollup/mass_rollup-0001.json
   - type: textarea
     id: input
     attributes:
       label: Minimal synthetic input
-      description: Paste a small anonymized `.datum/` snippet or sample output file that reproduces the issue.
+      description: Paste a small anonymized `.datum/` snippet or sample output file that reproduces the issue (redact absolute paths and real actor names).
     validations:
       required: true
   - type: textarea

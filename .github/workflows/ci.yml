@@ -20,10 +20,14 @@ jobs:
   lint:
     name: Lint (ruff)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -36,6 +40,8 @@ jobs:
   test:
     name: Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -43,8 +49,10 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         python-version: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -52,45 +60,68 @@ jobs:
             pyproject.toml
             ci/constraints.txt
       - name: Install Datum with constrained dev dependencies
-        run: python -m pip install -c ci/constraints.txt -e ".[dev]"
+        run: |
+          python -m pip install -c ci/constraints.txt -e ".[dev]"
+          python -m pip check
       - name: Run pytest
         run: pytest -v --junitxml=pytest-report.xml
+      - name: Record failure diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          echo "pytest failed; checking junitxml presence" >&2
+          ls -la pytest-report.xml 2>&1 || true
       - name: Upload pytest report on failure
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pytest-report-${{ matrix.os }}-py${{ matrix.python-version }}
           path: pytest-report.xml
           retention-days: 14
-          if-no-files-found: ignore
-      - name: Verify quickstart demo and seed dataset
+          if-no-files-found: warn
+      - name: Verify quickstart demo, seed gates, index, and migration
         shell: bash
         run: |
           python examples/delta_uav/demo.py
           python examples/delta_uav/seed.py --out "${RUNNER_TEMP}/datum-seed-ci"
           datum -C "${RUNNER_TEMP}/datum-seed-ci" status
+          set +e
+          datum -C "${RUNNER_TEMP}/datum-seed-ci" stale
+          stale_rc=$?
+          datum -C "${RUNNER_TEMP}/datum-seed-ci" issue precheck
+          precheck_rc=$?
+          set -e
+          [ "${stale_rc}" -eq 2 ] || { echo "Expected datum stale exit 2, got ${stale_rc}" >&2; exit 1; }
+          [ "${precheck_rc}" -eq 3 ] || { echo "Expected datum issue precheck exit 3, got ${precheck_rc}" >&2; exit 1; }
+          datum -C "${RUNNER_TEMP}/datum-seed-ci" index
+          datum -C "${RUNNER_TEMP}/datum-seed-ci" index
+          datum -C "${RUNNER_TEMP}/datum-seed-ci" migrate --dry-run
 
   web:
     name: Web UI build & smoke test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Install web dependencies
         working-directory: web
-        run: npm ci --no-audit --no-fund
-      - name: Typecheck & build web UI (production + read-only demo)
+        run: npm ci --no-fund
+      - name: Typecheck & build web UI (demo + production)
         working-directory: web
         run: |
           npm run typecheck
           npm run build:demo
           npm run build
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -100,24 +131,141 @@ jobs:
       - name: Install Datum & run UI smoke tests against built web/dist
         run: |
           python -m pip install -c ci/constraints.txt -e ".[dev]"
-          pytest -v --junitxml=ui-smoke-report.xml tests/test_ui_smoke.py
+          pytest -v -rs --junitxml=ui-smoke-report.xml tests/test_ui_smoke.py
+          python -c 'import xml.etree.ElementTree as ET; r = ET.parse("ui-smoke-report.xml").getroot(); s = r if r.tag == "testsuite" else r.find("testsuite"); assert int(s.attrib["tests"]) > 0 and int(s.attrib.get("skipped", 0)) == 0, s.attrib'
       - name: Upload UI smoke report on failure
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-smoke-report
           path: ui-smoke-report.xml
           retention-days: 14
-          if-no-files-found: ignore
+          if-no-files-found: warn
+
+  site:
+    name: Site & demo pipeline
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            ci/constraints.txt
+      - name: Export synthetic demo data & verify schema keys
+        run: |
+          python -m pip install -c ci/constraints.txt -e ".[dev]"
+          python web/scripts/export_demo_data.py
+          python -c '
+          import json
+          d = json.load(open("web/src/demoData.json", encoding="utf-8"))
+          required = ["/readiness", "/summary", "/stale", "/home", "/requirements", "/runs", "/decisions", "/issues"]
+          missing = [k for k in required if k not in d]
+          assert not missing, f"Missing keys in demoData.json: {missing}"
+          raw = json.dumps(d)
+          assert "/home/runner" not in raw and "/tmp/datum-demo-export-" not in raw, "Unsanitized temp path in demoData.json"
+          '
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            site/package-lock.json
+      - name: Install web demo dependencies
+        working-directory: web
+        run: npm ci --no-fund
+      - name: Install site dependencies, check scripts, & build Astro site
+        working-directory: site
+        run: |
+          npm ci --no-fund
+          node --check scripts/sync-docs.mjs
+          node --check scripts/sync-data.mjs
+          node --check scripts/build-demo.mjs
+          node --check scripts/og.mjs
+          npm run build
+      - name: Verify built site artifacts & clean-room outputs
+        run: |
+          test -f site/dist/index.html
+          test -f site/dist/demo/index.html
+          test -f site/dist/demo/app/index.html
+          test -f site/dist/demo/app/packs/A.1.html
+          test -f site/dist/demo/app/packs/A.2.html
+          python -c '
+          import json, pathlib
+          demo_status = json.loads(pathlib.Path("site/src/data/demo.json").read_text(encoding="utf-8"))
+          assert demo_status.get("built") is True, demo_status
+          for p in pathlib.Path("site/dist").rglob("*"):
+              if p.is_file() and p.suffix in {".html", ".json", ".js", ".css"}:
+                  txt = p.read_text(encoding="utf-8", errors="ignore")
+                  assert "/home/runner" not in txt and "/tmp/datum-demo-export-" not in txt, f"Path leak in {p}"
+          '
+
+  governance:
+    name: Governance boundary & MCP
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            ci/constraints.txt
+      - name: Install .[web,dev] & verify human-only governance + MCP tools
+        run: |
+          python -m pip install -c ci/constraints.txt -e ".[web,dev]"
+          pytest -v tests/test_api.py tests/test_mcp.py tests/test_v2_gating_waivers.py
+          python examples/delta_uav/seed.py --out "${RUNNER_TEMP}/datum-gov-ci"
+          python -c '
+          import os, subprocess, time, httpx
+          from datum.mcp import TOOLS, DatumMCPServer
+          root = os.path.join(os.environ["RUNNER_TEMP"], "datum-gov-ci")
+          names = [t["name"] for t in TOOLS]
+          assert len(names) == 7, names
+          srv = DatumMCPServer(root)
+          assert "pillars" in srv.call_tool("release_readiness")
+          proc = subprocess.Popen(["datum", "-C", root, "serve", "--host", "127.0.0.1", "--port", "18851"])
+          try:
+              for _ in range(40):
+                  try:
+                      if httpx.get("http://127.0.0.1:18851/api/me", timeout=1.0).status_code == 200:
+                          break
+                  except Exception:
+                      time.sleep(0.25)
+              r1 = httpx.post("http://127.0.0.1:18851/api/decisions/D-0003/approve", json={"note": "bot"}, headers={"X-Datum-Actor": "agent:ci:test"})
+              r2 = httpx.post("http://127.0.0.1:18851/api/issues", json={"name": "A.3"}, headers={"X-Datum-Actor": "agent:ci:test"})
+              assert r1.status_code == 403 and r2.status_code == 403, (r1.status_code, r2.status_code)
+          finally:
+              proc.terminate()
+              proc.wait(timeout=5)
+          '
 
   upstream-compat:
     name: Upstream dependency check (unconstrained)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install latest allowed dependencies (no constraints file)
@@ -128,9 +276,9 @@ jobs:
         run: pytest -v --junitxml=upstream-pytest-report.xml
       - name: Upload upstream test report on failure
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: upstream-pytest-report
           path: upstream-pytest-report.xml
           retention-days: 14
-          if-no-files-found: ignore
+          if-no-files-found: warn

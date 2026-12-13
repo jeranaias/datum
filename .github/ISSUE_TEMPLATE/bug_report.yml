@@ -1,17 +1,27 @@
 name: Bug report
-description: Something does not work as documented (CLI, staleness engine, API, web UI, MCP server, or Evidence Pack).
+description: Something does not work as documented (CLI, API, web UI, MCP server, Governance, Evidence Pack, or Migration).
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Security problems: please use private reporting (Security tab), not a public issue.
-        For a wrong staleness verdict or adapter/importer parsing bug, use the "Adapter or staleness issue" form.
+        **Security problems:** please use private reporting (`Security` tab -> `Report a vulnerability`), not a public issue.
+        **Staleness / adapter bugs:** for a wrong staleness verdict or adapter/importer parsing bug, use the "Adapter or staleness issue" form instead.
+        **Redaction:** `datum` run logs and Evidence Packs can include local filesystem paths and actor names. Redact private paths, host names, actor names, and tokens before pasting.
+  - type: checkboxes
+    id: scope_and_hygiene
+    attributes:
+      label: Scope and redaction confirmation
+      options:
+        - label: This is not a security vulnerability (security issues must be reported privately via the Security tab).
+          required: true
+        - label: I have redacted local paths, host names, tokens, and private/confidential data from all pasted logs and snippets.
+          required: true
   - type: textarea
     id: what
     attributes:
       label: What happened
-      description: What you did, what you expected, and what you got. Paste error messages as text.
+      description: What you did, what you expected, and what you got. Paste error messages as text (redact local paths, actor names, and secrets).
     validations:
       required: true
   - type: textarea
@@ -29,13 +39,25 @@ body:
     attributes:
       label: Commit or version
       description: Output of `git rev-parse --short HEAD` or `datum --version`.
+      placeholder: abc1234 or datum 0.1.0
+    validations:
+      required: true
   - type: dropdown
     id: surface
     attributes:
       label: Surface affected
-      options: [CLI, Staleness / Engine, Web UI / API, MCP server, Evidence Pack / Report, Migration (datum migrate), Other]
+      options:
+        - CLI
+        - Web UI / API
+        - MCP server
+        - Governance (decisions / waivers / issue freeze)
+        - Evidence Pack / Report
+        - Migration (datum migrate)
+        - Other
+    validations:
+      required: true
   - type: textarea
     id: env
     attributes:
       label: Environment
-      description: OS, Python version, and Node version (if web UI). Remove local paths, host names, and private data before posting.
+      description: OS, Python version, and Node version (if web UI). Do not paste environment dumps, tokens, local paths, host names, or private data.

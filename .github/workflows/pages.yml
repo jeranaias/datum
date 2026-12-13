@@ -10,8 +10,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -20,13 +18,16 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          persist-credentials: false
+          fetch-depth: 0
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -39,7 +40,7 @@ jobs:
           python -m pip install -c ci/constraints.txt -e ".[dev]"
           python web/scripts/export_demo_data.py
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -49,21 +50,46 @@ jobs:
 
       - name: Install web demo dependencies
         working-directory: web
-        run: npm ci --no-audit --no-fund
+        run: npm ci --no-fund
 
       - name: Install site dependencies & build site (includes read-only web demo)
         working-directory: site
         run: |
-          npm ci --no-audit --no-fund
+          npm ci --no-fund
           npm run build
 
-      - uses: actions/upload-pages-artifact@v5
+      - name: Verify built demo bundle, metadata, and zero path leaks
+        run: |
+          test -f site/dist/index.html
+          test -f site/dist/demo/index.html
+          test -f site/dist/demo/app/index.html
+          test -f site/dist/demo/app/packs/A.1.html
+          test -f site/dist/demo/app/packs/A.2.html
+          python -c '
+          import json, pathlib
+          demo_status = json.loads(pathlib.Path("site/src/data/demo.json").read_text(encoding="utf-8"))
+          assert demo_status.get("built") is True, demo_status
+          build_meta = json.loads(pathlib.Path("site/src/data/build.json").read_text(encoding="utf-8"))
+          commit = build_meta.get("commit", "")
+          assert commit and commit not in {"dev", "unknown"}, build_meta
+          for p in [pathlib.Path("web/src/demoData.json"), *pathlib.Path("site/dist").rglob("*")]:
+              if p.is_file() and p.suffix in {".html", ".json", ".js", ".css"}:
+                  txt = p.read_text(encoding="utf-8", errors="ignore")
+                  assert "/home/runner" not in txt and "/tmp/datum-demo-export-" not in txt, f"Path leak in {p}"
+          '
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site/dist
 
   deploy:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     timeout-minutes: 10
     environment:
       name: github-pages
@@ -71,22 +97,29 @@ jobs:
     steps:
       - name: Check GitHub Pages configuration
         id: pages-check
-        continue-on-error: true
-        uses: actions/configure-pages@v6
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
-      - name: Fail with setup instructions if Pages is not enabled
-        if: steps.pages-check.outcome != 'success'
+      - name: Record Pages setup hint on configure-pages failure
+        if: failure() && steps.pages-check.outcome == 'failure'
+        env:
+          REPO_SLUG: ${{ github.repository }}
         run: |
           {
-            echo "## GitHub Pages is not enabled for \`${GITHUB_REPOSITORY}\`"
+            echo "## GitHub Pages configuration failed for \`${REPO_SLUG}\`"
             echo ""
-            echo "The site artifact built cleanly, but deployment cannot proceed until GitHub Pages is configured to deploy from GitHub Actions."
-            echo ""
-            echo "**Fix:** Open https://github.com/${GITHUB_REPOSITORY}/settings/pages , set **Build and deployment -> Source** to **GitHub Actions**, save, and re-run this workflow."
+            echo "Inspect the \`Check GitHub Pages configuration\` step output for the underlying API/permission error."
+            echo "If GitHub Pages is not enabled yet, open https://github.com/${REPO_SLUG}/settings/pages and set **Build and deployment -> Source** to **GitHub Actions**."
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::error title=GitHub Pages not enabled::Site built cleanly, but GitHub Pages is not enabled (or not set to 'GitHub Actions' source). Enable it at https://github.com/${GITHUB_REPOSITORY}/settings/pages and re-run."
-          exit 1
+
+      - name: Verify Pages base_path matches Astro site base
+        env:
+          PAGES_BASE_PATH: ${{ steps.pages-check.outputs.base_path }}
+        run: |
+          if [ -n "${PAGES_BASE_PATH}" ] && [ "${PAGES_BASE_PATH}" != "/datum" ]; then
+            echo "Configured GitHub Pages base_path '${PAGES_BASE_PATH}' diverges from Astro base '/datum'." >&2
+            exit 1
+          fi
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
