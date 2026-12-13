@@ -78,7 +78,11 @@ def _parse_physics_check_v1(data: dict[str, Any], options: dict[str, Any]) -> tu
             "expected_label": "expected",
             "output": out_key,
         })
-    n_fail = int(data["n_fail"]) if isinstance(data.get("n_fail"), int) else total_fail
+    reported_fail = int(data["n_fail"]) if isinstance(data.get("n_fail"), int) else total_fail
+    # REM-DAT-0054: a reported n_fail must never lower the computed failure count,
+    # otherwise a red run can publish a green (zero-failure) metric while
+    # failures[] is non-empty.  Take the conservative maximum.
+    n_fail = max(reported_fail, total_fail, len(failures))
     outputs: dict[str, Any] = {
         **metrics,
         "sim_ixz_sign_failures": ixz_fail,
@@ -248,8 +252,11 @@ def _parse_model_check(data: dict[str, Any], options: dict[str, Any]) -> tuple[d
             "output": "sim_model_check_failures",
         })
     reported_fail = int(data["n_fail"]) if isinstance(data.get("n_fail"), int) else n_fail
+    # REM-DAT-0054: never let a reported n_fail understate the failing items;
+    # publish the conservative maximum of reported, computed and failures[].
+    published_fail = max(reported_fail, n_fail, len(failures))
     outputs = {
-        "sim_model_check_failures": reported_fail,
+        "sim_model_check_failures": published_fail,
         "sim_model_check_items": len(items),
     }
     notes = f"model_check: {len(items) - reported_fail}/{len(items)} derivatives within tolerance"
