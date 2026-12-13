@@ -379,7 +379,8 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
     def record_result(name: str, body: RecordBody, a: Actor = Depends(who)):
         data = None
         if body.file_b64:
-            if len(body.file_b64) > MAX_UPLOAD:
+            max_b64_len = (MAX_UPLOAD * 4) // 3 + 4
+            if len(body.file_b64) > max_b64_len:
                 raise HTTPException(413, "result file is larger than 25 MB; record it with `datum record` instead")
             import base64
             import binascii

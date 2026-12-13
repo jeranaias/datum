@@ -309,12 +309,12 @@ class RunContract(BaseModel):
             text = v.strip()
             if not text:
                 return None
-            if text.startswith("person:"):
+            if text.lower().startswith("person:"):
                 raise ValueError(
                     "a datum.run.json actor may not claim person provenance; "
                     "declare 'agent:<name>' or omit the actor so the caller is stamped"
                 )
-            return text if text.startswith("agent:") else f"agent:{text}"
+            return text if text.lower().startswith("agent:") else f"agent:{text}"
         if isinstance(v, dict):
             kind = str(v.get("kind") or "agent").strip().lower()
             if kind != "agent":

@@ -87,7 +87,7 @@ def _graph(s: "State") -> str:
         if n not in s.analyses:
             continue
         ups = upstream(s.analyses[n], s.params, s.analyses)
-        depth[n] = 1 + max((depth[u] for u in ups), default=0)
+        depth[n] = 1 + max((depth.get(u, 0) for u in ups), default=0)
     inputs = sorted({pid for a in s.analyses.values() for pid in a.consumes
                      if pid in s.params and s.params[pid].owner == INPUT_OWNER})
     files = sorted({f for a in s.analyses.values() for f in a.files})
@@ -98,7 +98,8 @@ def _graph(s: "State") -> str:
                                                    + [("f:" + f, f.split("/")[-1], "file") for f in files]}
     for n in s.order:
         if n in depth:
-            cols.setdefault(depth[n], []).append(("a:" + n, n, s.analysis_states[n].status))
+            st_n = s.analysis_states.get(n)
+            cols.setdefault(depth[n], []).append(("a:" + n, n, st_n.status if st_n is not None else "never_run"))
     cols[ncols - 1] = [("r:" + r, r, res.status) for r, res in s.results.items()]
     colw, rowh, nodew, nodeh = 210, 34, 170, 24
     height = max(len(v) for v in cols.values()) * rowh + 30 if cols else 60

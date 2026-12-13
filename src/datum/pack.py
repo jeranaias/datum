@@ -104,7 +104,7 @@ class Frozen:
                 self.runs[analysis] = r
         self._req_val_cache: dict[tuple[str, str], float | None] = {}
         self._thr_cache: dict[tuple[str, str], float | None] = {}
-        self._slack_cache: dict[tuple[str, str], float | None] = {}
+        self._slack_cache: dict[tuple[str, str, float], float | None] = {}
 
     def value(self, pid: str, issue: Issue | None = None) -> Any:
         i = issue or self.i
@@ -153,7 +153,7 @@ class Frozen:
     def slack(self, q: Requirement, value: float | None) -> float | None:
         if value is None or q.op in ("==", "!="):
             return None
-        key = (q.id, self.i.name)
+        key = (q.id, self.i.name, float(value))
         if key in self._slack_cache:
             return self._slack_cache[key]
         t = self.thr(q)
