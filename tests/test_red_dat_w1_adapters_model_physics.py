@@ -21,7 +21,7 @@ from typing import Any
 import pytest
 
 from datum.adapters.model_physics import import_data, read
-from datum.store import DatumError, Store
+from datum.store import Store
 
 
 # ---------------------------------------------------------------------------

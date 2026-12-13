@@ -18,7 +18,6 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-import pytest
 
 from datum.adapters import ot_gates
 from datum.store import sha256_file

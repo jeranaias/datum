@@ -13,7 +13,7 @@ REM-DAT-0157: RunContract lacks explicit ``files``, ``variant``, and
 
 import pytest
 
-from datum.model import Actor, RunContract
+from datum.model import RunContract
 
 
 # ---------------------------------------------------------------------------

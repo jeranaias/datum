@@ -5,7 +5,6 @@ _requirement() must only include issues up to and including A.1.  If A.2 (or
 any later issue) exists in the store, its rows must never appear in A.1's pack.
 """
 
-import datetime as dt
 import re
 
 import pytest
@@ -19,7 +18,6 @@ from datum.model import (
     Project,
     Requirement,
     Run,
-    Tolerance,
 )
 from datum.pack import Frozen, render
 
@@ -169,10 +167,9 @@ class TestFrozenHistoryFiltering:
 
     def test_frozen_history_excludes_future_issues(self, two_issue_state):
         """Frozen(s, A.1).history_chart points must not include A.2."""
-        from datum.pack import Frozen
 
         issue_a1 = next(i for i in two_issue_state.issues if i.name == "A.1")
-        f = Frozen(two_issue_state, issue_a1)
+        Frozen(two_issue_state, issue_a1)
 
         # The history chart iterates over f.s.issues; after the fix it should
         # only include issues whose time <= issue_a1.time.
@@ -251,7 +248,6 @@ class TestFrozenHistoryFiltering:
 
     def test_frozen_req_value_uses_own_issue_not_future(self, two_issue_state):
         """Frozen.req_value() for A.1 must return A.1's value, not A.2's."""
-        from datum.pack import Frozen
 
         issue_a1 = next(i for i in two_issue_state.issues if i.name == "A.1")
         f = Frozen(two_issue_state, issue_a1)
@@ -267,7 +263,6 @@ class TestFrozenHistoryFiltering:
     def test_frozen_decisions_excludes_future_decisions(self, two_issue_state):
         """Frozen.decisions() must not include decisions proposed after the issue."""
         from datum.model import Decision
-        from datum.pack import Frozen
 
         # Add a decision proposed after A.1 but before A.2
         future_decision = Decision(

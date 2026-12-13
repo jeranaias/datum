@@ -263,7 +263,7 @@ def req(domain: Optional[str] = typer.Option(None, "--domain", "-d", help="Filte
         if dom_filter and dom.lower() != dom_filter:
             continue
         shown.append((rid, r))
-        runs = ", ".join(sorted({x.run for x in r.sources if x.run}) + [e.id for e in r.evidence]) or "-"
+        runs = ", ".join(sorted({x.run for x in r.sources if x.run} | {e.id for e in r.evidence})) or "-"
         rows.append([rid, dom, r.req.title, r.req.describe(), fmt(r.value), fmt(r.slack), r.status.upper(), runs])
     typer.echo(table(["id", "pillar", "title", "requirement", "value", "slack", "status", "evidence"], rows))
     notes = [(rid, r.detail) for rid, r in shown if r.detail and r.status in ("stale", "unverified")]
@@ -511,11 +511,28 @@ def variant(name: Optional[str] = typer.Argument(None, help="Variant to make act
             typer.echo(("* " if v == p.active_variant else "  ") + v)
 
 
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
 @app.command()
 @_guard
 def serve(port: int = typer.Option(8851, "--port", "-p"), host: str = typer.Option("127.0.0.1", "--host"),
-          web_dist: Optional[Path] = typer.Option(None, "--web-dist", help="Built web UI folder (default: web/dist).")):
+          web_dist: Optional[Path] = typer.Option(None, "--web-dist", help="Built web UI folder (default: web/dist)."),
+          allow_remote: bool = typer.Option(False, "--allow-remote",
+                                            help="Allow binding to a non-loopback address (unsafe without an authenticating reverse proxy).")):
     """Serve the web UI and JSON API (needs the web extra: pip install "datum[web]")."""
+    norm_host = host.strip().lower().strip("[]")
+    if norm_host not in _LOOPBACK_HOSTS:
+        if not allow_remote:
+            _fail(
+                f"refusing to bind non-loopback host {host!r} without --allow-remote "
+                "(X-Datum-Actor is unauthenticated; place Datum behind an authenticating reverse proxy)"
+            )
+        typer.echo(
+            f"WARNING: serving non-loopback host {host} without built-in authentication; "
+            "X-Datum-Actor is self-asserted and requires an authenticating reverse proxy.",
+            err=True,
+        )
     try:
         import uvicorn
 
@@ -538,8 +555,8 @@ def mcp():
     from .mcp import serve_stdio
 
     a = _actor()
-    if a.is_person and not _opts["actor"]:
-        a = Actor(kind="agent", name="mcp-agent", model="mcp")
+    if a.is_person:
+        a = Actor(kind="agent", name=a.name or "mcp-agent", model="mcp")
     serve_stdio(root=_d().root, actor=a)
 
 
