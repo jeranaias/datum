@@ -226,7 +226,7 @@ export function formatQuantity(v: Value | undefined, unit = "", opts?: QuantityF
   const ul = u.toLowerCase();
   if ((ul === "fraction" || ul === "ratio") && Math.abs(v) < 10) return formatPct(v * 100, nearThreshold);
   if (ul === "%" || ul === "percent" || ul === "pct") return formatPct(v, nearThreshold);
-  if (Object.hasOwn(CURRENCY, ul)) {
+  if (Object.prototype.hasOwnProperty.call(CURRENCY, ul)) {
     const a = Math.abs(v);
     const body =
       Number.isInteger(v) && !nearThreshold
