@@ -249,14 +249,18 @@ def _remap(metrics: dict[str, Any], failures: list[dict[str, Any]], mapping: dic
     sel_to_param: dict[str, str] = {}
     for pid, sel in mapping.items():
         if sel not in metrics:
-            raise KeyError(f"drawing_review metric {sel!r} not available (have: {', '.join(sorted(metrics))})")
+            raise DatumError(f"drawing_review metric {sel!r} not available (have: {', '.join(sorted(metrics))})")
         outputs[pid] = metrics[sel]
         sel_to_param[sel] = pid
     out_fails = []
     for f in failures:
         nf = dict(f)
-        if nf.get("output") in sel_to_param:
-            nf["output"] = sel_to_param[nf["output"]]
+        sel = nf.get("output")
+        if sel in sel_to_param:
+            nf["output"] = sel_to_param[sel]
+        elif sel in metrics:
+            # Unmapped selector: never leak a raw selector into failure attribution.
+            nf["output"] = ""
         out_fails.append(nf)
     return outputs, out_fails
 
@@ -273,5 +277,5 @@ def import_data(store, source: str | list[str], mapping: dict[str, str], options
 def read(path: str | Path, selector: str, **options: Any) -> Any:
     metrics, _, _ = _parse_path(Path(path), options)
     if selector not in metrics:
-        raise KeyError(f"drawing_review metric {selector!r} not found (have: {', '.join(sorted(metrics))})")
+        raise DatumError(f"drawing_review metric {selector!r} not found (have: {', '.join(sorted(metrics))})")
     return metrics[selector]
