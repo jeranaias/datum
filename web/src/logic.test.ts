@@ -294,6 +294,10 @@ describe("DAG graph indexing, ripple, pillar geometry & security helpers", () =>
 
     assert.equal(sumReqCounts({ pass: 11, marginal: 1 }), 12);
 
+    const nullPart = partitionFreezeBlockers(null);
+    assert.equal(nullPart.contractValid, false);
+    assert.equal(nullPart.hardLocked, true);
+
     const malformed = { variant: "base", ok: false } as unknown as Precheck;
     const malPart = partitionFreezeBlockers(malformed);
     assert.equal(malPart.contractValid, false);

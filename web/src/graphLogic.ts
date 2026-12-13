@@ -293,7 +293,7 @@ export function partitionFreezeBlockers(
   hardLocked: boolean;
 } {
   if (!pre) {
-    return { contractValid: false, nonWaivable: [], waivableBlockers: [], hardLocked: false };
+    return { contractValid: false, nonWaivable: [], waivableBlockers: [], hardLocked: true };
   }
   if (!Array.isArray(pre.non_waivable)) {
     return {
