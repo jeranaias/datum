@@ -1,7 +1,6 @@
 """Regression tests verifying verified cross-model audit fixes on Datum Wave 3."""
 from __future__ import annotations
 
-import base64
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -14,7 +13,6 @@ from datum.model import Requirement, RunContract
 from datum.pack import Frozen
 from datum.report import _graph
 from datum.service import Datum, State
-from datum.store import Store
 
 
 def test_frozen_slack_cache_includes_value() -> None:
