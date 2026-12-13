@@ -1,0 +1,527 @@
+{
+  "$defs": {
+    "ArtifactDigest": {
+      "additionalProperties": false,
+      "description": "Provenance-bound file digest (`exists_verified` pinned to True in JSON Schema).",
+      "properties": {
+        "rel_path": {
+          "maxLength": 240,
+          "minLength": 1,
+          "pattern": "^(?:\\.[A-Za-z0-9_-]|[A-Za-z0-9_-])(?:[A-Za-z0-9_-]|\\.[A-Za-z0-9_-])*(?:/(?:\\.[A-Za-z0-9_-]|[A-Za-z0-9_-])(?:[A-Za-z0-9_-]|\\.[A-Za-z0-9_-])*)*$",
+          "title": "Rel Path",
+          "type": "string"
+        },
+        "sha256": {
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size_bytes": {
+          "minimum": 0,
+          "title": "Size Bytes",
+          "type": "integer"
+        },
+        "role": {
+          "enum": [
+            "input",
+            "output",
+            "drawing",
+            "step",
+            "3mf",
+            "sqlite_db",
+            "sqlite_wal",
+            "sqlite_shm",
+            "report"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "exists_verified": {
+          "const": true,
+          "title": "Exists Verified",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "rel_path",
+        "sha256",
+        "size_bytes",
+        "role",
+        "exists_verified"
+      ],
+      "title": "ArtifactDigest",
+      "type": "object"
+    },
+    "BilateralTolerance": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "bilateral",
+          "default": "bilateral",
+          "title": "Mode",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "mm",
+            "in",
+            "deg",
+            "kg",
+            "g",
+            "N",
+            "W",
+            "min",
+            "s",
+            "ea",
+            "dimensionless"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "plus": {
+          "minimum": 0.0,
+          "title": "Plus",
+          "type": "number"
+        },
+        "minus": {
+          "minimum": 0.0,
+          "title": "Minus",
+          "type": "number"
+        }
+      },
+      "required": [
+        "unit",
+        "plus",
+        "minus"
+      ],
+      "title": "BilateralTolerance",
+      "type": "object"
+    },
+    "HumanSignoffBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "handoff_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "title": "Handoff Id",
+          "type": "string"
+        },
+        "signer": {
+          "$ref": "#/$defs/PersonActor"
+        },
+        "role": {
+          "const": "approver",
+          "title": "Role",
+          "type": "string"
+        },
+        "auth_context": {
+          "default": "proxy_sso",
+          "enum": [
+            "proxy_sso",
+            "hardware_token",
+            "interactive_tty"
+          ],
+          "title": "Auth Context",
+          "type": "string"
+        },
+        "signed_at_utc": {
+          "format": "date-time",
+          "title": "Signed At Utc",
+          "type": "string"
+        },
+        "valid_until_utc": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Valid Until Utc"
+        },
+        "revoked_at_utc": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Revoked At Utc"
+        },
+        "payload_sha256": {
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Payload Sha256",
+          "type": "string"
+        },
+        "waiver_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._-]{1,64}$",
+            "type": "string"
+          },
+          "title": "Waiver Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "handoff_id",
+        "signer",
+        "role",
+        "signed_at_utc",
+        "payload_sha256"
+      ],
+      "title": "HumanSignoffBinding",
+      "type": "object"
+    },
+    "PersonActor": {
+      "additionalProperties": false,
+      "description": "Human actor verified via authenticated middleware/SSO or interactive CLI TTY.",
+      "properties": {
+        "kind": {
+          "const": "person",
+          "default": "person",
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "verified_via": {
+          "enum": [
+            "proxy_header",
+            "cli_os_user",
+            "explicit_api_token"
+          ],
+          "title": "Verified Via",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "verified_via"
+      ],
+      "title": "PersonActor",
+      "type": "object"
+    },
+    "PrintFrameSpec": {
+      "additionalProperties": false,
+      "description": "Aligns Y-up/m GLB vs Z-up/mm STEP/OpenTraveler/Alembic frame and overhang gates.",
+      "properties": {
+        "unit": {
+          "const": "millimeter",
+          "default": "millimeter",
+          "title": "Unit",
+          "type": "string"
+        },
+        "axis_frame": {
+          "const": "z_up_right_handed",
+          "default": "z_up_right_handed",
+          "title": "Axis Frame",
+          "type": "string"
+        },
+        "origin_convention": {
+          "const": "xy_centered_min_z_zero",
+          "default": "xy_centered_min_z_zero",
+          "title": "Origin Convention",
+          "type": "string"
+        },
+        "ot_namespace": {
+          "const": "urn:opentraveler:print-settings:1",
+          "default": "urn:opentraveler:print-settings:1",
+          "title": "Ot Namespace",
+          "type": "string"
+        },
+        "slicer_project_settings_mode": {
+          "default": "hydrate_from_profile",
+          "enum": [
+            "hydrate_from_profile",
+            "embedded_present"
+          ],
+          "title": "Slicer Project Settings Mode",
+          "type": "string"
+        },
+        "overhang_check_angle_deg": {
+          "default": 45.0,
+          "maximum": 60.0,
+          "minimum": 15.0,
+          "title": "Overhang Check Angle Deg",
+          "type": "number"
+        },
+        "slicer_support_angle_deg": {
+          "default": 45.0,
+          "maximum": 60.0,
+          "minimum": 15.0,
+          "title": "Slicer Support Angle Deg",
+          "type": "number"
+        }
+      },
+      "title": "PrintFrameSpec",
+      "type": "object"
+    },
+    "SymmetricTolerance": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "symmetric",
+          "default": "symmetric",
+          "title": "Mode",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "mm",
+            "in",
+            "deg",
+            "kg",
+            "g",
+            "N",
+            "W",
+            "min",
+            "s",
+            "ea",
+            "dimensionless"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "abs": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Abs"
+        },
+        "rel": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rel"
+        }
+      },
+      "required": [
+        "unit"
+      ],
+      "title": "SymmetricTolerance",
+      "type": "object"
+    },
+    "TextTolerance": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "text",
+          "default": "text",
+          "title": "Mode",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "mm",
+            "in",
+            "deg",
+            "kg",
+            "g",
+            "N",
+            "W",
+            "min",
+            "s",
+            "ea",
+            "dimensionless"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 240,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "unit",
+        "text"
+      ],
+      "title": "TextTolerance",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "ManufacturingHandoff v1: Datum Frozen Issue -> OpenTraveler / QuotePro / Alembic.",
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "handoff_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]{1,64}$",
+      "title": "Handoff Id",
+      "type": "string"
+    },
+    "datum_issue_name": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]{1,64}$",
+      "title": "Datum Issue Name",
+      "type": "string"
+    },
+    "datum_manifest_sha256": {
+      "maxLength": 64,
+      "minLength": 64,
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Datum Manifest Sha256",
+      "type": "string"
+    },
+    "shop_config_sha256": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Shop Config Sha256"
+    },
+    "part_number": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]{1,64}$",
+      "title": "Part Number",
+      "type": "string"
+    },
+    "revision": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]{1,64}$",
+      "title": "Revision",
+      "type": "string"
+    },
+    "canonical_unit": {
+      "enum": [
+        "mm",
+        "in"
+      ],
+      "title": "Canonical Unit",
+      "type": "string"
+    },
+    "quantity": {
+      "minimum": 1,
+      "title": "Quantity",
+      "type": "integer"
+    },
+    "process_family": {
+      "enum": [
+        "machined",
+        "routed_panel",
+        "printed",
+        "moulded_shell",
+        "wound_tube",
+        "cored_control_surface",
+        "buy",
+        "consumable"
+      ],
+      "title": "Process Family",
+      "type": "string"
+    },
+    "print_frame": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PrintFrameSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "requirements": {
+      "additionalProperties": {
+        "discriminator": {
+          "mapping": {
+            "bilateral": "#/$defs/BilateralTolerance",
+            "symmetric": "#/$defs/SymmetricTolerance",
+            "text": "#/$defs/TextTolerance"
+          },
+          "propertyName": "mode"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/BilateralTolerance"
+          },
+          {
+            "$ref": "#/$defs/SymmetricTolerance"
+          },
+          {
+            "$ref": "#/$defs/TextTolerance"
+          }
+        ]
+      },
+      "minProperties": 1,
+      "title": "Requirements",
+      "type": "object"
+    },
+    "artifacts": {
+      "items": {
+        "$ref": "#/$defs/ArtifactDigest"
+      },
+      "minItems": 1,
+      "title": "Artifacts",
+      "type": "array"
+    },
+    "signoff": {
+      "$ref": "#/$defs/HumanSignoffBinding"
+    }
+  },
+  "required": [
+    "handoff_id",
+    "datum_issue_name",
+    "datum_manifest_sha256",
+    "part_number",
+    "revision",
+    "canonical_unit",
+    "quantity",
+    "process_family",
+    "requirements",
+    "artifacts",
+    "signoff"
+  ],
+  "title": "ManufacturingHandoffV1",
+  "type": "object"
+}
