@@ -252,19 +252,63 @@ class Run(_Model):
 
 
 class RunContract(BaseModel):
-    """The zero-dependency ``datum.run.json`` stanza any tool may write."""
+    """The zero-dependency ``datum.run.json`` stanza any tool may write.
+
+    REM-DAT-0156: an external contract may never assert ``person`` provenance.  The actor is
+    normalised to ``agent:*`` (or refused outright) so a tool-authored run cannot launder itself
+    into an indistinguishable human sign-off; the service layer still stamps the real caller when
+    the actor is omitted.
+
+    REM-DAT-0157: ``files``, ``variant`` and ``exit_code`` are declared fields so input-file
+    SHA-256 provenance, variant attribution and the command exit status survive ingest into
+    :class:`Run` instead of being silently swallowed by ``extra="allow"``.
+    """
 
     model_config = ConfigDict(extra="allow")
 
     analysis: str
     issue: str | None = None
+    variant: str | None = None  # which variant this run belongs to (None = the project's active one)
     inputs: dict[str, Any] = Field(default_factory=dict)  # may contain "files": {path: sha256}
     outputs: dict[str, Any] = Field(default_factory=dict)
+    files: dict[str, str] = Field(default_factory=dict)  # path -> sha256 of the input files used
     artefacts: dict[str, str] = Field(default_factory=dict)
-    actor: str | dict | None = None
+    actor: str | dict | None = None  # agent-only provenance; see _external_actor() below
+    exit_code: int | None = None  # command exit status, preserved through the contract boundary
     time: str | None = None
     notes: str = ""
     failures: list[dict] = Field(default_factory=list)  # [{label, value, expected, error, ...}], worst first
+
+    @field_validator("actor", mode="before")
+    @classmethod
+    def _external_actor(cls, v: Any) -> Any:
+        """Force external run provenance to ``agent:*``; refuse any claim of person identity."""
+        if v is None:
+            return None
+        if isinstance(v, str):
+            text = v.strip()
+            if not text:
+                return None
+            if text.startswith("person:"):
+                raise ValueError(
+                    "a datum.run.json actor may not claim person provenance; "
+                    "declare 'agent:<name>' or omit the actor so the caller is stamped"
+                )
+            return text if text.startswith("agent:") else f"agent:{text}"
+        if isinstance(v, dict):
+            kind = str(v.get("kind") or "agent").strip().lower()
+            if kind != "agent":
+                raise ValueError(
+                    f"a datum.run.json actor may not claim {kind!r} provenance; "
+                    "declare kind 'agent' or omit the actor so the caller is stamped"
+                )
+            name = str(v.get("name") or "").strip() or "external"
+            out: dict[str, Any] = {"kind": "agent", "name": name}
+            model = v.get("model")
+            if model:
+                out["model"] = str(model)
+            return out
+        raise TypeError(f"actor must be a string, a mapping or None, got {type(v).__name__}")
 
 
 # --------------------------------------------------------------------------- requirements and evidence
