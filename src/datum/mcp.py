@@ -106,8 +106,27 @@ class DatumMCPServer:
     """In-process JSON-RPC 2.0 handler for Datum MCP requests."""
 
     def __init__(self, root: Path | str | None = None, actor: Actor | None = None):
-        self.svc = Datum(root)
+        self._root: Path | None = Path(root) if root is not None else None
+        self._svc: Datum | None = None
         self.actor = actor or Actor(kind="agent", name="mcp-agent", model="mcp")
+
+    @property
+    def svc(self) -> Datum:
+        """Lazily bind the :class:`datum.service.Datum` facade.
+
+        Building the facade walks up from ``root`` looking for ``.datum/`` and
+        raises ``DatumError`` when no project exists.  Deferring that until the
+        first tool call keeps ``initialize``/``ping``/notifications (and every
+        other message) servable from a bare directory instead of killing the
+        stdio session before the request loop ever starts.
+        """
+        if self._svc is None:
+            self._svc = Datum(self._root)
+        return self._svc
+
+    @svc.setter
+    def svc(self, value: Datum) -> None:
+        self._svc = value
 
     def call_tool(self, name: str, args: dict[str, Any] | None = None) -> Any:
         a = args or {}
@@ -181,6 +200,8 @@ class DatumMCPServer:
         method = req.get("method")
         rid = req.get("id")
         params = req.get("params") or {}
+        if not isinstance(params, dict):
+            params = {}
         if method == "notifications/initialized" or (rid is None and isinstance(method, str) and method.startswith("notifications/")):
             return None
         if method == "initialize":
@@ -207,6 +228,11 @@ class DatumMCPServer:
                     "content": [{"type": "text", "text": str(e)}],
                     "isError": True,
                 }}
+            except Exception as e:  # noqa: BLE001 - REM-DAT-0148: never let a tool blow up the session
+                return {"jsonrpc": "2.0", "id": rid, "result": {
+                    "content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}],
+                    "isError": True,
+                }}
         return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 
 
@@ -226,8 +252,16 @@ def serve_stdio(root: Path | str | None = None, actor: Actor | None = None,
             resp: dict[str, Any] | None = {"jsonrpc": "2.0", "id": None,
                                             "error": {"code": -32700, "message": f"Parse error: {e}"}}
         else:
-            resp = server.handle_request(msg) if isinstance(msg, dict) else {
-                "jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
+            if not isinstance(msg, dict):
+                resp = {"jsonrpc": "2.0", "id": None,
+                        "error": {"code": -32600, "message": "Invalid Request"}}
+            else:
+                try:
+                    resp = server.handle_request(msg)
+                except Exception as e:  # noqa: BLE001 - REM-DAT-0148: one bad message must not kill the session
+                    resp = {"jsonrpc": "2.0", "id": msg.get("id"),
+                            "error": {"code": -32603,
+                                      "message": f"Internal error: {type(e).__name__}: {e}"}}
         if resp is not None:
             out.write(json.dumps(resp, default=str) + "\n")
             out.flush()
