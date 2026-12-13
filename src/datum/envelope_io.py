@@ -459,6 +459,12 @@ def verify_handoff_file(
     except ValidationError as exc:
         raise ContractVerificationError(f"invalid ManufacturingHandoffV1: {exc}") from exc
 
+    actual_sha = handoff.expected_payload_sha256()
+    if actual_sha.lower() != handoff.signoff.payload_sha256.lower():
+        raise ContractVerificationError(
+            f"ManufacturingHandoffV1 payload_sha256 mismatch: expected {actual_sha}, got {handoff.signoff.payload_sha256}"
+        )
+
     check_time = _parse_aware_utc(at_utc, field_name="at_utc") if at_utc is not None else datetime.now(timezone.utc)
 
     if handoff.signoff.revoked_at_utc is not None:
