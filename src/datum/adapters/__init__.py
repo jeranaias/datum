@@ -79,7 +79,7 @@ def import_payload(kind: str, store, source: str | list[str], mapping: dict[str,
         return IMPORTERS[norm](store, source, mapping or {}, options or {}, analysis)
     report = discover_plugins(builtin_adapters=ADAPTERS, builtin_importers=IMPORTERS)
     if norm in report.importers:
-        return invoke_importer_plugin(report.importers[norm], store, source, mapping, options, analysis)
+        return invoke_importer_plugin(report.importers[norm], store, source, mapping or {}, options or {}, analysis)
     if norm in report.rejected_importers:
         raise PluginError(f"verification importer {kind!r} unavailable: {report.rejected_importers[norm]}")
     known = ", ".join(sorted([*IMPORTERS, *report.importers])) or "none"
@@ -93,7 +93,7 @@ def read_all(adapter: str, path: str | Path, mapping: dict[str, str], options: d
     report = discover_plugins(builtin_adapters=ADAPTERS, builtin_importers=IMPORTERS)
     norm = normalize_plugin_name(adapter)
     if norm in report.adapters:
-        return invoke_adapter_plugin(report.adapters[norm], path, mapping, options)
+        return invoke_adapter_plugin(report.adapters[norm], path, mapping, dict(options or {}))
     if norm in report.rejected_adapters:
         raise PluginError(f"adapter {adapter!r} unavailable: {report.rejected_adapters[norm]}")
     known = ", ".join(sorted([*ADAPTERS, *report.adapters]))

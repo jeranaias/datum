@@ -547,7 +547,7 @@ def test_export_handoff_payload_and_verify_handoff_file_roundtrip(tmp_path: Path
         process_family="printed",
         artifacts=[{"rel_path": "cad/bracket.step", "role": "step"}],
         requirements={"bore_dia": BilateralTolerance(unit="mm", plus=0.05, minus=0.05)},
-        signer_name="Jesse Morgan",
+        signer_name="A. Engineer",
         signer_role="approver",
         auth_context="proxy_sso",
         signed_at_utc="2026-12-13T02:00:00Z",
@@ -593,7 +593,7 @@ def test_verify_handoff_file_rejects_tamper_expiry_and_revocation(tmp_path: Path
         process_family="printed",
         artifacts=[("cad/bracket.step", "step")],
         requirements={"bore": BilateralTolerance(unit="mm", plus=0.05, minus=0.05)},
-        signer_name="Jesse Morgan",
+        signer_name="A. Engineer",
         signer_role="approver",
         auth_context="hardware_token",
         signed_at_utc="2026-12-13T02:00:00Z",
@@ -638,7 +638,7 @@ def test_verify_handoff_file_rejects_tamper_expiry_and_revocation(tmp_path: Path
             process_family="printed",
             artifacts=[("cad/bracket.step", "step")],
             requirements={"bore": BilateralTolerance(unit="mm", plus=0.05, minus=0.05)},
-            signer_name="Jesse Morgan",
+            signer_name="A. Engineer",
             signer_role="reviewer",
             auth_context="proxy_sso",
         )
@@ -664,7 +664,7 @@ def test_verify_handoff_file_rejects_tamper_expiry_and_revocation(tmp_path: Path
         process_family="printed",
         artifacts=[("cad/bracket.step", "step")],
         requirements={"bore": BilateralTolerance(unit="mm", plus=0.05, minus=0.05)},
-        signer_name="Jesse Morgan",
+        signer_name="A. Engineer",
         signer_role="approver",
         auth_context="proxy_sso",
         out_path=no_exp_json,
@@ -688,7 +688,7 @@ def test_verify_handoff_file_rejects_tamper_expiry_and_revocation(tmp_path: Path
                 )
             ],
             requirements={"bore": BilateralTolerance(unit="mm", plus=0.05, minus=0.05)},
-            signer_name="Jesse Morgan",
+            signer_name="A. Engineer",
             signer_role="approver",
             auth_context="proxy_sso",
         )
@@ -752,7 +752,7 @@ def test_cli_plugins_and_contract_commands(monkeypatch: pytest.MonkeyPatch, tmp_
         process_family="printed",
         artifacts=[("cad/bracket.step", "step")],
         requirements={"bore": BilateralTolerance(unit="mm", plus=0.05, minus=0.05)},
-        signer_name="Jesse Morgan",
+        signer_name="A. Engineer",
         signer_role="approver",
         auth_context="proxy_sso",
         signed_at_utc="2026-12-13T02:00:00Z",
@@ -774,7 +774,18 @@ def test_cli_plugins_and_contract_commands(monkeypatch: pytest.MonkeyPatch, tmp_
 # --------------------------------------------------------------------------- 5. AST Open-Core Firewall
 def test_ast_open_core_firewall_forbids_proprietary_imports():
     """Verify via Python AST that open-core ``src/datum`` never imports or references proprietary packages."""
-    forbidden_prefixes = ("thornveil", "lanchester", "quotepro", "alembic_pro", "opentraveler_pro")
+    forbidden_import_prefixes = (
+        "thornveil",
+        "lanchester",
+        "quotepro",
+        "alembic",
+        "linetwin",
+        "physics_vv",
+        "datum_cev",
+        "qa_cell",
+        "opentraveler_pro",
+    )
+    forbidden_text_prefixes = ("thornveil", "lanchester", "quotepro", "alembic_pro", "opentraveler_pro")
     violations: list[str] = []
 
     for py_file in sorted(SRC_DATUM_DIR.rglob("*.py")):
@@ -782,22 +793,22 @@ def test_ast_open_core_firewall_forbids_proprietary_imports():
         source = py_file.read_text(encoding="utf-8")
         for lineno, line in enumerate(source.splitlines(), start=1):
             low_line = line.lower()
-            if any(p in low_line for p in forbidden_prefixes):
+            if any(p in low_line for p in forbidden_text_prefixes):
                 violations.append(f"{rel}:{lineno}: source text references proprietary token")
         tree = ast.parse(source, filename=rel)
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     low = alias.name.lower()
-                    if any(low == p or low.startswith(f"{p}.") or low.startswith(f"{p}_") for p in forbidden_prefixes):
+                    if any(low == p or low.startswith(f"{p}.") or low.startswith(f"{p}_") for p in forbidden_import_prefixes):
                         violations.append(f"{rel}:{node.lineno}: import {alias.name}")
             elif isinstance(node, ast.ImportFrom) and node.module:
                 low = node.module.lower()
-                if any(low == p or low.startswith(f"{p}.") or low.startswith(f"{p}_") for p in forbidden_prefixes):
+                if any(low == p or low.startswith(f"{p}.") or low.startswith(f"{p}_") for p in forbidden_import_prefixes):
                     violations.append(f"{rel}:{node.lineno}: from {node.module} import ...")
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
                 low = node.value.lower()
-                if any(p in low for p in forbidden_prefixes):
+                if any(p in low for p in forbidden_text_prefixes):
                     violations.append(f"{rel}:{node.lineno}: string constant references proprietary token")
 
     assert violations == [], f"Open-core firewall violations in src/datum: {violations}"
