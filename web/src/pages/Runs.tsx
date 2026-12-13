@@ -41,8 +41,7 @@ export function Runs() {
         <SearchBox value={q} onChange={setQ} placeholder="Run, analysis, actor, variant" />
       </div>
       <div className="card tablewrap">
-        <SortTable data={rows} columns={columns} getRowId={(r) => r.id} initial={[{ id: "time", desc: true }]} onRow={(r) => navigate(`/runs/${enc(r.id)}`)} />
-        {rows.length === 0 && <Empty title="No run matches" />}
+        <SortTable data={rows} columns={columns} getRowId={(r) => r.id} initial={[{ id: "time", desc: true }]} onRow={(r) => navigate(`/runs/${enc(r.id)}`)} empty={<Empty title="No run matches" />} />
       </div>
     </div>
   );

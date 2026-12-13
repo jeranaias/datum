@@ -1,7 +1,7 @@
 // The work queue: action cards and the short guided panels behind their buttons
 // (plan a re-run, record a result, confirm or change a threshold). None is a dead end.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { changed, get, post, ApiError } from "../api";
+import { changed, executeVerifiedRerun, get, post, ApiError } from "../api";
 import { isAbortError } from "../fetchState";
 import { Link, enc, navigate } from "../router";
 import { isNonFiniteLiteral, parseInputValue, plural } from "../format";
@@ -99,11 +99,18 @@ export function PlanDialog({ focus, onClose }: { focus?: string; onClose: () => 
 
   const auto = (plan ?? []).filter((p) => !p.manual);
   const runAll = async () => {
+    const reviewed = auto.map((p) => p.name);
+    if (reviewed.length === 0) return;
     setBusy(true);
     try {
-      const r = await post<{ runs: RunSummary[] }>("/rerun", { yes: true });
-      setDone(r.runs ?? []);
-      toast(`Re-ran ${plural((r.runs ?? []).length, "analysis", "analyses")}`);
+      const res = await executeVerifiedRerun(reviewed);
+      if (res.drifted) {
+        setPlan(res.plan);
+        toast("Re-run plan changed since preview; review the updated plan before confirming.", true);
+        return;
+      }
+      setDone(res.runs);
+      toast(`Re-ran ${plural(res.runs.length, "analysis", "analyses")}`);
       changed();
     } catch (e) {
       toast((e as Error).message, true);

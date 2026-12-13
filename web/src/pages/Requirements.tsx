@@ -108,8 +108,14 @@ export function Requirements() {
                 onClick={(e) => { if (!(e.target as HTMLElement).closest("a,button")) navigate(`/requirements/${enc(r.id)}`); }}>
                 <td><Link to={`/requirements/${enc(r.id)}`} className="plain strong">{r.title}</Link> <span className="nm-id num">{r.id}</span>
                   {r.provisional && <span className="tag neutral small" title={r.provisional}>assumed threshold</span>}</td>
-                <td className="faint">{r.expression ? (r.threshold_ref ? `${opSym(r.op)} ${r.threshold_ref}` : `${opSym(r.op)} ${fmtQ(r.threshold, r.unit)}`) : `by ${r.verification}`}</td>
-                <td className="r"><span className="num strong">{fmtQ(r.value, r.unit)}</span></td>
+                <td className="faint">
+                  {r.expression
+                    ? r.threshold_ref
+                      ? `${opSym(r.op)} ${r.threshold_ref}${isNum(r.threshold) ? ` (${fmtQ(r.threshold, r.unit, { threshold: r.threshold, band: r.margin?.band })})` : r.unit ? ` (${r.unit})` : ""}`
+                      : `${opSym(r.op)} ${fmtQ(r.threshold, r.unit, { threshold: r.threshold, band: r.margin?.band })}`
+                    : `by ${r.verification}`}
+                </td>
+                <td className="r"><span className="num strong">{fmtQ(r.value, r.unit, { threshold: r.threshold, band: r.margin?.band })}</span></td>
                 <td className="mcol"><MarginBar value={r.value} threshold={r.threshold} band={r.margin?.band ?? 0} op={r.op} status={r.status} /></td>
                 <td className={`r num${isNum(r.slack) && r.slack < 0 ? " err-text" : ""}`}>{isNum(r.slack) ? signedQ(r.slack, r.unit) : "–"}</td>
                 <td><Tag>{r.verification}</Tag></td>

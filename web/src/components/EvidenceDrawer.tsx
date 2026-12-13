@@ -77,12 +77,24 @@ export function EvidenceDrawer({ req, pillarLabel, onClose }: Props) {
             <div className="drawer-vals">
               <div>
                 <span className="drawer-k">Measured</span>
-                <div className="drawer-big num">{isNum(req.value) ? fmtQ(req.value, req.unit) : "–"}</div>
+                <div className="drawer-big num">{isNum(req.value) ? fmtQ(req.value, req.unit, { threshold: req.threshold, band: req.margin?.band }) : "–"}</div>
               </div>
               <div className="r">
                 <span className="drawer-k">Requirement</span>
                 <div className="drawer-thr num">
-                  {req.expression ? `${req.op} ${req.threshold_ref ? req.threshold_ref : fmtQ(req.threshold, req.unit)}` : `by ${req.verification}`}
+                  {req.expression
+                    ? `${req.op} ${
+                        req.threshold_ref
+                          ? `${req.threshold_ref}${
+                              isNum(req.threshold)
+                                ? ` (${fmtQ(req.threshold, req.unit, { threshold: req.threshold, band: req.margin?.band })})`
+                                : req.unit
+                                  ? ` (${req.unit})`
+                                  : ""
+                            }`
+                          : fmtQ(req.threshold, req.unit, { threshold: req.threshold, band: req.margin?.band })
+                      }`
+                    : `by ${req.verification}`}
                 </div>
               </div>
             </div>

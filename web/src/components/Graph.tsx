@@ -98,16 +98,49 @@ function Inner({ graph, selected, onSelect, compact, focusKey, ripple }: Props) 
   const base = useMemo(() => layout(graph, compact), [graph, compact]);
   const resolvedSelected = selected && base.index.nodeMap.has(selected) ? selected : null;
   const lit = useMemo(() => (resolvedSelected ? findLineage(base.index, resolvedSelected) : null), [base.index, resolvedSelected]);
-  const nodes = useMemo(() => base.nodes.map((n) => ({
-    ...n, data: { ...n.data, selected: n.id === resolvedSelected, dim: !!lit && !lit.has(n.id), wave: ripple?.[n.id] },
-  })), [base.nodes, resolvedSelected, lit, ripple]);
-  const edges = useMemo(() => base.edges.map((e) => {
-    const rip = !!ripple && e.source in ripple && e.target in ripple;
-    return {
-      ...e, animated: e.animated || rip,
-      className: `${e.className}${rip ? " ripple" : ""}${lit && !(lit.has(e.source) && lit.has(e.target)) ? " dim" : ""}`,
-    };
-  }), [base.edges, lit, ripple]);
+  const prevNodesRef = useRef<Map<string, { node: Node<NData>; base: Node<NData>; selected: boolean; dim: boolean; wave: number | undefined }>>(new Map());
+  const prevEdgesRef = useRef<Map<string, { edge: Edge; base: Edge; animated: boolean; className: string }>>(new Map());
+
+  const nodes = useMemo(() => {
+    const nextMap = new Map<string, { node: Node<NData>; base: Node<NData>; selected: boolean; dim: boolean; wave: number | undefined }>();
+    const out = base.nodes.map((n) => {
+      const nextSelected = n.id === resolvedSelected;
+      const nextDim = !!lit && !lit.has(n.id);
+      const nextWave = ripple?.[n.id];
+      const prev = prevNodesRef.current.get(n.id);
+      if (prev && prev.base === n && prev.selected === nextSelected && prev.dim === nextDim && prev.wave === nextWave) {
+        nextMap.set(n.id, prev);
+        return prev.node;
+      }
+      const node: Node<NData> = {
+        ...n,
+        data: { ...n.data, selected: nextSelected, dim: nextDim, wave: nextWave },
+      };
+      nextMap.set(n.id, { node, base: n, selected: nextSelected, dim: nextDim, wave: nextWave });
+      return node;
+    });
+    prevNodesRef.current = nextMap;
+    return out;
+  }, [base.nodes, resolvedSelected, lit, ripple]);
+
+  const edges = useMemo(() => {
+    const nextMap = new Map<string, { edge: Edge; base: Edge; animated: boolean; className: string }>();
+    const out = base.edges.map((e) => {
+      const rip = !!ripple && e.source in ripple && e.target in ripple;
+      const nextAnimated = Boolean(e.animated || rip);
+      const nextClassName = `${e.className}${rip ? " ripple" : ""}${lit && !(lit.has(e.source) && lit.has(e.target)) ? " dim" : ""}`;
+      const prev = prevEdgesRef.current.get(e.id);
+      if (prev && prev.base === e && prev.animated === nextAnimated && prev.className === nextClassName) {
+        nextMap.set(e.id, prev);
+        return prev.edge;
+      }
+      const edge: Edge = { ...e, animated: nextAnimated, className: nextClassName };
+      nextMap.set(e.id, { edge, base: e, animated: nextAnimated, className: nextClassName });
+      return edge;
+    });
+    prevEdgesRef.current = nextMap;
+    return out;
+  }, [base.edges, lit, ripple]);
   const rf = useReactFlow();
   // Fit the selected node and its direct neighbours (a readable zoom); the rest of its lineage stays lit.
   const fitIds = useMemo(() => {
@@ -157,7 +190,7 @@ function Inner({ graph, selected, onSelect, compact, focusKey, ripple }: Props) 
 
   return (
     <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} minZoom={0.15} maxZoom={2.2}
-      proOptions={{ hideAttribution: true }} nodesDraggable={false} nodesConnectable={false} elementsSelectable={!compact}
+      nodesDraggable={false} nodesConnectable={false} elementsSelectable={!compact}
       panOnDrag={!compact} zoomOnScroll={!compact} zoomOnPinch={!compact} zoomOnDoubleClick={!compact} preventScrolling={!compact}
       onNodeClick={(_, n) => onSelect?.(n.data as unknown as NData)} onPaneClick={() => onSelect?.(null)}>
       <Background variant={BackgroundVariant.Lines} gap={28} className="gbg" />

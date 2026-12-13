@@ -3,36 +3,26 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { DEMO_MODE } from "./api";
 import { Link, enc, navigate, useLocation } from "./router";
-import { fmt, isNum } from "./format";
-import type { Value } from "./types";
+import { disambiguateFileLabel, formatQuantity, humaniseId, type QuantityFormatOpts } from "./format";
+import type { Labels, Value } from "./types";
 import { Dialog, useModalFocusTrap } from "./components/ui";
 
-export interface Labels {
-  params: Record<string, { label: string; unit: string; owner: string }>;
-  analyses: Record<string, { label: string; owner: string; baseline: string | null }>;
-  requirements: Record<string, { label: string; provisional: string }>;
-  files?: Record<string, string>;
-}
+export type { Labels };
 export const LabelsContext = createContext<Labels | null>(null);
 export function useLabels(): Labels | null { return useContext(LabelsContext); }
 
-const UNIT_TOKENS = new Set(["kg", "g", "m", "mm", "cm", "km", "m2", "cm2", "mps", "ms", "kmh", "kn", "h", "s", "min", "l",
-  "pct", "usd", "aud", "deg", "rad", "n", "pa", "w", "wh", "per"]);
-const ACRO = new Set(["cfd", "cg", "bom", "fea", "mac", "np", "sm", "ms", "uav"]);
-
 /** 'battery_mass_kg' -> 'Battery mass'. Used only when the project gives no label. */
-export function humanise(id: string): string {
-  const w = id.split(/[_\-.\s]+/).filter(Boolean);
-  while (w.length > 1 && UNIT_TOKENS.has(w[w.length - 1].toLowerCase())) w.pop();
-  const s = w.map((x) => (x === x.toUpperCase() && /[A-Z]/.test(x)) || ACRO.has(x.toLowerCase()) ? x.toUpperCase() : x.toLowerCase()).join(" ") || id;
-  return s.charAt(0).toUpperCase() + s.slice(1);
+export function humanise(id: string, declaredUnit?: string): string {
+  return humaniseId(id, declaredUnit);
 }
 
-export function pLabel(L: Labels | null, id: string): string { return L?.params[id]?.label ?? humanise(id); }
-export function aLabel(L: Labels | null, id: string): string { return L?.analyses[id]?.label ?? humanise(id); }
+export function pLabel(L: Labels | null, id: string): string { return L?.params[id]?.label ?? humaniseId(id, L?.params[id]?.unit); }
+export function aLabel(L: Labels | null, id: string): string { return L?.analyses[id]?.label ?? humaniseId(id); }
 export function rLabel(L: Labels | null, id: string): string { return L?.requirements[id]?.label ?? id; }
-/** A file's description ("aerodynamic model"); the file name only when nobody labelled it. */
-export function fLabel(L: Labels | null, path: string): string { return (L?.files?.[path] ?? path.split("/").pop()) || path; }
+/** A file's description ("aerodynamic model"); disambiguates sibling directories when basenames collide. */
+export function fLabel(L: Labels | null, path: string, allPaths?: readonly string[]): string {
+  return disambiguateFileLabel(path, L?.files, allPaths) || path;
+}
 
 /** A name for an id: the label first, the id small beside it (or only in the tooltip with `quiet`). */
 export function Name({ kind, id, quiet, link = true }: { kind: "p" | "a" | "r"; id: string; quiet?: boolean; link?: boolean }) {
@@ -48,31 +38,9 @@ export function Name({ kind, id, quiet, link = true }: { kind: "p" | "a" | "r"; 
   return link ? <Link to={to} className="nm" title={id}>{body}</Link> : <span className="nm" title={id}>{body}</span>;
 }
 
-const CURRENCY: Record<string, string> = { "a$": "A$", aud: "A$", $: "$", usd: "US$", "us$": "US$", eur: "€", "€": "€",
-  gbp: "£", "£": "£", nzd: "NZ$", cad: "C$" };
-
-function num(v: number): string {
-  if (v === 0) return "0";
-  const a = Math.abs(v);
-  if (a >= 1e6 || a < 1e-3) return v.toPrecision(3);
-  if (Number.isInteger(v) || a >= 1000) return Math.round(v).toLocaleString("en-US");
-  return String(Number(v.toPrecision(4)));
-}
-
-/** 4.1 %, A$12,346, 14.3 kg, 13.03 m/s. */
-export function fmtQ(v: Value | undefined, unit = ""): string {
-  if (v === null || v === undefined) return "–";
-  if (typeof v === "boolean") return v ? "yes" : "no";
-  if (!isNum(v)) return typeof v === "string" ? v : fmt(v);
-  const u = (unit || "").trim(), ul = u.toLowerCase();
-  if ((ul === "fraction" || ul === "ratio") && Math.abs(v) < 10) return `${(v * 100).toFixed(1)} %`;
-  if (ul === "%" || ul === "percent" || ul === "pct") return `${v.toFixed(1)} %`;
-  if (ul in CURRENCY) {
-    const body = Math.abs(v) >= 100 ? Math.round(Math.abs(v)).toLocaleString("en-US") : Math.abs(v).toFixed(2);
-    return `${v < 0 ? "−" : ""}${CURRENCY[ul]}${body}`;
-  }
-  if (ul === "" || ul === "-" || ul === "text") return num(v);
-  return `${num(v)} ${u}`;
+/** 4.1 %, A$12,346, 14.3 kg, 1,000.4 m. */
+export function fmtQ(v: Value | undefined, unit = "", opts?: QuantityFormatOpts): string {
+  return formatQuantity(v, unit, opts);
 }
 
 // ---------------------------------------------------------------- plain status words

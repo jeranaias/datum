@@ -69,13 +69,13 @@ export function RippleHero({ r, reqs, graph, onDashboard = false }: {
     const list = graph.nodes.filter((n) => n.kind === "input" || n.kind === "file");
     // Sort by downstream reach descending so the most impactful inputs appear first
     return list
-      .map((n) => ({ node: n, sim: simulateRipple(graph, n.id, graphIndex) }))
+      .map((n) => ({ node: n, sim: simulateRipple(graph, n.id, graphIndex, "preview") }))
       .filter((x) => x.sim && x.sim.analyses.length > 0)
       .sort((a, b) => (b.sim!.requirements.length - a.sim!.requirements.length) || (b.sim!.analyses.length - a.sim!.analyses.length) || a.node.label.localeCompare(b.node.label));
   }, [graph, graphIndex]);
 
   const previewRipple = useMemo(
-    () => (simNode && graph ? simulateRipple(graph, simNode, graphIndex) : null),
+    () => (simNode && graph ? simulateRipple(graph, simNode, graphIndex, "preview") : null),
     [simNode, graph, graphIndex],
   );
   const active = previewRipple ?? r ?? origins[0]?.sim ?? null;

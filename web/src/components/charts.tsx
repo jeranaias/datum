@@ -1,6 +1,7 @@
 // Hand-built SVG charts in the OpenTraveler style: crisp 1px lines, tabular numbers, theme tokens.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { date, fmt, isNum } from "../format";
+import { date, fmt, isNum, parseIsoUtcMs } from "../format";
+import { findNearestPointIndex } from "../graphLogic";
 
 export function useWidth<T extends HTMLElement>(): [React.RefObject<T>, number] {
   const ref = useRef<T>(null);
@@ -168,10 +169,11 @@ export function HistoryChart({ points, markers = [], refs = [], unit, height = 2
   const [hover, setHover] = useState<number | null>(null);
   const pts = points
     .filter((p) => isNum(p.v))
-    .map((p) => ({ ...p, x: new Date(p.t).getTime(), y: p.v as number }))
-    .filter((p) => Number.isFinite(p.x));
+    .map((p) => ({ ...p, x: parseIsoUtcMs(p.t), y: p.v as number }))
+    .filter((p) => Number.isFinite(p.x))
+    .sort((a, b) => a.x - b.x);
   const validMarkers = markers
-    .map((mk) => ({ ...mk, xMs: new Date(mk.t).getTime() }))
+    .map((mk) => ({ ...mk, xMs: parseIsoUtcMs(mk.t) }))
     .filter((mk) => Number.isFinite(mk.xMs));
   const validRefs = refs.filter((r) => isNum(r.v));
 
@@ -195,14 +197,15 @@ export function HistoryChart({ points, markers = [], refs = [], unit, height = 2
   const ySpan = y1 - y0 || 1;
   const X = (x: number) => m.l + ((x - x0) / xSpan) * (W - m.l - m.r);
   const Y = (y: number) => m.t + (1 - (y - y0) / ySpan) * (H - m.t - m.b);
+  const ptXs = pts.map((p) => X(p.x));
   let d = "";
   pts.forEach((p, i) => {
-    if (i === 0) d += `M${X(p.x)},${Y(p.y)}`;
-    else d += step ? `H${X(p.x)}V${Y(p.y)}` : `L${X(p.x)},${Y(p.y)}`;
+    if (i === 0) d += `M${ptXs[i]},${Y(p.y)}`;
+    else d += step ? `H${ptXs[i]}V${Y(p.y)}` : `L${ptXs[i]},${Y(p.y)}`;
   });
-  const lastX = endNow ? X(x1) : X(pts[pts.length - 1].x);
+  const lastX = endNow ? X(x1) : ptXs[ptXs.length - 1];
   if (step) d += `H${lastX}`;
-  const area = `${d}V${H - m.b}H${X(pts[0].x)}Z`;
+  const area = `${d}V${H - m.b}H${ptXs[0]}Z`;
   const days = xSpan / 86400e3;
   const xt = niceTicks(x0, x1, Math.min(6, Math.max(2, Math.floor(W / 140)))).filter((x) => x >= x0 && x <= x1);
   const hp = hover !== null ? pts[hover] ?? null : null;
@@ -211,12 +214,11 @@ export function HistoryChart({ points, markers = [], refs = [], unit, height = 2
     <div ref={ref} className="hchart" onMouseLeave={() => setHover(null)}>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`History chart (${pts.length} points)`}
         onMouseMove={(e) => {
-          if (pts.length === 0) return;
+          if (ptXs.length === 0) return;
           const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
           const mx = e.clientX - r.left;
-          let best = 0, bd = Infinity;
-          pts.forEach((p, i) => { const dd = Math.abs(X(p.x) - mx); if (dd < bd) { bd = dd; best = i; } });
-          setHover(best);
+          const best = findNearestPointIndex(ptXs, mx);
+          if (best >= 0) setHover(best);
         }}>
         <defs>
           <linearGradient id="hc-fill" x1="0" y1="0" x2="0" y2="1">

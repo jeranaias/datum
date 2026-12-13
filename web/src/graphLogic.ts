@@ -1,6 +1,6 @@
 // Pure graph indexing, DAG validation, ripple BFS, route safety, and issue/pillar geometry helpers.
 // Zero DOM/React/CSS imports so Node 22 native test runner can test production logic directly.
-import type { Graph, GraphEdge, GraphNode, IssueSummary, PillarCounts, Ripple } from "./types";
+import type { Graph, GraphEdge, GraphNode, IssueSummary, PillarCounts, Precheck, ReqRow, ReqStatus, Ripple, WaivedBlocker } from "./types";
 
 export interface GraphIndex {
   nodeMap: Map<string, GraphNode>;
@@ -65,7 +65,7 @@ export function simulateRipple(
   graph: Graph,
   originId: string,
   precomputed?: GraphIndex,
-  state: "live" | "resolved" = "live",
+  state: Ripple["state"] = "live",
 ): Ripple | null {
   const index = precomputed ?? buildGraphIndex(graph);
   const origin = index.nodeMap.get(originId);
@@ -229,6 +229,116 @@ export function normalizeRoute(to: string): string {
   if (trimmed.startsWith("//") || /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed)) return "/";
   const withSlash = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
   return isSafeInternalHref(withSlash) ? withSlash : "/";
+}
+
+/** Build a hash-router href in DEMO_MODE that prevents raw `#` from truncating query params or segments. */
+export function toDemoHref(to: string): string {
+  const normalized = normalizeRoute(to);
+  return `#${normalized.replace(/#/g, "%23")}`;
+}
+
+/** Sum canonical requirement status counts when a backend payload omits derived `total`. */
+export function sumReqCounts(counts: Partial<Record<ReqStatus, number>> | null | undefined): number {
+  if (!counts) return 0;
+  const keys: ReqStatus[] = ["pass", "marginal", "fail", "stale", "unverified"];
+  let total = 0;
+  for (const k of keys) {
+    const v = counts[k];
+    if (typeof v === "number" && Number.isFinite(v) && v > 0) total += v;
+  }
+  return total;
+}
+
+/** O(log N) binary search for the index closest to `targetX` in a sorted ascending numeric coordinate array. */
+export function findNearestPointIndex(xs: readonly number[], targetX: number): number {
+  const n = xs.length;
+  if (n === 0) return -1;
+  if (n === 1 || targetX <= xs[0]) return 0;
+  if (targetX >= xs[n - 1]) return n - 1;
+  let lo = 0;
+  let hi = n - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const xm = xs[mid];
+    if (xm === targetX) return mid;
+    if (xm < targetX) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  const leftDist = Math.abs(targetX - xs[hi]);
+  const rightDist = Math.abs(xs[lo] - targetX);
+  return leftDist <= rightDist ? hi : lo;
+}
+
+/** True only when two ordered analysis plan sequences match element-for-element. */
+export function plansMatch(expected: readonly string[], actual: readonly string[]): boolean {
+  if (expected.length !== actual.length) return false;
+  for (let i = 0; i < expected.length; i++) {
+    if (expected[i] !== actual[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Partition Freeze precheck blockers fail-closed: any missing `non_waivable` contract, domain
+ * non-waivable id, or requirement with `waivable === false` hard-locks the freeze instead of
+ * reaching the waiver checklist.
+ */
+export function partitionFreezeBlockers(
+  pre: Precheck | null | undefined,
+  summaryReqs?: readonly Pick<ReqRow, "id" | "waivable">[] | null,
+): {
+  contractValid: boolean;
+  nonWaivable: string[];
+  waivableBlockers: WaivedBlocker[];
+  hardLocked: boolean;
+} {
+  if (!pre) {
+    return { contractValid: false, nonWaivable: [], waivableBlockers: [], hardLocked: false };
+  }
+  if (!Array.isArray(pre.non_waivable)) {
+    return {
+      contractValid: false,
+      nonWaivable: ["Missing server non_waivable classification"],
+      waivableBlockers: [],
+      hardLocked: true,
+    };
+  }
+
+  const hardSet = new Set<string>(pre.non_waivable);
+  for (const dom of Object.values(pre.by_domain ?? {})) {
+    for (const id of dom.non_waivable ?? []) hardSet.add(id);
+  }
+
+  const nonWaivableReqIds = new Set<string>(
+    (summaryReqs ?? []).filter((r) => r.waivable === false).map((r) => r.id),
+  );
+  for (const id of [
+    ...pre.failing,
+    ...pre.stale_requirements,
+    ...(pre.blocked_unverified ?? []),
+  ]) {
+    if (nonWaivableReqIds.has(id)) hardSet.add(id);
+  }
+
+  const rawBlockers = Array.isArray(pre.waivable_blockers)
+    ? pre.waivable_blockers
+    : (pre.blockers ?? []);
+  for (const b of rawBlockers) {
+    if (b.kind === "requirement" && nonWaivableReqIds.has(b.id)) {
+      hardSet.add(b.id);
+    }
+  }
+
+  const waivableBlockers = rawBlockers.filter(
+    (b) => !(b.kind === "requirement" && hardSet.has(b.id)),
+  );
+  const nonWaivable = [...hardSet];
+  return {
+    contractValid: true,
+    nonWaivable,
+    waivableBlockers,
+    hardLocked: nonWaivable.length > 0,
+  };
 }
 
 /** Validate project-relative file path for evidence attachment (no absolute paths or .. segments). */

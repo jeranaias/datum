@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { changed, post, useApi } from "../api";
 import { Link, enc, navigate, setQuery, useLocation } from "../router";
-import { date, fmt, isNonFiniteLiteral, isNum, parseInputValue } from "../format";
+import { date, fmt, isNonFiniteLiteral, isNum, parseInputValue, parseIsoUtcMs, toleranceBand } from "../format";
 import { changeCount } from "../graphLogic";
 import type { ParamDetail, ParamRow } from "../types";
 import { ActorTag, Chip, Empty, ErrorBox, KV, PageHead, Panel, SearchBox, Seg, Skeleton, Stats, Tag, useActing, useToast } from "../components/ui";
@@ -53,8 +53,7 @@ export function Parameters() {
       </div>
       <div className="card tablewrap">
         <SortTable data={rows} columns={columns} getRowId={(p) => p.id} onRow={(p) => navigate(`/parameters/${enc(p.id)}`)}
-          rowClass={(p) => (p.stale_consumers.length ? "flagged" : "")} />
-        {rows.length === 0 && <Empty title="No parameter matches" />}
+          rowClass={(p) => (p.stale_consumers.length ? "flagged" : "")} empty={<Empty title="No parameter matches" />} />
       </div>
     </div>
   );
@@ -82,17 +81,15 @@ export function ParameterDetail({ id }: { id: string }) {
     for (const r of p.runs) if (inVariant(r.variant) && isNum(r.value)) raw.push({ t: r.time, v: r.value, kind: "run", label: `produced by ${r.id}` });
   }
   const points = raw
-    .map((pt) => ({ pt, ms: new Date(pt.t).getTime() }))
+    .map((pt) => ({ pt, ms: parseIsoUtcMs(pt.t) }))
     .filter((x) => Number.isFinite(x.ms))
     .sort((a, b) => a.ms - b.ms)
     .map((x) => x.pt);
   const markers: HMarker[] = p.issues.map((i) => ({ t: i.time, label: i.name, kind: "issue" }));
   const refs = [];
-  if (isNum(p.value) && (p.tolerance.abs || p.tolerance.rel)) {
-    const band = Math.max(p.tolerance.abs ?? 0, (p.tolerance.rel ?? 0) * Math.abs(p.value));
-    if (Number.isFinite(band)) {
-      refs.push({ v: p.value + band, label: "+ tolerance", kind: "tol" as const }, { v: p.value - band, label: "− tolerance", kind: "tol" as const });
-    }
+  const band = toleranceBand(p.tolerance, p.value);
+  if (isNum(p.value) && band !== null) {
+    refs.push({ v: p.value + band, label: "+ tolerance", kind: "tol" as const }, { v: p.value - band, label: "− tolerance", kind: "tol" as const });
   }
   const stale = p.consumer_detail.filter((c) => c.check === "stale").length;
   return (

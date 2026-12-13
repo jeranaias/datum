@@ -82,8 +82,8 @@ export function TradePage() {
                               {isNum(r.delta) ? <>{r.better === "b" ? "▲ " : r.better === "a" ? "▼ " : ""}{signed(r.delta)}</> : "–"}
                             </td>
                             <td className="mcol pair">
-                              <MarginBar value={r.a.value} threshold={r.threshold} band={0} op={r.op} status={r.a.status} />
-                              <MarginBar value={r.b.value} threshold={r.threshold} band={0} op={r.op} status={r.b.status} />
+                              <MarginBar value={r.a.value} threshold={r.threshold} band={r.margin?.band ?? 0} op={r.op} status={r.a.status} />
+                              <MarginBar value={r.b.value} threshold={r.threshold} band={r.margin?.band ?? 0} op={r.op} status={r.b.status} />
                             </td>
                           </tr>
                         ))}

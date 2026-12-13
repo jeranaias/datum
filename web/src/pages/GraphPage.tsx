@@ -21,7 +21,7 @@ export function GraphPage({ focus }: { focus: string | null }) {
   const rippleDepth = useMemo(() => {
     if (!data || !graphIndex) return undefined;
     if (selected && (selected.kind === "input" || selected.kind === "file")) {
-      return simulateRipple(data, selected.id, graphIndex)?.depth;
+      return simulateRipple(data, selected.id, graphIndex, "preview")?.depth;
     }
     if (sum.data?.ripple?.state === "live") return sum.data.ripple.depth;
     return undefined;

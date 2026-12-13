@@ -3,7 +3,7 @@ import { ApiError, DEMO_MODE, changed, get, packHref, post, useApi } from "../ap
 import { isAbortError } from "../fetchState";
 import { Link, enc, navigate } from "../router";
 import { date, fmt, plural } from "../format";
-import { blockerKey, issueMode, nextIssueName } from "../graphLogic";
+import { blockerKey, issueMode, nextIssueName, partitionFreezeBlockers } from "../graphLogic";
 import type { IssueDetail, IssueSummary, Precheck, Summary } from "../types";
 import { ActorTag, Chip, Empty, ErrorBox, Hash, HumanOnlyNote, KV, PageHead, Panel, Seg, Skeleton, Stats, Tag, useActing, useToast } from "../components/ui";
 import { PillarIcon } from "../components/PillarBar";
@@ -125,14 +125,29 @@ export function IssueDetail({ name }: { name: string }) {
       {gateEntries.length > 0 && (
         <div className="gate-summary-bar" style={{ ["--pillar-cols" as string]: Math.min(Math.max(gateEntries.length, 1), 6) }}>
           {gateEntries.map(([dom, c]) => {
-            const fail = c.fail ?? 0;
-            const stale = (c.stale ?? 0) + (c.unverified ?? 0);
+            const valid =
+              c &&
+              typeof c.pass === "number" &&
+              typeof c.fail === "number" &&
+              typeof c.stale === "number" &&
+              typeof c.unverified === "number";
+            if (!valid) {
+              return (
+                <div key={dom} className="gs-item t-err">
+                  <span className="pcol-icon t-err"><PillarIcon id={dom} /></span>
+                  <span className="strong">{dom}</span>
+                  <span className="num small err-text">gate counts unavailable</span>
+                </div>
+              );
+            }
+            const fail = c.fail;
+            const stale = c.stale + c.unverified;
             const tone = fail > 0 ? "err" : stale > 0 ? "warn" : "ok";
             return (
               <div key={dom} className={`gs-item t-${tone}`}>
                 <span className={`pcol-icon t-${tone}`}><PillarIcon id={dom} /></span>
                 <span className="strong">{dom}</span>
-                <span className="num small faint">{c.pass ?? 0} pass · {fail} fail · {stale} stale/unv</span>
+                <span className="num small faint">{c.pass} pass · {fail} fail · {stale} stale/unv</span>
               </div>
             );
           })}
@@ -245,8 +260,11 @@ export function Freeze() {
     return () => ctrl.abort();
   }, [variant, runsCount, paramsCount, pendingCount, staleCount, toast]);
 
-  const blockers = useMemo(() => pre?.waivable_blockers ?? pre?.blockers ?? [], [pre]);
-  const nonWaivable = pre?.non_waivable ?? [];
+  const summaryReqs = summary.data?.requirements;
+  const { contractValid, nonWaivable, waivableBlockers: blockers, hardLocked: blockedHard } = useMemo(
+    () => partitionFreezeBlockers(pre, summaryReqs),
+    [pre, summaryReqs],
+  );
   const domains = useMemo(
     () => Object.values(pre?.by_domain ?? {}).sort((a, b) => a.order - b.order),
     [pre],
@@ -256,9 +274,9 @@ export function Freeze() {
   if (summary.error && !project) return <div className="page"><ErrorBox error={summary.error} /></div>;
   if (!project) return <div className="page"><Skeleton /></div>;
 
-  const preReady = pre !== null && !preErr;
+  const preReady = pre !== null && !preErr && contractValid;
   const blocked = preReady ? !pre.ok : true;
-  const hardLocked = preReady && nonWaivable.length > 0;
+  const hardLocked = pre !== null && !preErr && blockedHard;
   const exists = project.issues.includes(name.trim());
   const minWaiverChars = Math.max(1, project.policy?.min_waiver_chars ?? 1);
   const allAcked = blockers.length === 0 || blockers.every((b) => ackIds[blockerKey(b)]);

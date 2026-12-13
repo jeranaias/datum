@@ -597,6 +597,8 @@ a.sr:hover { background: var(--hover-row); text-decoration: none; border-color: 
 .mx td.c:not(.stale):not(.unknown):hover { background: var(--hover-row); }
 .mx td.c:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cell-tip { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); background: var(--tip-bg); color: #fff; border-radius: 6px; padding: 7px 10px; font-size: 11.5px; display: flex; flex-direction: column; gap: 2px; white-space: nowrap; z-index: 10; box-shadow: var(--shadow-2); text-align: left; pointer-events: none; }
+.cell-tip.fixed { position: fixed; bottom: auto; transform: translate(-50%, -100%); z-index: 40; max-width: min(360px, calc(100vw - 32px)); white-space: normal; }
+.cell-tip.fixed.below { transform: translate(-50%, 0); }
 .cell-tip .faint { color: #9eabb9; }
 .mx-legend { font-size: 11.5px; color: var(--text-2); display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .mx-legend .c { font-size: 10px; }

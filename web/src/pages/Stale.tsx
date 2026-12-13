@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { changed, post, useApi } from "../api";
+import { changed, executeVerifiedRerun, post, useApi } from "../api";
 import { Link, enc } from "../router";
-import { fmt, plural } from "../format";
+import { disambiguateFileLabel, fmt, plural } from "../format";
 import type { PlanItem, RunSummary, StaleData } from "../types";
 import { Chip, Dialog, Empty, ErrorBox, PageHead, Panel, Skeleton, Stats, Tabs, Tag, useActing, useToast } from "../components/ui";
 import { ActionCard, RecordDialog } from "../components/Actions";
@@ -30,12 +30,18 @@ export function RerunButton({ analysis, manual = false, label = "Plan re-run of 
     }
   };
   const runAll = async () => {
+    const reviewed = (plan ?? []).filter((p) => !p.manual).map((p) => p.name);
+    if (reviewed.length === 0) return;
     setBusy(true);
     try {
-      const r = await post<{ runs: RunSummary[] }>("/rerun", { yes: true });
-      const runs = r.runs ?? [];
-      setDone(runs);
-      toast(`Re-ran ${plural(runs.length, "analysis", "analyses")}`);
+      const res = await executeVerifiedRerun(reviewed);
+      if (res.drifted) {
+        setPlan(res.plan);
+        toast("Re-run plan changed since preview; review the updated plan before confirming.", true);
+        return;
+      }
+      setDone(res.runs);
+      toast(`Re-ran ${plural(res.runs.length, "analysis", "analyses")}`);
       changed();
     } catch (e) {
       toast((e as Error).message, true);
@@ -130,15 +136,36 @@ function lowerFirst(s: string): string {
   return s[0].toLowerCase() + s.slice(1);
 }
 
+interface MatrixTip {
+  row: string;
+  col: string;
+  id: string;
+  detail: string;
+  tolerance: string;
+  x: number;
+  y: number;
+  below: boolean;
+}
+
 export function Stale() {
   const { data, error } = useApi<StaleData>("/stale");
   const home = useApi<Home>("/home");
   const L = useLabels();
-  const [hover, setHover] = useState<{ row: string; col: string } | null>(null);
+  const [hover, setHover] = useState<MatrixTip | null>(null);
   const [tab, setTab] = useState<"why" | "matrix">("why");
 
   if (error && !data) return <div className="page"><ErrorBox error={error} /></div>;
   if (!data) return <div className="page"><Skeleton /></div>;
+
+  const fileIds = data.cols.filter((c) => c.kind === "file").map((c) => c.id);
+  const showTip = (el: HTMLElement, row: string, col: string, detail: string, tolerance: string) => {
+    const rect = el.getBoundingClientRect();
+    const below = rect.top < 110;
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
+    const x = Math.min(Math.max(rect.left + rect.width / 2, 120), vw - 120);
+    const y = below ? rect.bottom + 8 : rect.top - 8;
+    setHover({ row, col, id: col, detail, tolerance, x, y, below });
+  };
 
   const n = (s: string) => data.rows.filter((r) => r.status === s).length;
   const cards = (home.data?.actions ?? []).filter((a) => a.group === "rerun");
@@ -160,7 +187,7 @@ export function Stale() {
                   <td><Word of="analysis" status={r.status} /></td>
                   <td className="muted">{r.status === "upstream" ? `Waiting on ${causes.map((c) => lowerFirst(aLabel(L, c))).join(", ")}.`
                     : r.status === "baseline" ? (L?.analyses[r.name]?.baseline ?? ANALYSIS_WORD.baseline[1])
-                    : r.status === "stale" ? data.details.filter((d) => d.analysis === r.name && d.kind !== "upstream").slice(0, 2).map((d) => (d.kind === "order" ? `${d.name.split("/").pop()}: ${d.detail}` : d.kind === "file" ? `the ${fLabel(L, d.name)} changed` : `${pLabel(L, d.name)}: ${d.detail}`)).join("; ")
+                    : r.status === "stale" ? data.details.filter((d) => d.analysis === r.name && d.kind !== "upstream").slice(0, 2).map((d) => (d.kind === "order" ? `${disambiguateFileLabel(d.name, undefined, fileIds)}: ${d.detail}` : d.kind === "file" ? `the ${fLabel(L, d.name, fileIds)} changed` : `${pLabel(L, d.name)}: ${d.detail}`)).join("; ")
                     : ANALYSIS_WORD[r.status]?.[1] ?? ""}</td>
                 </tr>
               );
@@ -183,7 +210,7 @@ export function Stale() {
       <Tabs label="Staleness views" value={tab} onChange={setTab} tabs={[{ v: "why", l: "Why" }, { v: "matrix", l: "Advanced: input matrix" }]} />
       {tab === "why" ? why : <>
       <Panel title="Analysis × input" pad={false} right={<span className="mx-legend"><span className="c ok">●</span> matches <span className="c stale">●</span> changed <span className="c unknown">?</span> not recorded <span className="c none">·</span> not used</span>}>
-        <div className="mx-wrap">
+        <div className="mx-wrap" onScroll={() => setHover(null)}>
           <table className="mx">
             <thead>
               <tr>
@@ -193,7 +220,7 @@ export function Stale() {
                     <div>
                       {c.kind === "param"
                         ? <Link to={`/parameters/${enc(c.id)}`} className="num">{c.id}</Link>
-                        : <span className="num">{c.id.split("/").pop() || c.id}</span>}
+                        : <span className="num">{disambiguateFileLabel(c.id, undefined, fileIds)}</span>}
                     </div>
                   </th>
                 ))}
@@ -208,28 +235,20 @@ export function Stale() {
                     const key = `${r.name}|${c.id}`;
                     const cell = data.cells[key];
                     if (!cell) return <td key={c.id} className="c none">·</td>;
-                    const isHovered = hover?.row === r.name && hover?.col === c.id;
                     const hasUsed = cell.used !== null && cell.used !== undefined;
                     return (
                       <td
                         key={c.id}
                         className={`c ${cell.status}`}
                         tabIndex={0}
-                        onMouseEnter={() => setHover({ row: r.name, col: c.id })}
+                        onMouseEnter={(e) => showTip(e.currentTarget, r.name, c.id, cell.detail, cell.tolerance)}
                         onMouseLeave={() => setHover(null)}
-                        onFocus={() => setHover({ row: r.name, col: c.id })}
+                        onFocus={(e) => showTip(e.currentTarget, r.name, c.id, cell.detail, cell.tolerance)}
                         onBlur={() => setHover(null)}
                       >
                         {cell.status === "stale" ? (
                           <span className="cell-diff num" title={cell.detail}>{c.kind === "param" && hasUsed ? <><s>{fmt(cell.used)}</s><b>{fmt(cell.current)}</b></> : "changed"}</span>
                         ) : cell.status === "ok" ? <span className="tick" title={cell.detail}>●</span> : <span title={cell.detail}>?</span>}
-                        {isHovered && (
-                          <div className="cell-tip">
-                            <b className="num">{c.id}</b>
-                            <span>{cell.detail}</span>
-                            {cell.tolerance && <span className="faint">tolerance {cell.tolerance}</span>}
-                          </div>
-                        )}
                       </td>
                     );
                   })}
@@ -239,6 +258,17 @@ export function Stale() {
             </tbody>
           </table>
         </div>
+        {hover && (
+          <div
+            className={`cell-tip fixed${hover.below ? " below" : ""}`}
+            style={{ left: hover.x, top: hover.y }}
+            role="tooltip"
+          >
+            <b className="num">{hover.id}</b>
+            <span>{hover.detail}</span>
+            {hover.tolerance && <span className="faint">tolerance {hover.tolerance}</span>}
+          </div>
+        )}
       </Panel>
       <div className="detail-grid">
         <Panel title="Why each analysis is stale" pad={false}>

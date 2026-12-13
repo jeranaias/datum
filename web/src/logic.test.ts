@@ -1,18 +1,24 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   ago,
   date,
+  disambiguateFileLabel,
   duration,
   fmt,
+  formatQuantity,
+  humaniseId,
   isNonFiniteLiteral,
   isNum,
   parseInputValue,
+  parseIsoUtcMs,
   parseStrictNumber,
   plural,
   shortHash,
   signed,
+  toleranceBand,
 } from "./format.ts";
 import { apiReducer, createFetchCoordinator, initialApiState, isAbortError } from "./fetchState.ts";
 import {
@@ -22,14 +28,19 @@ import {
   computePillarSegments,
   decodeSegment,
   findLineage,
+  findNearestPointIndex,
   isSafeInternalHref,
   issueMode,
   nextIssueName,
   normalizeRoute,
+  partitionFreezeBlockers,
+  plansMatch,
   simulateRipple,
+  sumReqCounts,
+  toDemoHref,
   validateProjectRelPath,
 } from "./graphLogic.ts";
-import type { Graph } from "./types.ts";
+import type { Graph, Precheck, ReadinessData, Summary } from "./types.ts";
 
 describe("numeric formatting & parsing edge cases", () => {
   it("guards NaN, Infinity, null, undefined, and invalid precision digits in fmt/signed", () => {
@@ -222,5 +233,119 @@ describe("DAG graph indexing, ripple, pillar geometry & security helpers", () =>
 
     assert.equal(changeCount([{ source: "initial" }, { source: "manual" }]), 1);
     assert.equal(changeCount([{ source: "manual" }]), 1);
+  });
+
+  it("normalizes naive ISO timestamps to UTC, preserves threshold precision, and resolves unit/file labels", () => {
+    const naiveMs = parseIsoUtcMs("2026-12-04T09:05:00");
+    const utcMs = parseIsoUtcMs("2026-12-04T09:05:00Z");
+    assert.equal(naiveMs, utcMs);
+    assert.equal(parseIsoUtcMs("2026-12-04 09:05:00"), utcMs);
+    assert.equal(date("2026-12-04T09:05:00"), "4 Dec 2026 09:05");
+
+    assert.equal(toleranceBand({ abs: 0.2, rel: 0.05 }, 10), 0.5);
+    assert.equal(toleranceBand({ abs: 0.2, rel: 0.05 }, "not-a-number"), null);
+    assert.equal(toleranceBand({ abs: 0.2, rel: 0.05 }, null), null);
+    assert.equal(toleranceBand({ abs: 0, rel: 0 }, 10), null);
+
+    assert.equal(humaniseId("cruise_ms"), "Cruise MS");
+    assert.equal(humaniseId("latency_ms", "ms"), "Latency");
+    assert.equal(humaniseId("battery_mass_kg"), "Battery mass");
+    assert.equal(humaniseId("sys_m"), "Sys m");
+
+    assert.equal(
+      disambiguateFileLabel("out/cost.csv", undefined, ["out/cost.csv", "data/cost.csv"]),
+      "out/cost.csv",
+    );
+    assert.equal(
+      disambiguateFileLabel("data/cost.csv", undefined, ["out/cost.csv", "data/cost.csv"]),
+      "data/cost.csv",
+    );
+    assert.equal(
+      disambiguateFileLabel("data/mass_layout.json", undefined, ["data/mass_layout.json", "data/aero.json"]),
+      "mass_layout.json",
+    );
+    assert.equal(disambiguateFileLabel("out/cost.csv"), "out/cost.csv");
+
+    assert.equal(formatQuantity(1000.4, "kg"), "1,000.4 kg");
+    assert.equal(formatQuantity(99.96, "%"), "99.96 %");
+    assert.equal(formatQuantity(4.1, "%"), "4.1 %");
+    assert.equal(formatQuantity(100.45, "USD"), "US$100.45");
+    assert.equal(formatQuantity(12.345, "kg", { threshold: 12.34, band: 0.05 }), "12.345 kg");
+  });
+
+  it("supports preview ripple state, # encoding in DEMO_MODE links, O(log N) lookup, plan matching, and fail-closed freeze partitioning", () => {
+    const idx = buildGraphIndex(sampleGraph);
+    const preview = simulateRipple(sampleGraph, "p:mass", idx, "preview");
+    assert.equal(preview?.state, "preview");
+
+    assert.equal(toDemoHref("/requirements/R1?tab=chain"), "#/requirements/R1?tab=chain");
+    assert.equal(toDemoHref("/parameters/foo#bar?tab=1"), "#/parameters/foo%23bar?tab=1");
+
+    assert.equal(findNearestPointIndex([], 5), -1);
+    assert.equal(findNearestPointIndex([42], 99), 0);
+    assert.equal(findNearestPointIndex([10, 20, 50, 100], 5), 0);
+    assert.equal(findNearestPointIndex([10, 20, 50, 100], 34), 1);
+    assert.equal(findNearestPointIndex([10, 20, 50, 100], 36), 2);
+    assert.equal(findNearestPointIndex([10, 20, 50, 100], 150), 3);
+
+    assert.equal(plansMatch(["a", "b"], ["a", "b"]), true);
+    assert.equal(plansMatch(["a", "b"], ["b", "a"]), false);
+    assert.equal(plansMatch(["a"], ["a", "b"]), false);
+
+    assert.equal(sumReqCounts({ pass: 11, marginal: 1 }), 12);
+
+    const malformed = { variant: "base", ok: false } as unknown as Precheck;
+    const malPart = partitionFreezeBlockers(malformed);
+    assert.equal(malPart.contractValid, false);
+    assert.equal(malPart.hardLocked, true);
+    assert.equal(malPart.waivableBlockers.length, 0);
+
+    const mixedPre: Precheck = {
+      variant: "base",
+      stale: [],
+      stale_requirements: [],
+      failing: ["B1", "M2"],
+      marginal: [],
+      unverified: [],
+      ok: false,
+      non_waivable: [],
+      waivable_blockers: [
+        { id: "B1", kind: "requirement", domain: "build", status: "fail", value: 0, threshold: 1, detail: "hard" },
+        { id: "M2", kind: "requirement", domain: "aircraft", status: "fail", value: 13, threshold: 12, detail: "soft" },
+      ],
+    };
+    const part = partitionFreezeBlockers(mixedPre, [
+      { id: "B1", waivable: false },
+      { id: "M2", waivable: true },
+    ]);
+    assert.equal(part.contractValid, true);
+    assert.equal(part.hardLocked, true);
+    assert.deepEqual(part.nonWaivable, ["B1"]);
+    assert.deepEqual(part.waivableBlockers.map((b) => b.id), ["M2"]);
+  });
+
+  it("verifies demoData.json schema contract and zero host path leakage", () => {
+    const raw = readFileSync(new URL("./demoData.json", import.meta.url), "utf8");
+    const store = JSON.parse(raw) as Record<string, unknown>;
+    assert.ok("/summary" in store);
+    assert.ok("/readiness" in store);
+    assert.ok("/rerun/plan" in store);
+    assert.ok("/stale" in store);
+
+    const summary = store["/summary"] as Summary;
+    assert.equal(summary.project.schema_version, 2);
+    const readiness = store["/readiness"] as ReadinessData;
+    assert.equal(readiness.pillars.length, 4);
+    for (const p of readiness.pillars) {
+      assert.equal(typeof p.blocking_fail, "number");
+      assert.equal(typeof p.blockers, "number");
+    }
+    assert.ok(Array.isArray(readiness.precheck.non_waivable));
+    assert.ok(Array.isArray(readiness.precheck.waivable_blockers));
+
+    const rerunPlan = store["/rerun/plan"] as { plan?: unknown[] };
+    assert.ok(Array.isArray(rerunPlan.plan));
+
+    assert.equal(/(?:C:\\Users|C:\/Users|\/home\/|\/Users\/|file:\/\/)/i.test(raw), false);
   });
 });

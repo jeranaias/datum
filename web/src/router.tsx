@@ -2,7 +2,7 @@
 // and hash routes (#/requirements/R1) in static read-only demo mode (`--mode demo`).
 import { useEffect, useState, type AnchorHTMLAttributes, type MouseEvent } from "react";
 import { DEMO_MODE } from "./api";
-import { normalizeRoute } from "./graphLogic";
+import { normalizeRoute, toDemoHref } from "./graphLogic";
 
 function safeOrigin(): string {
   try {
@@ -24,10 +24,10 @@ function currentRoute(): string {
 export function navigate(to: string, replace = false) {
   const target = normalizeRoute(to);
   if (DEMO_MODE) {
-    const nextHash = `#${target}`;
+    const nextHash = toDemoHref(target);
     if (location.hash === nextHash) return;
     if (replace) history.replaceState(null, "", location.pathname + location.search + nextHash);
-    else location.hash = target;
+    else location.hash = nextHash;
     window.dispatchEvent(new Event("datum:navigate"));
     if (!replace) document.querySelector(".main")?.scrollTo({ top: 0 });
     return;
@@ -83,13 +83,16 @@ type LinkProps = AnchorHTMLAttributes<HTMLAnchorElement> & { to: string };
 
 export function Link({ to, onClick, children, ...rest }: LinkProps) {
   const target = normalizeRoute(to);
+  if (import.meta.env.DEV && to.includes("#")) {
+    console.warn(`Link \`to\` should encode literal '#' with enc() to avoid hash truncation: ${to}`);
+  }
   const go = (e: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(e);
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     navigate(target);
   };
-  const href = DEMO_MODE ? `#${target}` : target;
+  const href = DEMO_MODE ? toDemoHref(target) : target;
   return <a href={href} onClick={go} {...rest}>{children}</a>;
 }
 
