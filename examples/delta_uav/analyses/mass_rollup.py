@@ -7,10 +7,10 @@ x = datum.inputs()
 try:
     with open("data/mass_layout.json", encoding="utf-8") as f:
         layout = json.load(f)
-except FileNotFoundError:
-    raise SystemExit("mass_layout.json not found at data/mass_layout.json")
+except FileNotFoundError as exc:
+    raise SystemExit("mass_layout.json not found at data/mass_layout.json") from exc
 except json.JSONDecodeError as exc:
-    raise SystemExit(f"mass_layout.json contains invalid JSON: {exc}")
+    raise SystemExit(f"mass_layout.json contains invalid JSON: {exc}") from exc
 
 if "x_m" not in layout:
     raise SystemExit("mass_layout.json missing required key 'x_m'")

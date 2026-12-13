@@ -28,18 +28,18 @@ def main() -> None:
     # REM-DAT-0414: catch file/parse errors with distinct exit code
     try:
         raw = json_path.read_text(encoding="utf-8")
-    except FileNotFoundError:
+    except FileNotFoundError as exc:
         print(f"harness error: {json_path} not found", file=sys.stderr)
-        raise SystemExit(2)
+        raise SystemExit(2) from exc
     except OSError as exc:
         print(f"harness error: cannot read {json_path}: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        raise SystemExit(2) from exc
 
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
         print(f"harness error: malformed JSON in {json_path}: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        raise SystemExit(2) from exc
 
     # REM-DAT-0415: require n_fail key, validate it is an integer
     if "n_fail" not in data:

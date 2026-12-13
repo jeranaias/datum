@@ -153,7 +153,7 @@ class TestClaimRerunRequiresGate:
         # The buggy code returns {"dry_run": False, "runs": [...]} with no
         # gate check.  After the fix, either an error is raised or a gate
         # token/flag is required.
-        assert False, (
+        raise AssertionError(
             "claim_rerun execute=true succeeded without any server-side gate; "
             "expected refusal or gate enforcement"
         )
@@ -282,7 +282,7 @@ class TestInputSchemaEnforcement:
             _tool_result(resp)
             # If it didn't error, check that the boolean wasn't silently coerced.
             # bool("false") == True in Python — a classic type-confusion bug.
-            assert False, (
+            raise AssertionError(
                 "String 'not-a-boolean' was accepted where boolean was declared; "
                 "type coercion from string to bool is unsafe"
             )

@@ -116,11 +116,11 @@ def read(path: str | Path, selector: str, row: int = -1, where: str | None = Non
     for v in vals:
         try:
             nums.append(float(v))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as exc:
             raise ValueError(
                 f"{path}: selector {selector!r} non-numeric cell {v!r} "
                 f"(cannot aggregate with agg={agg!r})"
-            )
+            ) from exc
 
     return {"mean": lambda: sum(nums) / len(nums), "min": lambda: min(nums), "max": lambda: max(nums),
             "sum": lambda: sum(nums)}[agg]()

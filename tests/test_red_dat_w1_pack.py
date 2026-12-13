@@ -305,7 +305,7 @@ class TestFrozenHistoryFiltering:
             context = html[max(0, pos - 80) : pos + 80]
             # If it appears in a history table row, chart label, or data cell,
             # that's a leak.
-            assert False, (
+            raise AssertionError(
                 f"REM-DAT-0673: 'A.2' found in A.1's rendered pack at position {pos}. "
                 f"Context: ...{context}..."
             )

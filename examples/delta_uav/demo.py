@@ -56,7 +56,7 @@ def datum(root: Path, *args: str, actor: str = PERSON, ok_codes: tuple[int, ...]
             cwd=root, env=env, capture_output=True, text=True, encoding="utf-8", timeout=timeout_s,
         )
     except subprocess.TimeoutExpired as exc:
-        raise SystemExit(f"demo step timed out after {timeout_s}s ({actor}): datum {shown} ({exc})")
+        raise SystemExit(f"demo step timed out after {timeout_s}s ({actor}): datum {shown} ({exc})") from exc
     out = (proc.stdout + proc.stderr).rstrip()
     if out:
         lines = out.splitlines()
