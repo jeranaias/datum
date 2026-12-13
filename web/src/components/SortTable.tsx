@@ -4,13 +4,23 @@ import {
   flexRender, getCoreRowModel, getSortedRowModel, useReactTable, type ColumnDef, type SortingState,
 } from "@tanstack/react-table";
 
-export function SortTable<T>({ data, columns, initial, rowClass, onRow }: {
-  data: T[]; columns: ColumnDef<T, unknown>[]; initial?: SortingState; rowClass?: (r: T) => string; onRow?: (r: T) => void;
+export function SortTable<T>({ data, columns, initial, rowClass, onRow, getRowId }: {
+  data: T[];
+  columns: ColumnDef<T, unknown>[];
+  initial?: SortingState;
+  rowClass?: (r: T) => string;
+  onRow?: (r: T) => void;
+  getRowId?: (row: T, index: number) => string;
 }) {
   const [sorting, setSorting] = useState<SortingState>(initial ?? []);
   const table = useReactTable({
-    data, columns, state: { sorting }, onSortingChange: setSorting,
-    getCoreRowModel: getCoreRowModel(), getSortedRowModel: getSortedRowModel(),
+    data,
+    columns,
+    state: { sorting },
+    onSortingChange: setSorting,
+    getRowId,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
   });
   return (
     <table className="grid">
@@ -19,12 +29,25 @@ export function SortTable<T>({ data, columns, initial, rowClass, onRow }: {
           <tr key={hg.id}>
             {hg.headers.map((h) => {
               const s = h.column.getIsSorted();
+              const canSort = h.column.getCanSort();
               const meta = h.column.columnDef.meta as { r?: boolean; cls?: string } | undefined;
+              const toggle = h.column.getToggleSortingHandler();
               return (
-                <th key={h.id} className={`${meta?.r ? "r " : ""}${meta?.cls ?? ""}${h.column.getCanSort() ? " sortable" : ""}`}
-                  onClick={h.column.getToggleSortingHandler()} aria-sort={s === "asc" ? "ascending" : s === "desc" ? "descending" : undefined}>
+                <th
+                  key={h.id}
+                  className={`${meta?.r ? "r " : ""}${meta?.cls ?? ""}${canSort ? " sortable" : ""}`}
+                  tabIndex={canSort ? 0 : undefined}
+                  onClick={toggle}
+                  onKeyDown={(e) => {
+                    if (canSort && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      toggle?.(e);
+                    }
+                  }}
+                  aria-sort={s === "asc" ? "ascending" : s === "desc" ? "descending" : canSort ? "none" : undefined}
+                >
                   {flexRender(h.column.columnDef.header, h.getContext()) as ReactNode}
-                  {s && <span className="sort">{s === "asc" ? "▲" : "▼"}</span>}
+                  {s && <span className="sort" aria-hidden="true">{s === "asc" ? "▲" : "▼"}</span>}
                 </th>
               );
             })}
@@ -33,8 +56,19 @@ export function SortTable<T>({ data, columns, initial, rowClass, onRow }: {
       </thead>
       <tbody>
         {table.getRowModel().rows.map((row) => (
-          <tr key={row.id} className={`${onRow ? "clickable " : ""}${rowClass?.(row.original) ?? ""}`}
-            onClick={(e) => { if (onRow && !(e.target as HTMLElement).closest("a,button")) onRow(row.original); }}>
+          <tr
+            key={row.id}
+            className={`${onRow ? "clickable " : ""}${rowClass?.(row.original) ?? ""}`}
+            onClick={(e) => {
+              if (
+                onRow
+                && !e.defaultPrevented
+                && !(e.target as HTMLElement).closest("a,button,input,select,textarea,[role='button'],[tabindex]")
+              ) {
+                onRow(row.original);
+              }
+            }}
+          >
             {row.getVisibleCells().map((c) => {
               const meta = c.column.columnDef.meta as { r?: boolean; cls?: string } | undefined;
               return <td key={c.id} className={`${meta?.r ? "r " : ""}${meta?.cls ?? ""}`}>{flexRender(c.column.columnDef.cell, c.getContext()) as ReactNode}</td>;

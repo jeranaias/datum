@@ -1,23 +1,26 @@
 // Provenance chain: Requirement -> Analysis run -> Input parameters & files -> Frozen issue.
 // Used on both the Dashboard (for live interactive tracing) and RequirementDetail.
+import { useState } from "react";
 import { Link, enc } from "../router";
-import { date, fmt } from "../format";
+import { date } from "../format";
 import type { ChainLink, Evidence, ReqRow } from "../types";
 import { ActorTag, Chip, Empty, Tag } from "./ui";
 import { aLabel, fLabel, fmtQ, pLabel, useLabels, Word } from "../human";
 
 interface Props {
   req: ReqRow;
-  chain: ChainLink[];
+  chain?: ChainLink[];
   evidence?: Evidence[];
   compact?: boolean;
 }
 
-export function EvidenceChain({ req, chain, evidence = [], compact = false }: Props) {
+export function EvidenceChain({ req, chain = [], evidence = [], compact = false }: Props) {
   const L = useLabels();
+  const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
   if (chain.length === 0 && evidence.length === 0) {
     return <Empty title="No evidence yet">Attach a test report or record a run that produces this value.</Empty>;
   }
+  const limit = compact ? 5 : 20;
   return (
     <div className={`evchain${compact ? " compact" : ""}`}>
       {chain.length > 0 && (
@@ -31,15 +34,22 @@ export function EvidenceChain({ req, chain, evidence = [], compact = false }: Pr
             </Link>
           </div>
           <div className="ch-links">
-            {chain.map((c) => {
+            {chain.map((c, idx) => {
+              const rowKey = `${c.param}:${c.owner}:${c.run?.id ?? idx}`;
               const issues = c.issues ?? [];
+              const causes = c.causes ?? [];
+              const inputs = c.inputs ?? [];
               const paramName = c.param_label || pLabel(L, c.param);
               const ownerName = c.owner_label || aLabel(L, c.owner);
-              const fileInputs = c.inputs.filter((i) => i.kind === "file");
-              const paramInputs = c.inputs.filter((i) => i.kind !== "file");
+              const fileInputs = inputs.filter((i) => i.kind === "file");
+              const paramInputs = inputs.filter((i) => i.kind !== "file");
               const orderedInputs = [...fileInputs, ...paramInputs];
+              const isExpanded = !compact && !!expandedRows[rowKey];
+              const visibleInputs = isExpanded ? orderedInputs : orderedInputs.slice(0, limit);
+              const overflowCount = Math.max(0, orderedInputs.length - visibleInputs.length);
+
               return (
-                <div key={c.param} className="ch-row">
+                <div key={rowKey} className="ch-row">
                   <div className="ch-arrow" aria-hidden="true" />
                   {c.run ? (
                     <Link to={`/runs/${enc(c.run.id)}`} className={`ch-node run t-${c.status}`}>
@@ -62,33 +72,51 @@ export function EvidenceChain({ req, chain, evidence = [], compact = false }: Pr
                       <div className="ch-arrow" aria-hidden="true" />
                       <div className="ch-inputs">
                         <span className="ch-k ch-in-head">3 · Input files &amp; values</span>
-                        {orderedInputs.slice(0, compact ? 5 : 20).map((i) => {
+                        {visibleInputs.map((i) => {
                           const isFile = i.kind === "file";
                           const label = i.label || (isFile ? fLabel(L, i.name) : pLabel(L, i.name));
-                          return (
-                            <Link key={i.kind + i.name}
-                              to={isFile ? `/analyses/${enc(c.owner)}` : `/parameters/${enc(i.name)}`}
-                              className={`ch-in s-${i.status}${isFile ? " is-file" : ""}`} title={`${i.name}: ${i.detail}`}>
+                          const linkTarget = isFile ? (c.owner ? `/analyses/${enc(c.owner)}` : null) : `/parameters/${enc(i.name)}`;
+                          const title = i.detail ? `${i.name}: ${i.detail}` : i.name;
+                          const body = (
+                            <>
                               <span className="ch-in-n">
                                 {isFile && <span className="ch-file-badge" aria-hidden="true">FILE</span>}
                                 {label}
                               </span>
                               <span className="ch-in-v num">
                                 {isFile
-                                  ? (i.status === "ok" ? "hash verified" : i.detail)
+                                  ? (i.status === "ok" ? "hash verified" : i.detail || "changed")
                                   : i.status === "stale"
-                                    ? <>used {fmt(i.used)} <b>→ now {fmt(i.current)}</b></>
+                                    ? <>used {fmtQ(i.used, i.unit)} <b>→ now {fmtQ(i.current, i.unit)}</b></>
                                     : fmtQ(i.used, i.unit)}
                               </span>
                               <span className={`ch-in-s ${i.status}`} aria-hidden="true" />
+                            </>
+                          );
+                          return linkTarget ? (
+                            <Link key={`${i.kind}:${i.name}`} to={linkTarget} className={`ch-in s-${i.status}${isFile ? " is-file" : ""}`} title={title}>
+                              {body}
                             </Link>
+                          ) : (
+                            <div key={`${i.kind}:${i.name}`} className={`ch-in s-${i.status}${isFile ? " is-file" : ""}`} title={title}>
+                              {body}
+                            </div>
                           );
                         })}
-                        {compact && orderedInputs.length > 5 && (
-                          <Link to={`/requirements/${enc(req.id)}`} className="ch-more small">+{orderedInputs.length - 5} more inputs</Link>
+                        {overflowCount > 0 && (compact ? (
+                          <Link to={`/requirements/${enc(req.id)}`} className="ch-more small">+{overflowCount} more inputs</Link>
+                        ) : (
+                          <button type="button" className="link-btn ch-more small" onClick={() => setExpandedRows((prev) => ({ ...prev, [rowKey]: true }))}>
+                            Show {overflowCount} more inputs
+                          </button>
+                        ))}
+                        {isExpanded && orderedInputs.length > limit && (
+                          <button type="button" className="link-btn ch-more small" onClick={() => setExpandedRows((prev) => ({ ...prev, [rowKey]: false }))}>
+                            Show fewer
+                          </button>
                         )}
-                        {c.causes.length > 0 && (
-                          <div className="ch-cause warn-text">Upstream waiting on: {c.causes.map((x) => aLabel(L, x)).join(", ")}</div>
+                        {causes.length > 0 && (
+                          <div className="ch-cause warn-text">Upstream waiting on: {causes.map((x) => aLabel(L, x)).join(", ")}</div>
                         )}
                       </div>
                     </>

@@ -1,5 +1,6 @@
 // Authored inline SVG telemetry rail and uniform 1.5px stroke pillar icons (zero emojis, zero external assets).
 import type { PillarCounts } from "../types";
+import { computePillarSegments } from "../graphLogic";
 
 export function PillarIcon({ id }: { id: string }) {
   const common = {
@@ -52,48 +53,33 @@ export function PillarIcon({ id }: { id: string }) {
       </svg>
     );
   }
+  // Neutral precision reticle for custom domains (never implies pass/checked status)
   return (
     <svg {...common}>
-      <circle cx="9" cy="9" r="6" />
-      <path d="M6.4 9.2 8.2 11l3.6-4" />
+      <circle cx="9" cy="9" r="5.6" />
+      <circle cx="9" cy="9" r="1.6" fill="currentColor" stroke="none" />
     </svg>
   );
 }
 
 export function PillarBar({ counts }: { counts: PillarCounts }) {
-  const total = Math.max(0, counts.total || (counts.pass + counts.marginal + counts.fail + counts.stale + counts.unverified));
   const W = 200;
   const H = 6;
+  const { total, segments, label } = computePillarSegments(counts, W, 1.5);
   if (total === 0) {
     return (
-      <svg className="pillar-bar" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="No requirements in pillar">
+      <svg className="pillar-bar" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={label}>
         <rect x="0" y="0" width={W} height={H} rx="3" className="pb-empty" />
       </svg>
     );
   }
-  const segs: { key: string; n: number; cls: string }[] = [
-    { key: "pass", n: counts.pass, cls: "pb-ok" },
-    { key: "marginal", n: counts.marginal, cls: "pb-warn" },
-    { key: "stale", n: counts.stale, cls: "pb-stale" },
-    { key: "fail", n: counts.fail, cls: "pb-err" },
-    { key: "unverified", n: counts.unverified, cls: "pb-unv" },
-  ].filter((s) => s.n > 0);
-
-  let x = 0;
-  const gap = segs.length > 1 ? 1.5 : 0;
-  const usable = W - gap * (segs.length - 1);
-  const label = `${counts.pass} pass, ${counts.marginal} marginal, ${counts.fail} fail, ${counts.stale} stale, ${counts.unverified} unverified`;
 
   return (
     <svg className="pillar-bar" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={label}>
       <rect x="0" y="0" width={W} height={H} rx="3" className="pb-track" />
-      {segs.map((s, idx) => {
-        const w = Math.max(3, (s.n / total) * usable);
-        const rx = idx === 0 || idx === segs.length - 1 ? 2.5 : 1;
-        const el = <rect key={s.key} x={x} y="0" width={Math.min(w, W - x)} height={H} rx={rx} className={s.cls} />;
-        x += w + gap;
-        return el;
-      })}
+      {segments.map((s) => (
+        <rect key={s.key} x={s.x} y="0" width={s.width} height={H} rx={s.rx} className={s.cls} />
+      ))}
     </svg>
   );
 }

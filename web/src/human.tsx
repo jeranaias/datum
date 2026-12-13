@@ -1,11 +1,11 @@
 // The human layer: display labels for ids, values formatted the way people read them, plain status
 // words with explanations, a glossary and a first-visit intro.
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { DEMO_MODE } from "./api";
-import { Link, enc } from "./router";
+import { Link, enc, navigate, useLocation } from "./router";
 import { fmt, isNum } from "./format";
 import type { Value } from "./types";
-import { Dialog } from "./components/ui";
+import { Dialog, useModalFocusTrap } from "./components/ui";
 
 export interface Labels {
   params: Record<string, { label: string; unit: string; owner: string }>;
@@ -32,7 +32,7 @@ export function pLabel(L: Labels | null, id: string): string { return L?.params[
 export function aLabel(L: Labels | null, id: string): string { return L?.analyses[id]?.label ?? humanise(id); }
 export function rLabel(L: Labels | null, id: string): string { return L?.requirements[id]?.label ?? id; }
 /** A file's description ("aerodynamic model"); the file name only when nobody labelled it. */
-export function fLabel(L: Labels | null, path: string): string { return L?.files?.[path] ?? path.split("/").pop() ?? path; }
+export function fLabel(L: Labels | null, path: string): string { return (L?.files?.[path] ?? path.split("/").pop()) || path; }
 
 /** A name for an id: the label first, the id small beside it (or only in the tooltip with `quiet`). */
 export function Name({ kind, id, quiet, link = true }: { kind: "p" | "a" | "r"; id: string; quiet?: boolean; link?: boolean }) {
@@ -100,10 +100,18 @@ export const CHECK_WORD: Record<string, [string, string]> = {
   missing: ["Missing", "The file is not there."],
 };
 
+const WORD_TONE: Record<string, string> = {
+  pass: "ok", ok: "ok", marginal: "warn", stale: "warn", upstream: "warn", fail: "err", missing: "err",
+};
+
+const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
 export function Word({ of, status, small }: { of: "req" | "analysis" | "check"; status: string; small?: boolean }) {
+  const safeStatus = typeof status === "string" && status.trim() ? status.trim() : "unknown";
   const map = of === "req" ? REQ_WORD : of === "analysis" ? ANALYSIS_WORD : CHECK_WORD;
-  const [label, tip] = map[status] ?? [status.replace(/_/g, " "), ""];
-  const tone = ({ pass: "ok", ok: "ok", marginal: "warn", stale: "warn", upstream: "warn", fail: "err", missing: "err" } as Record<string, string>)[status] ?? "neutral";
+  const entry = hasOwn(map, safeStatus) ? map[safeStatus] : undefined;
+  const [label, tip] = entry ?? [safeStatus.replace(/_/g, " "), ""];
+  const tone = hasOwn(WORD_TONE, safeStatus) ? WORD_TONE[safeStatus] : "neutral";
   return <span className={`chip status ${tone}${small ? " small" : ""}`} title={tip}><span className="dot" />{label}</span>;
 }
 
@@ -128,14 +136,28 @@ export function GlossaryButton() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button className="theme-btn help-btn" onClick={() => setOpen(true)} aria-label="Glossary" title="What do these words mean?">?</button>
+      <button type="button" className="theme-btn help-btn" onClick={() => setOpen(true)} aria-label="Glossary" title="What do these words mean?">?</button>
       {open && (
         <Dialog title="What the words mean" onClose={() => setOpen(false)} wide
-          footer={<button className="btn primary" onClick={() => setOpen(false)}>Close</button>}>
+          footer={<button type="button" className="btn primary" onClick={() => setOpen(false)}>Close</button>}>
           <dl className="glossary">
             {GLOSSARY.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
-          <p className="muted small">Want the tour again? <button className="link-btn" onClick={() => { localStorage.removeItem(INTRO_KEY); window.location.assign("/"); }}>Show the intro</button></p>
+          <p className="muted small">
+            Want the tour again?{" "}
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                try { localStorage.removeItem(INTRO_KEY); } catch { /* blocked */ }
+                setOpen(false);
+                navigate("/");
+                window.dispatchEvent(new Event("datum:show-intro"));
+              }}
+            >
+              Show the intro
+            </button>
+          </p>
         </Dialog>
       )}
     </>
@@ -151,33 +173,55 @@ const STEPS: { t: string; d: string; to: string; cta: string }[] = [
 ];
 
 export function Intro() {
+  const { path, query } = useLocation();
   const [step, setStep] = useState<number | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => {
+    try { localStorage.setItem(INTRO_KEY, "1"); } catch { /* ignore */ }
+    setStep(null);
+  }, []);
+
   useEffect(() => {
     try {
       if (DEMO_MODE) return;
-      const onHome = window.location.pathname === "/";
-      const skip = new URLSearchParams(window.location.search).has("nointro");
+      const onHome = path === "/";
+      const skip = query.has("nointro");
       if (onHome && !skip && !localStorage.getItem(INTRO_KEY)) setStep(0);
     } catch { /* no storage */ }
+  }, [path, query]);
+
+  useEffect(() => {
+    const show = () => setStep(0);
+    window.addEventListener("datum:show-intro", show);
+    return () => window.removeEventListener("datum:show-intro", show);
   }, []);
+
+  useModalFocusTrap(step !== null, cardRef, close);
+
   if (step === null) return null;
-  const close = () => { try { localStorage.setItem(INTRO_KEY, "1"); } catch { /* ignore */ } setStep(null); };
   const s = STEPS[step];
   return (
-    <div className="intro" role="dialog" aria-label="How Datum works">
-      <div className="intro-card">
+    <div className="intro" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div
+        ref={cardRef}
+        className="intro-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="How Datum works"
+        tabIndex={-1}
+      >
         <div className="intro-head">
           <span className="intro-k">How Datum works · {step + 1} of {STEPS.length}</span>
-          <button className="link-btn" onClick={close}>Skip</button>
+          <button type="button" className="link-btn" onClick={close}>Skip</button>
         </div>
         <div className="intro-steps">{STEPS.map((x, i) => <span key={x.t} className={`intro-dot${i === step ? " on" : i < step ? " done" : ""}`}>{i + 1}. {x.t}</span>)}</div>
         <h3>{s.t}</h3>
         <p>{s.d}</p>
         <div className="btn-row">
-          {step > 0 && <button className="btn" onClick={() => setStep(step - 1)}>Back</button>}
+          {step > 0 && <button type="button" className="btn" onClick={() => setStep(step - 1)}>Back</button>}
           {step < STEPS.length - 1
-            ? <button className="btn primary" onClick={() => setStep(step + 1)}>Next</button>
-            : <button className="btn primary" onClick={close}>Got it</button>}
+            ? <button type="button" className="btn primary" onClick={() => setStep(step + 1)}>Next</button>
+            : <button type="button" className="btn primary" onClick={close}>Got it</button>}
           <Link to={s.to} className="link-btn" onClick={close}>{s.cta}</Link>
         </div>
       </div>
@@ -186,5 +230,5 @@ export function Intro() {
 }
 
 export function Help({ children, tip }: { children: ReactNode; tip: string }) {
-  return <span className="help" title={tip}>{children}<span className="help-i" aria-hidden="true">?</span></span>;
+  return <span className="help" title={tip}>{children}</span>;
 }

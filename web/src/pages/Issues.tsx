@@ -1,21 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, DEMO_MODE, changed, get, packHref, post, useApi } from "../api";
+import { isAbortError } from "../fetchState";
 import { Link, enc, navigate } from "../router";
 import { date, fmt, plural } from "../format";
+import { blockerKey, issueMode, nextIssueName } from "../graphLogic";
 import type { IssueDetail, IssueSummary, Precheck, Summary } from "../types";
 import { ActorTag, Chip, Empty, ErrorBox, Hash, HumanOnlyNote, KV, PageHead, Panel, Seg, Skeleton, Stats, Tag, useActing, useToast } from "../components/ui";
 import { PillarIcon } from "../components/PillarBar";
 
 function issueModeBadge(i: IssueSummary) {
-  if (i.imported || i.signed_off === false) {
-    return <Tag tone="neutral">Imported (historical mirror)</Tag>;
-  }
-  if (i.waiver_id) {
-    return <Tag tone="warn">Waived ({i.waiver_id})</Tag>;
-  }
-  if (i.waiver) {
-    return <Tag tone="warn">Waived</Tag>;
-  }
+  const mode = issueMode(i);
+  if (mode === "imported") return <Tag tone="neutral">Imported (historical mirror)</Tag>;
+  if (mode === "waived") return <Tag tone="warn">{i.waiver_id ? `Waived (${i.waiver_id})` : "Waived"}</Tag>;
   return <Tag tone="ok">Issued (gated)</Tag>;
 }
 
@@ -23,24 +19,29 @@ export function Issues() {
   const { data, error } = useApi<IssueSummary[]>("/issues");
   if (error && !data) return <div className="page"><ErrorBox error={error} /></div>;
   if (!data) return <div className="page"><Skeleton /></div>;
+  const waivedCount = data.filter((i) => issueMode(i) === "waived").length;
   return (
     <div className="page">
+      {error && <ErrorBox error={`Refresh failed (${error}) — showing cached issues.`} />}
       <PageHead title="Issues" sub="Frozen configurations: every parameter, the run behind each analysis and every input file, hashed. Issues are immutable."
-        right={<div className="head-actions"><Stats items={[{ v: data.length, l: "Issues" }, { v: data.filter((i) => i.waiver).length, l: "Waived", tone: data.some((i) => i.waiver) ? "warn" : "" }]} /><Link to="/issues/freeze" className="btn primary">Freeze an issue</Link></div>} />
+        right={<div className="head-actions"><Stats items={[{ v: data.length, l: "Issues" }, { v: waivedCount, l: "Waived", tone: waivedCount > 0 ? "warn" : "" }]} /><Link to="/issues/freeze" className="btn primary">Freeze an issue</Link></div>} />
       {data.length === 0 ? <div className="card"><Empty title="No issue frozen yet">Freeze one when everything is current and passing.</Empty></div> : (
         <div className="issue-line">
-          {data.map((i) => (
-            <Link key={i.name} to={`/issues/${enc(i.name)}`} className={`icard${i.waiver ? " waived" : ""}`}>
-              <div className="ic-badge num">{i.name}</div>
-              <div className="ic-b">
-                <div className="ic-top"><b>Issue {i.name}</b><Tag tone="accent">{i.variant}</Tag>{issueModeBadge(i)}{i.parent && <span className="faint small">after {i.parent}</span>}</div>
-                <div className="ic-m"><ActorTag actor={i.actor} compact /><span className="faint">{date(i.time)}</span><span className="faint">{plural(i.n_runs, "run")} · {plural(i.n_files, "file")}</span></div>
-                <div className="ic-c">{Object.entries(i.counts).map(([k, v]) => <Chip key={k} status={k} label={`${v} ${k}`} small />)}</div>
-                {i.waiver && <div className="ic-w warn-text">Waiver{i.waiver_id ? ` ${i.waiver_id}` : ""}: {i.waiver}</div>}
-              </div>
-              <div className="ic-hash"><span className="faint small">manifest</span><span className="num">{i.manifest.slice(0, 12)}</span></div>
-            </Link>
-          ))}
+          {data.map((i) => {
+            const mode = issueMode(i);
+            return (
+              <Link key={i.name} to={`/issues/${enc(i.name)}`} className={`icard${mode === "waived" ? " waived" : ""}`}>
+                <div className="ic-badge num">{i.name}</div>
+                <div className="ic-b">
+                  <div className="ic-top"><b>Issue {i.name}</b><Tag tone="accent">{i.variant}</Tag>{issueModeBadge(i)}{i.parent && <span className="faint small">after {i.parent}</span>}</div>
+                  <div className="ic-m"><ActorTag actor={i.actor} compact /><span className="faint">{date(i.time)}</span><span className="faint">{plural(i.n_runs, "run")} · {plural(i.n_files, "file")}</span></div>
+                  <div className="ic-c">{Object.entries(i.counts ?? {}).map(([k, v]) => <Chip key={k} status={k} label={`${v} ${k}`} small />)}</div>
+                  {i.waiver && <div className="ic-w warn-text">Waiver{i.waiver_id ? ` ${i.waiver_id}` : ""}: {i.waiver}</div>}
+                </div>
+                <div className="ic-hash"><span className="faint small">manifest</span><span className="num">{i.manifest.slice(0, 12)}</span></div>
+              </Link>
+            );
+          })}
         </div>
       )}
     </div>
@@ -56,11 +57,12 @@ export function IssueDetail({ name }: { name: string }) {
   const changedParams = i.parameters.filter((p) => p.changed);
   const params = pf === "changed" && i.parent ? changedParams : i.parameters;
   const wr = i.waiver_record ?? null;
-  const isImported = Boolean(i.imported || i.signed_off === false);
+  const isImported = issueMode(i) === "imported";
   const gateEntries = Object.entries(i.gate_summary ?? {});
 
   return (
     <div className="page">
+      {error && <ErrorBox error={`Refresh failed (${error}) — showing cached issue state.`} />}
       <PageHead crumbs={[{ label: "Issues", to: "/issues" }]} title={<>Issue <span className="num">{i.name}</span> {issueModeBadge(i)}</>}
         sub={<>{isImported ? "Imported" : "Frozen"} by <ActorTag actor={i.actor} /> on {date(i.time)} · variant <b>{i.variant}</b>{i.parent && <> · after <Link to={`/issues/${enc(i.parent)}`} className="num">{i.parent}</Link></>}</>}
         right={<Stats items={[{ v: i.requirements.filter((r) => r.status === "pass").length + "/" + i.requirements.length, l: "Reqs pass", tone: "ok" }, { v: i.n_runs, l: "Runs" }, { v: i.n_files, l: "Files" }, { v: changedParams.length, l: i.parent ? `Changed vs ${i.parent}` : "Parameters", tone: "accent" }]} />}>
@@ -94,7 +96,7 @@ export function IssueDetail({ name }: { name: string }) {
             ...(wr.expires ? [["Expires", <span className="num">{wr.expires}</span>] as [string, JSX.Element]] : []),
             ["Waiver sha256", <Hash value={wr.sha256} n={24} />],
           ]} />
-          {wr.blockers.length > 0 && (
+          {(wr.blockers?.length ?? 0) > 0 && (
             <table className="grid waiver-tbl">
               <thead><tr><th>Blocker</th><th>Kind</th><th>Pillar</th><th>Status</th><th className="r">Value</th><th className="r">Threshold</th><th>Detail</th></tr></thead>
               <tbody>
@@ -121,16 +123,16 @@ export function IssueDetail({ name }: { name: string }) {
       ) : null}
 
       {gateEntries.length > 0 && (
-        <div className="gate-summary-bar">
+        <div className="gate-summary-bar" style={{ ["--pillar-cols" as string]: Math.min(Math.max(gateEntries.length, 1), 6) }}>
           {gateEntries.map(([dom, c]) => {
-            const fail = c.fail || 0;
-            const stale = (c.stale || 0) + (c.unverified || 0);
+            const fail = c.fail ?? 0;
+            const stale = (c.stale ?? 0) + (c.unverified ?? 0);
             const tone = fail > 0 ? "err" : stale > 0 ? "warn" : "ok";
             return (
               <div key={dom} className={`gs-item t-${tone}`}>
                 <span className={`pcol-icon t-${tone}`}><PillarIcon id={dom} /></span>
                 <span className="strong">{dom}</span>
-                <span className="num small faint">{c.pass || 0} pass · {fail} fail · {stale} stale/unv</span>
+                <span className="num small faint">{c.pass ?? 0} pass · {fail} fail · {stale} stale/unv</span>
               </div>
             );
           })}
@@ -156,7 +158,7 @@ export function IssueDetail({ name }: { name: string }) {
           <p className="faint small">The manifest hash covers every parameter value, run id, run-file hash, file hash, audited waiver record and requirement status.</p>
         </Panel>
       </div>
-      <Panel title="Parameters" pad={false} right={i.parent ? <Seg small value={pf} onChange={setPf} options={[{ v: "changed", l: `Changed vs ${i.parent}`, n: changedParams.length }, { v: "all", l: "All", n: i.parameters.length }]} /> : null}>
+      <Panel title="Parameters" pad={false} right={i.parent ? <Seg small label="Filter issue parameters" value={pf} onChange={setPf} options={[{ v: "changed", l: `Changed vs ${i.parent}`, n: changedParams.length }, { v: "all", l: "All", n: i.parameters.length }]} /> : null}>
         <table className="grid">
           <thead><tr><th>Parameter</th><th>Owner</th>{i.parent && <th className="r">{i.parent}</th>}<th className="r">{i.name}</th></tr></thead>
           <tbody>{params.map((p) => (
@@ -194,8 +196,10 @@ export function Freeze() {
   const toast = useToast();
   const acting = useActing();
   const project = summary.data?.project;
+  const counts = summary.data?.counts;
   const [variant, setVariant] = useState<string>("");
   const [pre, setPre] = useState<Precheck | null>(null);
+  const [preErr, setPreErr] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [waive, setWaive] = useState("");
   const [waiveScope, setWaiveScope] = useState("");
@@ -208,16 +212,38 @@ export function Freeze() {
   useEffect(() => { if (project && !variant) setVariant(project.active_variant); }, [project, variant]);
   useEffect(() => {
     if (!project) return;
-    if (!name) {
-      const last = project.issues[project.issues.length - 1];
-      const m = last ? /^(.*?)(\d+)$/.exec(last) : null;
-      setName(m ? `${m[1]}${Number(m[2]) + 1}` : "A.1");
-    }
+    if (!name) setName(nextIssueName(project.issues ?? []));
   }, [project, name]);
+
+  const runsCount = counts?.runs ?? 0;
+  const paramsCount = counts?.parameters ?? 0;
+  const pendingCount = counts?.decisions_pending ?? 0;
+  const staleCount = (counts?.analyses?.stale ?? 0) + (counts?.analyses?.upstream ?? 0);
+
   useEffect(() => {
     if (!variant) return;
-    get<Precheck>(`/issues/precheck?variant=${enc(variant)}`).then(setPre, (e: Error) => toast(e.message, true));
-  }, [variant, toast, summary.data]);
+    const ctrl = new AbortController();
+    setPre(null);
+    setPreErr(null);
+    setAckIds({});
+    setRefusal(null);
+    get<Precheck>(`/issues/precheck?variant=${enc(variant)}`, { signal: ctrl.signal }).then(
+      (res) => {
+        if (!ctrl.signal.aborted) {
+          setPre(res);
+          setPreErr(null);
+        }
+      },
+      (e: unknown) => {
+        if (!ctrl.signal.aborted && !isAbortError(e)) {
+          const msg = e instanceof Error ? e.message : String(e);
+          setPreErr(msg);
+          toast(msg, true);
+        }
+      },
+    );
+    return () => ctrl.abort();
+  }, [variant, runsCount, paramsCount, pendingCount, staleCount, toast]);
 
   const blockers = useMemo(() => pre?.waivable_blockers ?? pre?.blockers ?? [], [pre]);
   const nonWaivable = pre?.non_waivable ?? [];
@@ -227,17 +253,22 @@ export function Freeze() {
   );
   const blockedUnv = pre?.blocked_unverified ?? [];
 
+  if (summary.error && !project) return <div className="page"><ErrorBox error={summary.error} /></div>;
   if (!project) return <div className="page"><Skeleton /></div>;
-  const blocked = pre ? !pre.ok : true;
-  const hardLocked = nonWaivable.length > 0;
+
+  const preReady = pre !== null && !preErr;
+  const blocked = preReady ? !pre.ok : true;
+  const hardLocked = preReady && nonWaivable.length > 0;
   const exists = project.issues.includes(name.trim());
-  const allAcked = blockers.length === 0 || blockers.every((b) => ackIds[b.id]);
-  const canWaive = blocked && !hardLocked && Boolean(waive.trim()) && allAcked;
-  const canSubmit = !busy && Boolean(name.trim()) && !exists && !hardLocked && (!blocked || canWaive);
+  const minWaiverChars = Math.max(1, project.policy?.min_waiver_chars ?? 1);
+  const allAcked = blockers.length === 0 || blockers.every((b) => ackIds[blockerKey(b)]);
+  const canWaive = preReady && blocked && !hardLocked && waive.trim().length >= minWaiverChars && allAcked;
+  const canHumanAct = acting.human && !acting.problem;
+  const canSubmit = !busy && preReady && Boolean(name.trim()) && !exists && !hardLocked && canHumanAct && (!blocked || canWaive);
 
   const toggleAllAck = (checked: boolean) => {
     const next: Record<string, boolean> = {};
-    for (const b of blockers) next[b.id] = checked;
+    for (const b of blockers) next[blockerKey(b)] = checked;
     setAckIds(next);
   };
 
@@ -247,7 +278,7 @@ export function Freeze() {
         sub="Hashes every parameter, latest run, input file, and 4-pillar requirement verdict. Refused while any pillar is blocked unless a person signs an audited waiver (non-waivable gates cannot be bypassed)." />
       <div className="detail-grid">
         <Panel title="4-Pillar pre-checks" right={pre && <Chip status={pre.ok ? "pass" : "fail"} label={pre.ok ? "Ready to issue" : hardLocked ? "Hard-locked" : "Blocked"} />}>
-          {!pre ? <Skeleton rows={4} /> : (
+          {preErr ? <ErrorBox error={preErr} /> : !pre ? <Skeleton rows={4} /> : (
             <div className="checks">
               {domains.length > 0 && (
                 <div className="pillar-precheck-list">
@@ -264,7 +295,7 @@ export function Freeze() {
                         <div className="cr-body">
                           <div className="cr-top">
                             <b>{d.label}</b>
-                            <span className="num small faint">{d.counts.pass} pass · {d.counts.fail} fail · {d.counts.stale} stale</span>
+                            <span className="num small faint">{d.counts.pass ?? 0} pass · {d.counts.fail ?? 0} fail · {d.counts.stale ?? 0} stale</span>
                           </div>
                           <div className="muted small">{d.ok ? "All blocking checks green" : issues.join(" · ")}</div>
                         </div>
@@ -285,24 +316,29 @@ export function Freeze() {
         <Panel title="Issue &amp; audited waiver">
           <div className="form">
             <label className="field"><span>Name</span><input className="input num" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={exists} />{exists && <span className="err-text small">{name} exists; issues are immutable</span>}</label>
-            <label className="field"><span>Variant</span>
-              <Seg small value={variant} onChange={setVariant} options={project.variants.map((v) => ({ v, l: v }))} />
-            </label>
+            <div className="field"><span>Variant</span>
+              <Seg small label="Select variant" value={variant} onChange={setVariant} options={project.variants.map((v) => ({ v, l: v }))} />
+            </div>
 
             {hardLocked && (
-              <div className="banner err small">
+              <div className="banner err small" role="alert">
                 <b>Hard stop — non-waivable gate(s):</b> {nonWaivable.join(", ")}. Close these checks before issuing; waivers are not permitted.
               </div>
             )}
 
-            {blocked && !hardLocked && (
+            {preReady && blocked && !hardLocked && (
               <div className="waive-box">
                 <div className="waive-head">
                   <b>Audited waiver required</b>
                   <span className="faint small">Saved immutably as <code>W-xxxx.json</code> and hashed into the issue manifest</span>
                 </div>
-                <label className="field"><span>Waiver reason (required)</span>
-                  <textarea className="input" rows={2} value={waive} onChange={(e) => setWaive(e.target.value)} placeholder="e.g. Ground-taxi and static engine-run build only; remaining defects tracked for next release" /></label>
+                <label className="field">
+                  <span>Waiver reason (required{minWaiverChars > 1 ? `, min ${minWaiverChars} chars` : ""})</span>
+                  <textarea className="input" rows={2} value={waive} onChange={(e) => setWaive(e.target.value)} placeholder="e.g. Ground-taxi and static engine-run build only; remaining defects tracked for next release" />
+                  {waive.trim().length > 0 && waive.trim().length < minWaiverChars && (
+                    <span className="err-text small">{minWaiverChars - waive.trim().length} more character(s) required by project policy.</span>
+                  )}
+                </label>
                 <div className="waive-grid-2">
                   <label className="field"><span>Operational scope</span>
                     <input className="input" value={waiveScope} onChange={(e) => setWaiveScope(e.target.value)} placeholder="e.g. Static ground test only" /></label>
@@ -315,24 +351,27 @@ export function Freeze() {
                 {blockers.length > 0 && (
                   <div className="waive-ack">
                     <div className="waive-ack-h">
-                      <span className="small strong">Acknowledge every active blocker ({Object.values(ackIds).filter(Boolean).length}/{blockers.length})</span>
+                      <span className="small strong">Acknowledge every active blocker ({blockers.filter((b) => ackIds[blockerKey(b)]).length}/{blockers.length})</span>
                       <button type="button" className="link-btn small" onClick={() => toggleAllAck(!allAcked)}>
                         {allAcked ? "Clear all" : "Acknowledge all"}
                       </button>
                     </div>
                     <div className="waive-ack-list">
-                      {blockers.map((b) => (
-                        <label key={`${b.kind}-${b.id}`} className="waive-ack-item">
-                          <input
-                            type="checkbox"
-                            checked={!!ackIds[b.id]}
-                            onChange={(e) => setAckIds((prev) => ({ ...prev, [b.id]: e.target.checked }))}
-                          />
-                          <span className="num strong">{b.id}</span>
-                          <Tag tone={b.status === "fail" ? "err" : "warn"}>{b.status}</Tag>
-                          <span className="faint small">{b.domain}</span>
-                        </label>
-                      ))}
+                      {blockers.map((b) => {
+                        const bKey = blockerKey(b);
+                        return (
+                          <label key={bKey} className="waive-ack-item">
+                            <input
+                              type="checkbox"
+                              checked={!!ackIds[bKey]}
+                              onChange={(e) => setAckIds((prev) => ({ ...prev, [bKey]: e.target.checked }))}
+                            />
+                            <span className="num strong">{b.id}</span>
+                            <Tag tone={b.status === "fail" ? "err" : "warn"}>{b.status}</Tag>
+                            <span className="faint small">{b.domain}</span>
+                          </label>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -340,13 +379,13 @@ export function Freeze() {
             )}
 
             <HumanOnlyNote action="Issuing a configuration" />
-            {refusal && <div className="banner err small"><b>Refused by the server.</b> {refusal}</div>}
+            {refusal && <div className="banner err small" role="alert"><b>Refused by the server.</b> {refusal}</div>}
             <div className="form-actions">
               <button type="button" className="btn" onClick={() => navigate("/issues")}>Cancel</button>
               <button
                 type="button"
                 className={`btn primary${!canSubmit ? " looks-off" : ""}`}
-                disabled={busy || !name.trim() || exists || hardLocked}
+                disabled={!canSubmit}
                 onClick={async () => {
                   if (blocked && !allAcked) {
                     const msg = "Acknowledge every active blocker before signing an audited waiver.";
@@ -366,7 +405,7 @@ export function Freeze() {
                       body.waive_mitigation = waiveMitigation.trim();
                       body.waive_expires = waiveExpires.trim() || null;
                       if (blockers.length > 0) {
-                        body.waive_items = blockers.filter((b) => ackIds[b.id]).map((b) => b.id);
+                        body.waive_items = blockers.filter((b) => ackIds[blockerKey(b)]).map((b) => b.id);
                       }
                     }
                     const i = await post<IssueDetail>("/issues", body);
@@ -376,7 +415,7 @@ export function Freeze() {
                   } catch (e) { const err = e as ApiError; setRefusal(err.message); toast(err.message, true); } finally { setBusy(false); }
                 }}
               >
-                {hardLocked ? "Blocked by non-waivable gate" : blocked && waive.trim() ? `Issue ${name} with audited waiver` : `Issue ${name}`}
+                {!preReady ? "Checking gates…" : hardLocked ? "Blocked by non-waivable gate" : blocked && waive.trim() ? `Issue ${name} with audited waiver` : `Issue ${name}`}
               </button>
             </div>
             {!acting.human && <p className="faint small">Switch the Name box to Person to issue.</p>}

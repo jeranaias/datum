@@ -53,7 +53,7 @@ export interface FailureItem {
 }
 export interface ReqRow {
   id: string; title: string; expression: string | null; op: string; threshold: number | null; unit: string;
-  verification: string; margin: Tol & { band: number }; describe: string; status: ReqStatus;
+  verification: string; margin?: Tol & { band?: number }; describe: string; status: ReqStatus;
   value: number | null; slack: number | null; detail: string; notes: string; sources: Source[]; evidence: Evidence[];
   threshold_ref: string | null; provisional: string;
   domain?: string; gate?: "block" | "warn" | "info"; waivable?: boolean; block_unverified?: boolean | null;
@@ -69,7 +69,7 @@ export interface ChainLink {
 }
 export interface ReqStory {
   word: string; met: boolean; why: string; threshold_text: string; provisional: string;
-  next: { title: string; primary: { label: string; href?: string; action?: string }; card: string; person_only: boolean } | null;
+  next: { title: string; primary?: { label: string; href?: string; action?: string }; card: string; person_only: boolean } | null;
 }
 export interface ReqDetail extends ReqRow {
   story: ReqStory;
@@ -116,7 +116,7 @@ export interface RunDetail extends Omit<RunSummary, "outputs"> {
   inputs: { name: string; used: Value; current: Value; unit: string; status: string; tolerance: string; owner: string | null }[];
   files: { path: string; label?: string; used: string; current: string | null; status: string }[];
   outputs: { name: string; value: Value; unit: string; owned: boolean }[];
-  failures: { text: string; label: string; error: string; output: string | null }[];
+  failures: FailureItem[];
   artefacts: { path: string; sha256: string }[];
   command: string | null; exit_code: number | null; notes: string; log: string; source_sha256: string | null;
   previous: string | null; issues: string[];

@@ -6,7 +6,7 @@ import react from "@vitejs/plugin-react";
 export default defineConfig(({ mode }) => ({
   base: mode === "demo" ? "./" : "/",
   plugins: [react()],
-  server: {
+  server: mode === "demo" ? undefined : {
     proxy: { "/api": { target: process.env.DATUM_API ?? "http://127.0.0.1:8851", changeOrigin: true } },
   },
   build: { chunkSizeWarningLimit: 1200 },
