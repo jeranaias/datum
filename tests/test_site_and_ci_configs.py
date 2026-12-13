@@ -74,7 +74,7 @@ def test_github_workflows_parse_and_harden():
                     )
                     for py_match in re.finditer(r"python -c '([^']+)'", run_cmd):
                         ast.parse(textwrap.dedent(py_match.group(1)))
-                if step.get("uses", "").startswith("actions/upload-artifact@"):
+                if isinstance(uses, str) and uses.startswith("actions/upload-artifact@"):
                     with_cfg = step.get("with") or {}
                     assert with_cfg.get("if-no-files-found") != "ignore", (
                         f"{wf_path.name}:{job_id} upload-artifact must not ignore missing failure reports"

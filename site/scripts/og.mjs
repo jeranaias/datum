@@ -23,10 +23,11 @@ try {
 
 mkdirSync(out, { recursive: true });
 const expectedKeys = new Set(Object.keys(OG_PAGES));
-for (const existing of readdirSync(out)) {
-  const key = existing.replace(/\.png(?:\.tmp)?$/, '');
-  if (!expectedKeys.has(key) || existing.endsWith('.tmp')) {
-    rmSync(join(out, existing), { force: true });
+for (const existing of readdirSync(out, { withFileTypes: true })) {
+  if (!existing.isFile()) continue;
+  const key = existing.name.replace(/\.png(?:\.tmp)?$/, '');
+  if (!expectedKeys.has(key) || existing.name.endsWith('.tmp')) {
+    rmSync(join(out, existing.name), { force: true });
   }
 }
 

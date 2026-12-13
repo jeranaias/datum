@@ -8,7 +8,7 @@ interface Props {
   unit?: 'mm' | 'in' | string;
 }
 const { n, id, unit } = Astro.props;
-const safeN = n.trim();
+const safeN = typeof n === 'string' ? n.trim() : String(n ?? '').trim();
 if (!safeN) {
   throw new Error('Dim.astro requires a non-empty `n` prop');
 }

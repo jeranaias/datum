@@ -164,14 +164,14 @@ const siteData = {
     mcpTools: sourceCounts.mcpTools,
     uiSections: sourceCounts.uiSections,
   },
-  pillars: (readiness?.pillars ?? []).map((p) => ({
+  pillars: (Array.isArray(readiness?.pillars) ? readiness.pillars : []).map((p) => ({
     id: p.id,
     title: p.label ?? p.title ?? p.id,
     status: p.status,
     counts: p.counts ?? {},
     blockers: typeof p.blockers === 'number' ? p.blockers : 0,
-    stale_analyses: p.stale_analyses ?? [],
-    requirements: (p.requirements ?? []).map((r) => ({
+    stale_analyses: Array.isArray(p.stale_analyses) ? p.stale_analyses : [],
+    requirements: (Array.isArray(p.requirements) ? p.requirements : []).map((r) => ({
       id: r.id,
       title: r.title,
       status: r.status,

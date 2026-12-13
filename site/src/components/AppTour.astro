@@ -427,6 +427,7 @@ const items: TourItem[] = [
           state.gifPlaying = true;
           frame.classList.add('playing-gif');
           imgL.src = gifSrc;
+          imgD.src = origDark;
           imgL.alt = gifBtn.dataset.gifAlt || origAlt;
           gifBtn.setAttribute('aria-pressed', 'true');
           gifBtn.textContent = 'Show static frame';
