@@ -6,8 +6,18 @@ names the columns (``# Time Cd Cs Cl ...``), then whitespace-separated rows. Opt
 """
 from __future__ import annotations
 
+from collections import deque
 from pathlib import Path
 from typing import Any
+
+
+def _column_index(header: list[str], selector: str) -> int | None:
+    """Index of ``selector`` in ``header``, tolerating ``(Cd)``-style and case aliases."""
+    want = selector.strip().strip("()").strip().lower()
+    for i, token in enumerate(header):
+        if token.strip().strip("()").strip().lower() == want:
+            return i
+    return None
 
 
 def read(path: str | Path, selector: str, last_n: int = 100, **_: Any) -> float:
@@ -18,7 +28,7 @@ def read(path: str | Path, selector: str, last_n: int = 100, **_: Any) -> float:
     if n < 1:
         raise ValueError(f"{path}: last_n must be >= 1 (got {last_n!r})")
     header: list[str] | None = None
-    rows: list[list[str]] = []
+    tail: deque[list[str]] = deque(maxlen=n)
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             s = line.strip()
@@ -29,15 +39,26 @@ def read(path: str | Path, selector: str, last_n: int = 100, **_: Any) -> float:
                 if toks and toks[0].lower() == "time":
                     header = toks
                 continue
-            rows.append(s.split())
+            tail.append(s.split())
     if header is None:
         raise KeyError(f"{path}: no '# Time ...' header line")
-    if selector not in header:
+    i = _column_index(header, selector)
+    if i is None:
         raise KeyError(f"{path}: no column {selector!r} (have {', '.join(header)})")
-    if not rows:
-        raise KeyError(f"{path}: no data rows")
-    i = header.index(selector)
-    tail = [float(r[i]) for r in rows[-n:] if len(r) > i]
     if not tail:
+        raise KeyError(f"{path}: no data rows")
+    values: list[float] = []
+    dropped = 0
+    for r in tail:
+        if len(r) > i:
+            values.append(float(r[i]))
+        else:
+            dropped += 1
+    if dropped:
+        raise KeyError(
+            f"{path}: {dropped} of the last {len(tail)} rows lack column {selector!r} "
+            "(malformed or truncated rows)"
+        )
+    if not values:
         raise KeyError(f"{path}: no numeric values for column {selector!r} in the last {n} rows")
-    return sum(tail) / len(tail)
+    return sum(values) / len(values)
