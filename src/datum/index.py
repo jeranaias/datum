@@ -4,8 +4,11 @@ Useful for ad-hoc queries (``sqlite3 .datum/index.sqlite``) and, later, for the 
 """
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import sqlite3
+import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -16,13 +19,15 @@ if TYPE_CHECKING:  # pragma: no cover
     from .service import State
 
 SCHEMA = """
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE parameters (id TEXT PRIMARY KEY, name TEXT, unit TEXT, value TEXT, owner TEXT, tol_abs REAL,
                          tol_rel REAL);
 CREATE TABLE history (param TEXT, time TEXT, value TEXT, source TEXT, actor TEXT, note TEXT);
 CREATE TABLE analyses (name TEXT PRIMARY KEY, title TEXT, command TEXT, status TEXT, latest_run TEXT,
                        domain TEXT, kind TEXT);
 CREATE TABLE runs (id TEXT PRIMARY KEY, analysis TEXT, issue TEXT, variant TEXT, time TEXT, actor_kind TEXT,
-                   actor_name TEXT, actor_model TEXT, command TEXT, duration_s REAL);
+                   actor_name TEXT, actor_model TEXT, command TEXT, duration_s REAL, exit_code INTEGER,
+                   n_failures INTEGER);
 CREATE TABLE run_inputs (run TEXT, name TEXT, kind TEXT, value TEXT);
 CREATE TABLE run_outputs (run TEXT, name TEXT, value TEXT);
 CREATE TABLE checks (analysis TEXT, kind TEXT, name TEXT, status TEXT, used TEXT, current TEXT, detail TEXT);
@@ -37,6 +42,13 @@ CREATE TABLE waivers (id TEXT PRIMARY KEY, issue TEXT, actor TEXT, time TEXT, re
                       mitigation TEXT, expires TEXT, n_blockers INTEGER, sha256 TEXT);
 CREATE TABLE issues (name TEXT PRIMARY KEY, variant TEXT, time TEXT, actor TEXT, waiver TEXT, manifest TEXT,
                      waiver_id TEXT, imported INTEGER);
+CREATE INDEX idx_history_param ON history(param);
+CREATE INDEX idx_runs_analysis ON runs(analysis);
+CREATE INDEX idx_run_inputs_run ON run_inputs(run);
+CREATE INDEX idx_run_outputs_run ON run_outputs(run);
+CREATE INDEX idx_checks_analysis ON checks(analysis);
+CREATE INDEX idx_evidence_req ON evidence(requirement);
+CREATE INDEX idx_requirements_domain ON requirements(domain);
 """
 
 
@@ -46,12 +58,13 @@ def _j(v) -> str:
 
 def rebuild(store: Store, s: "State") -> Path:
     path = store.dir / "index.sqlite"
-    tmp = path.with_suffix(".sqlite.tmp")
-    if tmp.exists():
-        tmp.unlink()
-    con = sqlite3.connect(tmp)
+    tmp = store.dir / f".index.{os.getpid()}.{uuid.uuid4().hex}.sqlite.tmp"
+    con: sqlite3.Connection | None = None
     try:
+        con = sqlite3.connect(tmp)
         con.executescript(SCHEMA)
+        con.execute("INSERT INTO meta VALUES (?,?)", ("active_variant", s.project.active_variant))
+        con.execute("INSERT INTO meta VALUES (?,?)", ("schema_version", str(s.project.schema_version)))
         for p in s.params.values():
             con.execute("INSERT INTO parameters VALUES (?,?,?,?,?,?,?)",
                         (p.id, p.name, p.unit, _j(p.current(s.project.active_variant)), p.owner, p.tolerance.abs,
@@ -67,9 +80,9 @@ def rebuild(store: Store, s: "State") -> Path:
                 con.execute("INSERT INTO checks VALUES (?,?,?,?,?,?,?)",
                             (n, c.kind, c.name, c.status, _j(c.used), _j(c.current), c.detail))
         for r in s.runs:
-            con.execute("INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?,?)",
+            con.execute("INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                         (r.id, r.analysis, r.issue, r.variant, r.time, r.actor.kind, r.actor.name, r.actor.model,
-                         r.command, r.duration_s))
+                         r.command, r.duration_s, r.exit_code, len(r.failures)))
             con.executemany("INSERT INTO run_inputs VALUES (?,?,?,?)",
                             [(r.id, k, "param", _j(v)) for k, v in r.inputs.items()]
                             + [(r.id, k, "file", v) for k, v in r.files.items()])
@@ -95,8 +108,16 @@ def rebuild(store: Store, s: "State") -> Path:
             con.execute("INSERT INTO issues VALUES (?,?,?,?,?,?,?,?)",
                         (i.name, i.variant, i.time, i.actor.label(), i.waiver, i.manifest_sha256,
                          i.waiver_id, 1 if i.imported else 0))
+        con.execute("ANALYZE")
         con.commit()
-    finally:
         con.close()
-    tmp.replace(path)
-    return path
+        con = None
+        tmp.replace(path)
+        return path
+    finally:
+        if con is not None:
+            with contextlib.suppress(Exception):
+                con.close()
+        with contextlib.suppress(OSError):
+            if tmp.exists():
+                tmp.unlink()

@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import io
 import json
-import os
-import tempfile
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -17,7 +15,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import yaml
 
-from datum.mcp import DatumMCPServer, TOOLS, serve_stdio
+from datum.mcp import DatumMCPServer, serve_stdio
 from datum.model import Actor
 from datum.service import Datum
 from datum.store import DatumError
@@ -151,7 +149,7 @@ class TestClaimRerunRequiresGate:
         # If it didn't error, verify that some gate was checked (e.g. the
         # server has an allowlist or the actor was verified).  On the buggy
         # code, execute=true simply runs without any gate.
-        payload = _tool_result(resp)
+        _tool_result(resp)
         # The buggy code returns {"dry_run": False, "runs": [...]} with no
         # gate check.  After the fix, either an error is raised or a gate
         # token/flag is required.
@@ -281,7 +279,7 @@ class TestInputSchemaEnforcement:
         # After the fix, type mismatches should be caught.
         # The buggy code does bool("not-a-boolean") which is True (truthy string).
         if not resp["result"]["isError"]:
-            payload = _tool_result(resp)
+            _tool_result(resp)
             # If it didn't error, check that the boolean wasn't silently coerced.
             # bool("false") == True in Python — a classic type-confusion bug.
             assert False, (

@@ -349,7 +349,7 @@ class TestReadIssuedBomResolution:
     def test_read_uses_project_root_for_relative_bom(self, tmp_path: Path) -> None:
         """When a project root is provided, read() should resolve a relative
         issued_bom path against that root, not CWD."""
-        store = _init_store(tmp_path)
+        _init_store(tmp_path)
         _write_bom(tmp_path / "bom.csv", ["PN-100", "PN-200"])
         _write_csv(
             tmp_path / "findings.csv",
@@ -359,7 +359,6 @@ class TestReadIssuedBomResolution:
             ],
         )
 
-        csv_path = tmp_path / "findings.csv"
         original_cwd = os.getcwd()
         try:
             # Change CWD away from project root to simulate the bug

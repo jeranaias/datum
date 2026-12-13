@@ -20,7 +20,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from datum.adapters.ot_gates import import_data, _parse_path, _normalize_check
+from datum.adapters.ot_gates import import_data, _normalize_check
 from datum.store import DatumError
 
 
@@ -334,8 +334,8 @@ class TestRemDat0078MultiSourceHandling:
             {"id": "ASM-02", "ok": False, "severity": "major", "mode": "block",
              "waived": False, "findings": ["fail"], "finding_count": 1},
         ]
-        pa = _write_json_checks(tmp_path, checks_a, "gates_a.json")
-        pb = _write_json_checks(tmp_path, checks_b, "gates_b.json")
+        _write_json_checks(tmp_path, checks_a, "gates_a.json")
+        _write_json_checks(tmp_path, checks_b, "gates_b.json")
         store = _mock_store(tmp_path)
         payload = import_data(store, ["gates_a.json", "gates_b.json"], {}, {})
         # After fix: both sources should contribute to the checked count

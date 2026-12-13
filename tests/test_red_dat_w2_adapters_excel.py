@@ -6,12 +6,9 @@ buggy code and PASSES once the fix lands.
 from __future__ import annotations
 
 import io
-import os
-import re
-import struct
 import zipfile
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -19,7 +16,6 @@ import openpyxl
 from openpyxl import Workbook
 from openpyxl.workbook.defined_name import DefinedName
 
-import datum.adapters.excel as excel_mod
 from datum.adapters.excel import read as excel_read
 
 

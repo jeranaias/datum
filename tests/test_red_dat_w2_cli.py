@@ -10,17 +10,14 @@ REM-DAT-0115  set() echoes base value instead of active-variant value
 """
 from __future__ import annotations
 
-import datetime
 from pathlib import Path
-from unittest.mock import MagicMock, patch
 
 import pytest
-import yaml
 from typer.testing import CliRunner
 
 from datum.cli import _parse_value, app, table
-from datum.model import Actor, HistoryEntry, Parameter, Project, Tolerance
-from datum.service import Datum, State
+from datum.model import Parameter, Tolerance
+from datum.service import Datum
 
 runner = CliRunner()
 

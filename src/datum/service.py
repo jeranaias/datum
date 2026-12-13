@@ -6,16 +6,27 @@ decision, issuing a configuration) refuse agents.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as _dt
+import hashlib
 import json
 import os
+import re
 import shlex
+import shutil
+import signal
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 from . import engine
 from .adapters import has_importer, import_payload, normalize_importer_kind, read_all
@@ -23,6 +34,95 @@ from .model import (DEFAULT_DOMAINS, INPUT_OWNER, Actor, Analysis, Artefact, Dec
                     HistoryEntry, ImportedRecord, Issue, Parameter, Project, Requirement, Run, RunContract,
                     WaivedBlocker, Waiver, now_iso)
 from .store import DatumError, HumanOnly, NotFound, Store, find_root, norm_sha, sha256_bytes, sha256_file
+
+_LOCK_GUARD = threading.RLock()
+_LOCK_TLS = threading.local()
+_SAFE_ENV_KEYS = frozenset({
+    "PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "COMSPEC", "PATHEXT", "WINDIR",
+    "LANG", "TERM", "TMPDIR", "TEMP", "TMP", "VIRTUAL_ENV", "CONDA_PREFIX",
+    "PYTHONPATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "WM_PROJECT_DIR", "FOAM_ETC",
+})
+_SECRET_ENV_RE = re.compile(
+    r"(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|SESSION)$"
+    r"|^(?:AWS_|AZURE_|GCP_|GOOGLE_|ANTHROPIC_|OPENAI_|GH_|GITHUB_|GITLAB_|HF_)",
+    re.IGNORECASE,
+)
+
+
+@contextlib.contextmanager
+def store_lock(store_dir: Path):
+    """Cross-thread and cross-process re-entrant exclusive lock keyed by store_dir."""
+    key = hashlib.sha256(str(store_dir.resolve()).encode("utf-8")).hexdigest()[:16]
+    locks: dict[str, int] = getattr(_LOCK_TLS, "locks", None)
+    if locks is None:
+        locks = {}
+        _LOCK_TLS.locks = locks
+    with _LOCK_GUARD:
+        depth = locks.get(key, 0)
+        if depth > 0:
+            locks[key] = depth + 1
+            try:
+                yield
+            finally:
+                locks[key] = depth
+            return
+        locks[key] = 1
+        lock_file = Path(tempfile.gettempdir()) / f"datum-store-{key}.lock"
+        lock_file.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with open(lock_file, "a+", encoding="utf-8") as lf:
+                if fcntl is not None:
+                    fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    if fcntl is not None:
+                        fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+        finally:
+            locks.pop(key, None)
+
+
+_store_lock = store_lock
+
+
+def _safe_subprocess_env(project: Project, a: Analysis, actor: Actor, root: Path,
+                         inputs_file: Path, run_file: Path) -> dict[str, str]:
+    """Build sanitized environment for solver/script execution without leaking host secrets."""
+    env: dict[str, str] = {}
+    for k, v in os.environ.items():
+        if _SECRET_ENV_RE.search(k):
+            continue
+        if k in _SAFE_ENV_KEYS or k.startswith(("LC_", "WM_", "FOAM_")) or (
+            actor.is_person and not _SECRET_ENV_RE.search(k)
+        ):
+            env[k] = v
+    threads = str(max(1, project.runner.threads))
+    env.update(
+        DATUM_ROOT=str(root),
+        DATUM_ANALYSIS=a.name,
+        DATUM_INPUTS_FILE=str(inputs_file),
+        DATUM_RUN_FILE=str(run_file),
+        DATUM_ISSUE=project.working_issue,
+        DATUM_ACTOR=actor.label(),
+        OMP_NUM_THREADS=threads,
+        OPENBLAS_NUM_THREADS=threads,
+        MKL_NUM_THREADS=threads,
+        NUMEXPR_NUM_THREADS=threads,
+        PYTHONIOENCODING="utf-8",
+    )
+    src = str(Path(__file__).resolve().parent.parent)
+    env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    return env
+
+
+def _hash_and_mtime(path: Path) -> tuple[str, float]:
+    """Compute SHA-256 and mtime from a single open file descriptor (no open+stat TOCTOU)."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        st_mtime = os.fstat(f.fileno()).st_mtime
+        for blk in iter(lambda: f.read(1 << 20), b""):
+            h.update(blk)
+    return h.hexdigest(), st_mtime
 
 
 @dataclass
@@ -41,6 +141,7 @@ class State:
     issues: list[Issue]
     order: list[str] = field(default_factory=list)
     waivers: list[Waiver] = field(default_factory=list)
+    _req_dom_cache: dict[str, str] = field(default_factory=dict, init=False, repr=False)
 
     @property
     def stale(self) -> list[str]:
@@ -57,10 +158,13 @@ class State:
         return out
 
     def req_domain(self, rid: str) -> str:
+        cached = self._req_dom_cache.get(rid)
+        if cached is not None:
+            return cached
         q = self.requirements.get(rid)
-        if q is None:
-            return "aircraft"
-        return engine.requirement_domain(q, self.params, self.analyses)
+        dom = "aircraft" if q is None else engine.requirement_domain(q, self.params, self.analyses)
+        self._req_dom_cache[rid] = dom
+        return dom
 
     def gate_summary(self) -> dict[str, dict[str, int]]:
         specs = engine.domain_specs(self.project, self.analyses, self.requirements, self.params)
@@ -214,7 +318,13 @@ class Datum:
             p = params.get(pid)
             if p is None:
                 if pid in a.produces:
-                    p = params[pid] = Parameter(id=pid, owner=a.name)
+                    val_kind = type(v).__name__ if v is not None else "value"
+                    p = params[pid] = Parameter(
+                        id=pid,
+                        label=pid.replace("_", " "),
+                        owner=a.name,
+                        description=f"Auto-registered {val_kind} output from {a.name}; declare unit/tolerance in parameters.yaml",
+                    )
                 else:
                     continue  # extra outputs stay in the run only
             if p.owner != a.name:
@@ -363,22 +473,10 @@ class Datum:
         inputs, files = self._snapshot(a)
         tmp = self.store.dir / "tmp"
         tmp.mkdir(parents=True, exist_ok=True)
-        inputs_file = tmp / f"{a.name}.inputs.json"
-        inputs_file.write_text(json.dumps({"analysis": a.name, "issue": project.working_issue,
-                                           "variant": project.active_variant, "inputs": inputs, "files": files,
-                                           "root": str(self.root)}, indent=2), encoding="utf-8")
         cwd = self.store.path(a.cwd)
-        run_file = cwd / "datum.run.json"
-        if run_file.exists():
-            run_file.unlink()
-        env = dict(os.environ)
-        threads = str(max(1, project.runner.threads))
-        env.update(DATUM_ROOT=str(self.root), DATUM_ANALYSIS=a.name, DATUM_INPUTS_FILE=str(inputs_file),
-                   DATUM_RUN_FILE=str(run_file), DATUM_ISSUE=project.working_issue, DATUM_ACTOR=actor.label(),
-                   OMP_NUM_THREADS=threads, OPENBLAS_NUM_THREADS=threads, MKL_NUM_THREADS=threads,
-                   NUMEXPR_NUM_THREADS=threads, PYTHONIOENCODING="utf-8")
-        src = str(Path(__file__).resolve().parent.parent)  # make `import datum` work in analysis scripts
-        env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        legacy_run_file = cwd / "datum.run.json"
+        if legacy_run_file.exists():
+            legacy_run_file.unlink()
         args = shlex.split(a.command, posix=True)
         if args and args[0] in ("python", "python3", "py"):
             args[0] = sys.executable
@@ -389,42 +487,99 @@ class Datum:
         elif prio != "normal":
             inc = 10 if prio == "low" else 19
             kwargs["preexec_fn"] = lambda: os.nice(inc)  # noqa: E731
-        t0 = time.time()
+
+        inputs_file: Path | None = None
+        proc: subprocess.Popen[str] | None = None
         try:
-            proc = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8",
-                                  errors="replace", timeout=project.runner.timeout_s, **kwargs)
-        except FileNotFoundError as e:
-            raise DatumError(f"{a.name}: cannot start {args[0]!r}: {e}") from None
-        except subprocess.TimeoutExpired:
-            raise DatumError(f"{a.name}: timed out after {project.runner.timeout_s} s") from None
-        dt = round(time.time() - t0, 3)
-        if echo:
-            sys.stdout.write(proc.stdout)
-        allowed_rc = {0, *a.tolerate_exit_codes}
-        if proc.returncode not in allowed_rc:
-            tail = "\n".join((proc.stderr or proc.stdout).strip().splitlines()[-8:])
-            raise DatumError(f"{a.name}: command exited {proc.returncode}; no run recorded\n{tail}")
-        arts = self._hash_artefacts(a)
-        if run_file.exists():
-            res = self.record(run_file, actor, command=a.command, exit_code=proc.returncode, duration_s=dt,
-                              extra_artefacts=arts,
-                              check_duplicate=False)  # a fresh run may legitimately repeat an earlier stanza
-            run_file.unlink()
-        elif a.reader is not None:
-            payload = self._read_outputs(a, inputs, files)
-            res = self.record(payload, actor, command=a.command, exit_code=proc.returncode, duration_s=dt,
-                              extra_artefacts=arts,
-                              notes=f"inputs recorded by the runner at launch; outputs read by the "
-                                    f"{a.reader.adapter} adapter")
-        else:
-            raise DatumError(f"{a.name}: command finished but wrote no datum.run.json and the analysis has "
-                             f"no reader")
-        res.stdout, res.stderr = proc.stdout, proc.stderr
-        log = "\n".join(x for x in (proc.stdout.strip(), proc.stderr.strip()) if x)
-        if log:
-            res.run.log = log[-8000:]
-            self.store._write_json(self.store.run_file(res.run), res.run)
-        return res
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=tmp, prefix=f"{a.name}.", suffix=".inputs.json", delete=False
+            ) as tf:
+                inputs_file = Path(tf.name)
+                tf.write(json.dumps({
+                    "analysis": a.name,
+                    "issue": project.working_issue,
+                    "variant": project.active_variant,
+                    "inputs": inputs,
+                    "files": files,
+                    "root": str(self.root),
+                }, indent=2))
+            with tempfile.TemporaryDirectory(dir=tmp, prefix=f"run-{a.name}-") as run_td:
+                run_file = Path(run_td) / "datum.run.json"
+                env = _safe_subprocess_env(project, a, actor, self.root, inputs_file, run_file)
+                t0 = time.time()
+                try:
+                    proc = subprocess.Popen(
+                        args,
+                        cwd=cwd,
+                        env=env,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        start_new_session=(os.name != "nt"),
+                        **kwargs,
+                    )
+                    stdout, stderr = proc.communicate(timeout=project.runner.timeout_s)
+                except FileNotFoundError as e:
+                    raise DatumError(f"{a.name}: cannot start {args[0]!r}: {e}") from None
+                except subprocess.TimeoutExpired:
+                    if proc is not None:
+                        if os.name != "nt":
+                            try:
+                                os.killpg(proc.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                        else:
+                            proc.kill()
+                        try:
+                            proc.communicate(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            pass
+                    raise DatumError(f"{a.name}: timed out after {project.runner.timeout_s} s") from None
+                dt = round(time.time() - t0, 3)
+                if echo and stdout:
+                    sys.stdout.write(stdout)
+                allowed_rc = {0, *a.tolerate_exit_codes}
+                if proc.returncode not in allowed_rc:
+                    tail = "\n".join((stderr or stdout).strip().splitlines()[-8:])
+                    raise DatumError(f"{a.name}: command exited {proc.returncode}; no run recorded\n{tail}")
+                arts = self._hash_artefacts(a)
+                actual_run_file = run_file if run_file.exists() else (legacy_run_file if legacy_run_file.exists() else None)
+                if actual_run_file is not None:
+                    res = self.record(
+                        actual_run_file,
+                        actor,
+                        command=a.command,
+                        exit_code=proc.returncode,
+                        duration_s=dt,
+                        extra_artefacts=arts,
+                        check_duplicate=False,  # a fresh run may legitimately repeat an earlier stanza
+                    )
+                    actual_run_file.unlink(missing_ok=True)
+                elif a.reader is not None:
+                    payload = self._read_outputs(a, inputs, files)
+                    res = self.record(
+                        payload,
+                        actor,
+                        command=a.command,
+                        exit_code=proc.returncode,
+                        duration_s=dt,
+                        extra_artefacts=arts,
+                        notes=f"inputs recorded by the runner at launch; outputs read by the {a.reader.adapter} adapter",
+                    )
+                else:
+                    raise DatumError(f"{a.name}: command finished but wrote no datum.run.json and the analysis has no reader")
+                res.stdout, res.stderr = stdout, stderr
+                log = "\n".join(x for x in (stdout.strip(), stderr.strip()) if x)
+                if log:
+                    res.run.log = log[-8000:]
+                    self.store._write_json(self.store.run_file(res.run), res.run)
+                return res
+        finally:
+            if inputs_file is not None:
+                inputs_file.unlink(missing_ok=True)
+            legacy_run_file.unlink(missing_ok=True)
 
     def rerun_plan(self, include_never_run: bool = True, domain: str | None = None) -> list[str]:
         s = self.state()
@@ -740,53 +895,54 @@ class Datum:
               waive_scope: str = "", waive_mitigation: str = "", waive_expires: str | None = None,
               waive_items: list[str] | None = None) -> Issue:
         _require_person(actor, "Issuing a configuration")
-        s = self._issue_state(name, variant)
-        blockers, stale, failing, blocked_unverified, non_waivable = self._collect_blockers(s)
-        if non_waivable:
-            raise DatumError(f"refusing to issue {name}: non-waivable blocker(s): {', '.join(non_waivable)}")
-        waiver_record: Waiver | None = None
-        if blockers:
-            reason = (waive or "").strip()
-            if not reason:
-                bits = []
-                if stale:
-                    bits.append("stale or never run: " + ", ".join(stale))
-                if failing:
-                    bits.append("failing: " + ", ".join(failing))
-                if blocked_unverified:
-                    bits.append("unverified: " + ", ".join(blocked_unverified))
-                raise DatumError(f"refusing to issue {name}: " + "; ".join(bits) + ' (fix, or --waive "reason")')
-            min_chars = max(1, s.project.policy.min_waiver_chars)
-            if len(reason) < min_chars:
-                raise DatumError(f"refusing to issue {name}: waiver reason must be at least {min_chars} characters")
-            if waive_items is not None:
-                ack = {x.strip() for x in waive_items if x and x.strip()}
-                missing = [b.id for b in blockers if b.id not in ack]
-                if missing:
-                    raise DatumError(
-                        f"refusing to issue {name}: waiver does not acknowledge active blocker(s): {', '.join(missing)}"
-                    )
-            waiver_record = Waiver(
-                id=self.store.next_waiver_id(),
-                issue=name,
-                blockers=blockers,
-                reason=reason,
-                scope=(waive_scope or "").strip(),
-                mitigation=(waive_mitigation or "").strip(),
-                expires=(waive_expires.strip() if waive_expires and waive_expires.strip() else None),
-                actor=actor,
+        with _store_lock(self.store.dir):
+            s = self._issue_state(name, variant)
+            blockers, stale, failing, blocked_unverified, non_waivable = self._collect_blockers(s)
+            if non_waivable:
+                raise DatumError(f"refusing to issue {name}: non-waivable blocker(s): {', '.join(non_waivable)}")
+            waiver_record: Waiver | None = None
+            if blockers:
+                reason = (waive or "").strip()
+                if not reason:
+                    bits = []
+                    if stale:
+                        bits.append("stale or never run: " + ", ".join(stale))
+                    if failing:
+                        bits.append("failing: " + ", ".join(failing))
+                    if blocked_unverified:
+                        bits.append("unverified: " + ", ".join(blocked_unverified))
+                    raise DatumError(f"refusing to issue {name}: " + "; ".join(bits) + ' (fix, or --waive "reason")')
+                min_chars = max(1, s.project.policy.min_waiver_chars)
+                if len(reason) < min_chars:
+                    raise DatumError(f"refusing to issue {name}: waiver reason must be at least {min_chars} characters")
+                if waive_items is not None:
+                    ack = {x.strip() for x in waive_items if x and x.strip()}
+                    missing = [b.id for b in blockers if b.id not in ack]
+                    if missing:
+                        raise DatumError(
+                            f"refusing to issue {name}: waiver does not acknowledge active blocker(s): {', '.join(missing)}"
+                        )
+                waiver_record = Waiver(
+                    id=self.store.next_waiver_id(),
+                    issue=name,
+                    blockers=blockers,
+                    reason=reason,
+                    scope=(waive_scope or "").strip(),
+                    mitigation=(waive_mitigation or "").strip(),
+                    expires=(waive_expires.strip() if waive_expires and waive_expires.strip() else None),
+                    actor=actor,
+                )
+                w_body = json.dumps(waiver_record.model_dump(mode="json", exclude={"sha256"}), sort_keys=True)
+                waiver_record.sha256 = sha256_bytes(w_body.encode("utf-8"))
+            issue = self._freeze(
+                s, name, actor, stale, failing,
+                waiver=waiver_record.reason if waiver_record else None,
+                waiver_record=waiver_record,
+                blocked_unverified=blocked_unverified,
             )
-            w_body = json.dumps(waiver_record.model_dump(mode="json", exclude={"sha256"}), sort_keys=True)
-            waiver_record.sha256 = sha256_bytes(w_body.encode("utf-8"))
-        issue = self._freeze(
-            s, name, actor, stale, failing,
-            waiver=waiver_record.reason if waiver_record else None,
-            waiver_record=waiver_record,
-            blocked_unverified=blocked_unverified,
-        )
-        if waiver_record is not None:
-            self.store.save_waiver(waiver_record)
-        return issue
+            if waiver_record is not None:
+                self.store.save_waiver(waiver_record)
+            return issue
 
     def import_issue(self, name: str, record: str, actor: Actor, sha256: str | None = None,
                      record_time: str | None = None, note: str = "", variant: str | None = None) -> Issue:
@@ -795,31 +951,32 @@ class Datum:
         Nobody signs anything off here, so agents may import. The snapshot is today's state, labelled with the
         external record and its hash; stale and failing items are recorded, not refused, and no waiver is needed.
         """
-        s = self._issue_state(name, variant)
-        p = self.store.path(record)
-        digest = None
-        if p.is_file():
-            resolved = p.resolve()
-            try:
-                resolved.relative_to(self.root.resolve())
-            except ValueError:
-                raise DatumError(f"record {record!r} resolves outside the project root")
-            digest = sha256_file(resolved)
-            if sha256 and norm_sha(sha256) != digest:
-                raise DatumError(f"{record}: sha256 is {digest}, not the {norm_sha(sha256)} given")
-            record = self.store.rel(resolved)
-            if record_time is None:
-                record_time = _dt.datetime.fromtimestamp(resolved.stat().st_mtime).astimezone().isoformat(timespec="seconds")
-        elif sha256:
-            digest = norm_sha(sha256)
-        else:
-            raise DatumError(f"record {record} is not a file here; give its sha256 to import it by reference")
-        _, stale, failing, blocked_unverified, _ = self._collect_blockers(s)
-        return self._freeze(
-            s, name, actor, stale, failing,
-            blocked_unverified=blocked_unverified,
-            imported=ImportedRecord(record=record, sha256=digest, record_time=record_time, note=note),
-        )
+        with _store_lock(self.store.dir):
+            s = self._issue_state(name, variant)
+            p = self.store.path(record)
+            digest = None
+            if p.is_file():
+                resolved = p.resolve()
+                try:
+                    resolved.relative_to(self.root.resolve())
+                except ValueError:
+                    raise DatumError(f"record {record!r} resolves outside the project root")
+                digest, st_mtime = _hash_and_mtime(resolved)
+                if sha256 and norm_sha(sha256) != digest:
+                    raise DatumError(f"{record}: sha256 is {digest}, not the {norm_sha(sha256)} given")
+                record = self.store.rel(resolved)
+                if record_time is None:
+                    record_time = _dt.datetime.fromtimestamp(st_mtime, tz=_dt.timezone.utc).isoformat(timespec="seconds")
+            elif sha256:
+                digest = norm_sha(sha256)
+            else:
+                raise DatumError(f"record {record} is not a file here; give its sha256 to import it by reference")
+            _, stale, failing, blocked_unverified, _ = self._collect_blockers(s)
+            return self._freeze(
+                s, name, actor, stale, failing,
+                blocked_unverified=blocked_unverified,
+                imported=ImportedRecord(record=record, sha256=digest, record_time=record_time, note=note),
+            )
 
     def _issue_state(self, name: str, variant: str | None) -> State:
         if self.store.issue_file(name).exists():
@@ -830,51 +987,55 @@ class Datum:
         return self.state_for(variant)
 
     @staticmethod
-    def _blockers(s: State) -> tuple[list[str], list[str]]:
-        _, stale, failing, _, _ = Datum._collect_blockers(s)
-        return stale, failing
+    def _blockers(s: State) -> tuple[list[str], list[str], list[str], list[str]]:
+        _, stale, failing, blocked_unverified, non_waivable = Datum._collect_blockers(s)
+        return stale, failing, blocked_unverified, non_waivable
 
     def _freeze(self, s: State, name: str, actor: Actor, stale: list[str], failing: list[str],
                 waiver: str | None = None, imported: ImportedRecord | None = None,
                 waiver_record: Waiver | None = None, blocked_unverified: list[str] | None = None) -> Issue:
-        project = s.project  # active_variant reflects the variant being issued
-        latest = engine.latest_runs(s.runs, project.active_variant, project.variants[0])
-        files: dict[str, str] = {}
-        artefacts: list[Artefact] = []
-        for a in s.analyses.values():
-            all_files = list(dict.fromkeys([*a.files, *self.store.expand_globs(a.files_glob)]))
-            run = latest.get(a.name)
-            if run:
-                for rel in run.files:
-                    if rel not in all_files:
-                        all_files.append(rel)
-            for rel in all_files:
-                p = self.store.path(rel)
-                if p.is_file():
-                    files[rel] = sha256_file(p)
-            for rel in a.artefacts:
-                p = self.store.path(rel)
-                if p.is_file():
-                    artefacts.append(Artefact(path=rel, sha256=sha256_file(p), produced_by=run.id if run else None))
-        issue = Issue(
-            name=name, variant=project.active_variant, parent=project.current_issue, actor=actor,
-            parameters={pid: p.current(project.active_variant) for pid, p in s.params.items()},
-            runs={n: r.id for n, r in latest.items()},
-            run_hashes={r.id: sha256_file(self.store.run_file(r)) for r in latest.values()},
-            files=files, artefacts=artefacts, requirements={r: res.status for r, res in s.results.items()},
-            stale=stale, failing=failing, blocked_unverified=list(blocked_unverified or []),
-            waiver=waiver, waiver_id=waiver_record.id if waiver_record else None,
-            waiver_record=waiver_record, gate_summary=s.gate_summary(),
-            unverified=[n for n, a in s.analysis_states.items() if a.status == "unverified"],
-            baselines={n: s.analyses[n].baseline or "" for n, a in s.analysis_states.items() if a.status == "baseline"},
-            imported=imported)
-        body = json.dumps(issue.model_dump(mode="json", exclude={"manifest_sha256"}), sort_keys=True)
-        issue.manifest_sha256 = sha256_bytes(body.encode("utf-8"))
-        self.store.save_issue(issue)
-        saved = self.store.load_project()
-        saved.current_issue = name
-        self.store.save_project(saved)
-        return issue
+        with _store_lock(self.store.dir):
+            if self.store.issue_file(name).exists():
+                raise DatumError(f"issue {name} already exists; issues are immutable")
+            project = s.project  # active_variant reflects the variant being issued
+            latest = engine.latest_runs(s.runs, project.active_variant, project.variants[0])
+            files: dict[str, str] = {}
+            artefacts: list[Artefact] = []
+            for a in s.analyses.values():
+                all_files = list(dict.fromkeys([*a.files, *self.store.expand_globs(a.files_glob)]))
+                run = latest.get(a.name)
+                if run:
+                    for rel in run.files:
+                        if rel not in all_files:
+                            all_files.append(rel)
+                for rel in all_files:
+                    p = self.store.path(rel)
+                    if p.is_file():
+                        files[rel] = sha256_file(p)
+                for rel in a.artefacts:
+                    p = self.store.path(rel)
+                    if p.is_file():
+                        artefacts.append(Artefact(path=rel, sha256=sha256_file(p), produced_by=run.id if run else None))
+            draft = Issue(
+                name=name, variant=project.active_variant, parent=project.current_issue, actor=actor,
+                parameters={pid: p.current(project.active_variant) for pid, p in s.params.items()},
+                runs={n: r.id for n, r in latest.items()},
+                run_hashes={r.id: sha256_file(self.store.run_file(r)) for r in latest.values()},
+                files=files, artefacts=artefacts, requirements={r: res.status for r, res in s.results.items()},
+                stale=stale, failing=failing, blocked_unverified=list(blocked_unverified or []),
+                waiver=waiver, waiver_id=waiver_record.id if waiver_record else None,
+                waiver_record=waiver_record, gate_summary=s.gate_summary(),
+                unverified=[n for n, a in s.analysis_states.items() if a.status == "unverified"],
+                baselines={n: s.analyses[n].baseline or "" for n, a in s.analysis_states.items() if a.status == "baseline"},
+                imported=imported, manifest_sha256="pending",
+            )
+            body = json.dumps(draft.model_dump(mode="json", exclude={"manifest_sha256"}), sort_keys=True)
+            issue = draft.model_copy(update={"manifest_sha256": sha256_bytes(body.encode("utf-8"))})
+            self.store.save_issue(issue)
+            saved = self.store.load_project()
+            saved.current_issue = name
+            self.store.save_project(saved)
+            return issue
 
     # ----------------------------------------------------------------- variants
     def set_variant(self, variant: str, actor: Actor | None = None) -> Project:
@@ -1023,25 +1184,44 @@ class Datum:
         changed = bool(project_changed or tagged_analyses or tagged_requirements or created_waivers_dir)
 
         if not dry_run:
-            if project_changed:
-                self.store.save_project(project)
-            if tagged_analyses:
-                self.store.save_analyses(analyses)
-            if tagged_requirements:
-                self.store.save_requirements(reqs)
-            if created_waivers_dir:
-                waivers_dir.mkdir(parents=True, exist_ok=True)
-                (waivers_dir / ".gitkeep").touch()
-            if rebuild_index and (changed or not (self.store.dir / "index.sqlite").exists()):
-                self.index()
-            if verify_immutable:
-                after_hashes = self._immutable_hashes()
-                for rel, expected in before_hashes.items():
-                    actual = after_hashes.get(rel)
-                    if actual is None:
-                        raise DatumError(f"migration safety check failed: immutable record missing ({rel})")
-                    if actual != expected:
-                        raise DatumError(f"migration safety check failed: immutable record altered ({rel})")
+            with _store_lock(self.store.dir):
+                tracked_files = [
+                    self.store.dir / "project.yaml",
+                    self.store.dir / "analyses.yaml",
+                    self.store.dir / "requirements.yaml",
+                    self.store.dir / "index.sqlite",
+                ]
+                backups = {p: (p.read_bytes() if p.is_file() else None) for p in tracked_files}
+                waivers_existed = waivers_dir.exists()
+                try:
+                    if project_changed:
+                        self.store.save_project(project)
+                    if tagged_analyses:
+                        self.store.save_analyses(analyses)
+                    if tagged_requirements:
+                        self.store.save_requirements(reqs)
+                    if created_waivers_dir:
+                        waivers_dir.mkdir(parents=True, exist_ok=True)
+                        (waivers_dir / ".gitkeep").touch()
+                    if rebuild_index and (changed or not (self.store.dir / "index.sqlite").exists()):
+                        self.index()
+                    if verify_immutable:
+                        after_hashes = self._immutable_hashes()
+                        for rel, expected in before_hashes.items():
+                            actual = after_hashes.get(rel)
+                            if actual is None:
+                                raise DatumError(f"migration safety check failed: immutable record missing ({rel})")
+                            if actual != expected:
+                                raise DatumError(f"migration safety check failed: immutable record altered ({rel})")
+                except Exception:
+                    for p, raw in backups.items():
+                        if raw is None:
+                            p.unlink(missing_ok=True)
+                        else:
+                            p.write_bytes(raw)
+                    if created_waivers_dir and not waivers_existed and waivers_dir.exists():
+                        shutil.rmtree(waivers_dir, ignore_errors=True)
+                    raise
 
         return {
             "root": str(self.root),

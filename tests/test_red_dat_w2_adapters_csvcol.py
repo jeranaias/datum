@@ -14,8 +14,6 @@ Covers:
 """
 from __future__ import annotations
 
-import csv
-import io
 import textwrap
 from pathlib import Path
 

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 import re
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -20,12 +19,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .. import __version__
 from ..model import Actor
-from ..service import Datum
+from ..service import Datum, store_lock as _store_lock
 from ..store import DatumError, HumanOnly, NotFound
 from . import views, work
 
 NAME_RE = re.compile(r"^[^\W_][\w .,'@()\-]*$", re.UNICODE)
-_lock = threading.Lock()  # one writer at a time; the files are the database
 
 
 def name_problem(name: str) -> str | None:
@@ -63,6 +61,9 @@ def find_web_dist() -> Path | None:
 _ASSET_SUFFIXES = {".js", ".css", ".map", ".png", ".svg", ".ico", ".jpg", ".webp", ".woff", ".woff2", ".json", ".txt"}
 
 
+_NUMERIC_EXT_RE = re.compile(r"^\.\d+$")
+
+
 class SPAStatic(StaticFiles):
     """Static files with an index.html fallback so client-side routes deep-link."""
 
@@ -70,9 +71,13 @@ class SPAStatic(StaticFiles):
         try:
             return await super().get_response(path, scope)
         except StarletteHTTPException as e:
-            # Route names may contain dots (issue "A.2"); only real asset paths 404.
-            asset = path.startswith("assets/") or Path(path).suffix.lower() in _ASSET_SUFFIXES
-            if e.status_code == 404 and not asset:
+            clean = path.lstrip("/")
+            if clean == "api" or clean.startswith("api/"):
+                raise
+            suffix = Path(clean).suffix.lower()
+            # Route names may contain dots (issue "A.2"); reject real asset paths & non-SPA extensions.
+            is_asset_or_disallowed = clean.startswith("assets/") or (bool(suffix) and not _NUMERIC_EXT_RE.match(suffix))
+            if e.status_code == 404 and not is_asset_or_disallowed:
                 return await super().get_response("index.html", scope)
             raise
 
@@ -138,8 +143,6 @@ class ThresholdBody(BaseModel):
 
 
 MAX_UPLOAD = 25 * 1024 * 1024
-
-
 _LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 
 
@@ -162,6 +165,10 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
                 raise HTTPException(401, "X-Datum-Actor header is required")
         return parse_actor(x_datum_actor)
 
+    def _state():
+        with _store_lock(svc.store.dir):
+            return svc.state()
+
     @app.exception_handler(HumanOnly)
     async def _human(_: Request, e: HumanOnly):
         return JSONResponse({"detail": str(e), "human_only": True}, status_code=403)
@@ -181,108 +188,112 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
 
     @r.get("/summary")
     def summary():
-        return views.summary(svc.state())
+        return views.summary(_state())
 
     @r.get("/project")
     def project():
-        s = svc.state()
+        s = _state()
         return {"project": views.project(s), "counts": views.counts(s)}
 
     @r.get("/graph")
     def graph():
-        return views.graph(svc.state())
+        return views.graph(_state())
 
     @r.get("/home")
     def home():
-        return work.home(svc.state())
+        return work.home(_state())
 
     @r.get("/readiness")
     def readiness(variant: str | None = None):
-        s = svc.state_for(variant)
-        pre = svc.issue_precheck(variant, state=s)
+        with _store_lock(svc.store.dir):
+            s = svc.state_for(variant)
+            pre = svc.issue_precheck(variant, state=s)
         return views.readiness(s, pre)
 
     @r.get("/waivers")
     def waivers():
-        return [views.waiver_summary(w) for w in reversed(svc.state().waivers)]
+        return [views.waiver_summary(w) for w in reversed(_state().waivers)]
 
     @r.get("/waivers/{wid}")
     def waiver(wid: str):
-        return views.waiver_detail(svc.state(), wid)
+        return views.waiver_detail(_state(), wid)
 
     @r.get("/labels")
     def labels():
-        return work.labels(svc.state())
+        return work.labels(_state())
 
     @r.get("/requirements")
     def requirements():
-        s = svc.state()
+        s = _state()
         return [views.req_row(res, s) for res in s.results.values()]
 
     @r.get("/requirements/{rid}")
     def requirement(rid: str):
-        return views.requirement_detail(svc.state(), rid)
+        return views.requirement_detail(_state(), rid)
 
     @r.get("/parameters")
     def parameters():
-        s = svc.state()
+        s = _state()
         return [views.param_row(p, s) for p in s.params.values()]
 
     @r.get("/parameters/{pid}")
     def parameter(pid: str):
-        return views.parameter_detail(svc.state(), pid)
+        return views.parameter_detail(_state(), pid)
 
     @r.get("/analyses")
     def analyses():
-        s = svc.state()
+        s = _state()
         return [views.analysis_row(n, s) for n in s.order]
 
     @r.get("/analyses/{name}")
     def analysis(name: str):
-        return views.analysis_detail(svc.state(), name, svc.store)
+        with _store_lock(svc.store.dir):
+            return views.analysis_detail(svc.state(), name, svc.store)
 
     @r.get("/runs")
     def runs():
-        s = svc.state()
+        s = _state()
         return [views.run_summary(x, s) for x in reversed(s.runs)]
 
     @r.get("/runs/{run_id}")
     def run(run_id: str):
-        return views.run_detail(svc.state(), run_id, svc.store)
+        with _store_lock(svc.store.dir):
+            return views.run_detail(svc.state(), run_id, svc.store)
 
     @r.get("/stale")
     def stale():
-        s = svc.state()
+        s = _state()
         return {**views.stale_matrix(s), "plan": views.rerun_plan(s)}
 
     @r.get("/rerun/plan")
     def plan(include_never_run: bool = True, domain: str | None = None):
-        return {"plan": views.rerun_plan(svc.state(), include_never_run, domain=domain)}
+        return {"plan": views.rerun_plan(_state(), include_never_run, domain=domain)}
 
     @r.get("/decisions")
     def decisions():
-        return [views.decision_summary(d) for d in reversed(svc.state().decisions)]
+        return [views.decision_summary(d) for d in reversed(_state().decisions)]
 
     @r.get("/decisions/{did}")
     def decision(did: str):
-        return views.decision_detail(svc.state(), did)
+        return views.decision_detail(_state(), did)
 
     @r.get("/issues")
     def issues():
-        return [views.issue_summary(i) for i in reversed(svc.state().issues)]
+        return [views.issue_summary(i) for i in reversed(_state().issues)]
 
     @r.get("/issues/precheck")
     def precheck(variant: str | None = None):
-        return svc.issue_precheck(variant)
+        with _store_lock(svc.store.dir):
+            return svc.issue_precheck(variant)
 
     @r.get("/issues/{name}")
     def issue(name: str):
-        return views.issue_detail(svc.state(), name)
+        return views.issue_detail(_state(), name)
 
     @r.get("/issues/{name}/pack", response_class=HTMLResponse)
     def issue_pack(name: str, download: bool = False):
         from ..pack import render
-        body = render(svc.state(), name)
+        body = render(_state(), name)
         headers = {}
         if download:
             safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in name)
@@ -291,52 +302,58 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
 
     @r.get("/trade")
     def trade(a: str, b: str):
-        return views.trade(svc.state(), a, b, svc)
+        with _store_lock(svc.store.dir):
+            return views.trade(svc.state(), a, b, svc)
 
     # ----------------------------------------------------------------- writes
     @r.post("/rerun")
     def rerun(body: RerunBody, a: Actor = Depends(who)):
         if not body.yes:
-            return {"dry_run": True, "plan": views.rerun_plan(svc.state(), body.include_never_run, domain=body.domain)}
-        with _lock:
+            return {"dry_run": True, "plan": views.rerun_plan(_state(), body.include_never_run, domain=body.domain)}
+        with _store_lock(svc.store.dir):
             done = svc.rerun(a, include_never_run=body.include_never_run, domain=body.domain)
-        s = svc.state()
+            s = svc.state()
         return {"dry_run": False, "runs": [views.run_summary(x.run, s) for x in done], "counts": views.counts(s)}
 
     @r.post("/analyses/{name}/run")
     def run_one(name: str, a: Actor = Depends(who)):
-        with _lock:
+        with _store_lock(svc.store.dir):
             res = svc.run(name, a)
-        return {"run": views.run_summary(res.run, svc.state()), "warnings": res.warnings}
+            s = svc.state()
+        return {"run": views.run_summary(res.run, s), "warnings": res.warnings}
 
     @r.post("/parameters/{pid}")
     def set_param(pid: str, body: SetBody, a: Actor = Depends(who)):
-        with _lock:
+        with _store_lock(svc.store.dir):
             svc.set_parameter(pid, body.value, a, note=body.reason)
-        return views.parameter_detail(svc.state(), pid)
+            s = svc.state()
+        return views.parameter_detail(s, pid)
 
     @r.post("/decisions")
     def propose(body: ProposeBody, a: Actor = Depends(who)):
-        with _lock:
+        with _store_lock(svc.store.dir):
             d = svc.propose(body.title, a, change=body.change, rationale=body.rationale, evidence=body.evidence,
                             affects=body.affects, set_values=body.set)
-        return views.decision_detail(svc.state(), d.id)
+            s = svc.state()
+        return views.decision_detail(s, d.id)
 
     @r.post("/decisions/{did}/approve")
     def approve(did: str, body: NoteBody, a: Actor = Depends(who)):
-        with _lock:
+        with _store_lock(svc.store.dir):
             svc.approve(did, a, body.note)
-        return views.decision_detail(svc.state(), did)
+            s = svc.state()
+        return views.decision_detail(s, did)
 
     @r.post("/decisions/{did}/reject")
     def reject(did: str, body: NoteBody, a: Actor = Depends(who)):
-        with _lock:
+        with _store_lock(svc.store.dir):
             svc.reject(did, a, body.note)
-        return views.decision_detail(svc.state(), did)
+            s = svc.state()
+        return views.decision_detail(s, did)
 
     @r.post("/issues")
     def freeze(body: IssueBody, a: Actor = Depends(who)):
-        with _lock:
+        with _store_lock(svc.store.dir):
             i = svc.issue(
                 body.name, a,
                 waive=body.waive,
@@ -346,13 +363,17 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
                 waive_expires=body.waive_expires,
                 waive_items=body.waive_items,
             )
-        return views.issue_detail(svc.state(), i.name)
+            s = svc.state()
+        return views.issue_detail(s, i.name)
 
     @r.post("/variant")
-    def variant(body: VariantBody, a: Actor = Depends(who)):  # noqa: ARG001
-        with _lock:
+    def variant(body: VariantBody, a: Actor = Depends(who)):
+        if not a.is_person:
+            raise HumanOnly("switching active variant requires a human engineer")
+        with _store_lock(svc.store.dir):
             svc.set_variant(body.variant)
-        return views.project(svc.state())
+            s = svc.state()
+        return views.project(s)
 
     @r.post("/analyses/{name}/record")
     def record_result(name: str, body: RecordBody, a: Actor = Depends(who)):
@@ -368,36 +389,39 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
                 raise HTTPException(422, "file_b64 is not valid base64") from None
             if len(data) > MAX_UPLOAD:
                 raise HTTPException(413, "result file is larger than 25 MB; record it with `datum record` instead")
-        with _lock:
+        with _store_lock(svc.store.dir):
             res = svc.record_result(name, a, body.outputs, used_current_inputs=body.used_current_inputs,
                                     inputs=body.inputs, notes=body.notes, file_name=body.file_name, file_bytes=data)
-        s = svc.state()
+            s = svc.state()
         return {"run": views.run_summary(res.run, s), "warnings": res.warnings,
                 "status": s.analysis_states[name].status}
 
     @r.post("/requirements/{rid}/confirm")
     def confirm_threshold(rid: str, body: NoteBody, a: Actor = Depends(who)):
-        with _lock:
+        with _store_lock(svc.store.dir):
             svc.confirm_threshold(rid, a, body.note)
-        return views.requirement_detail(svc.state(), rid)
+            s = svc.state()
+        return views.requirement_detail(s, rid)
 
     @r.post("/requirements/{rid}/threshold")
     def set_threshold(rid: str, body: ThresholdBody, a: Actor = Depends(who)):
-        with _lock:
+        with _store_lock(svc.store.dir):
             svc.set_threshold(rid, body.threshold, a, body.note)
-        return views.requirement_detail(svc.state(), rid)
+            s = svc.state()
+        return views.requirement_detail(s, rid)
 
     @r.post("/requirements/{rid}/evidence")
     def add_evidence(rid: str, body: EvidenceBody, a: Actor = Depends(who)):
         if body.result not in ("pass", "fail", "marginal"):
             raise HTTPException(422, "result must be pass, fail or marginal")
-        with _lock:
+        with _store_lock(svc.store.dir):
             svc.add_evidence(rid, body.result, a, file=body.file, run=body.run, note=body.note)
-        return views.requirement_detail(svc.state(), rid)
+            s = svc.state()
+        return views.requirement_detail(s, rid)
 
     app.include_router(r)
 
-    @app.get("/api/{rest:path}", include_in_schema=False)
+    @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"], include_in_schema=False)
     def api_404(rest: str):
         raise HTTPException(404, f"no API route /api/{rest}")
 

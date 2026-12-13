@@ -29,6 +29,7 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Iterable
 
 from . import expr as _expr
@@ -50,13 +51,28 @@ def compare(used: Any, current: Any, tol: Tolerance) -> str:
     if used is None:
         return "unknown"
     if _is_num(used) and _is_num(current):
-        if math.isnan(used) or math.isnan(current):
-            return "ok" if (math.isnan(used) and math.isnan(current)) else "stale"
-        diff = abs(float(used) - float(current))
-        band = tol.band(float(current))
-        if tol.abs is None and tol.rel is None:
-            band = 1e-12 * max(1.0, abs(float(current)))  # exact, allowing float round-off only
-        return "ok" if diff <= band * (1 + 1e-12) + 1e-15 else "stale"
+        used_nan = isinstance(used, float) and math.isnan(used)
+        cur_nan = isinstance(current, float) and math.isnan(current)
+        if used_nan or cur_nan:
+            return "ok" if (used_nan and cur_nan) else "stale"
+        try:
+            f_used = float(used)
+            f_cur = float(current)
+            diff = abs(f_used - f_cur)
+            band = tol.band(f_cur)
+            if tol.abs is None and tol.rel is None:
+                band = 1e-12 * max(1.0, abs(f_cur))  # exact, allowing float round-off only
+            return "ok" if diff <= band * (1 + 1e-12) + 1e-15 else "stale"
+        except OverflowError:
+            d_used = Decimal(str(used))
+            d_cur = Decimal(str(current))
+            d_diff = abs(d_used - d_cur)
+            d_abs = Decimal(str(tol.abs or 0.0))
+            d_rel = Decimal(str(tol.rel or 0.0)) * abs(d_cur)
+            d_band = max(d_abs, d_rel)
+            if tol.abs is None and tol.rel is None:
+                d_band = Decimal("1e-12") * max(Decimal(1), abs(d_cur))
+            return "ok" if d_diff <= d_band * Decimal("1.000000000001") + Decimal("1e-15") else "stale"
     if isinstance(used, (list, tuple)) and isinstance(current, (list, tuple)):
         # vectors (a polar, a point x/y/z): same length, each element within the tolerance of its own value
         if len(used) != len(current):
@@ -77,16 +93,22 @@ def _norm_text(v: str) -> str:
 def value_at(p: Parameter, t: float, variant: str | None = None) -> tuple[bool, Any]:
     """The value the register held at time ``t``: (known, value). Unknown if first recorded after ``t``."""
     known, val = False, None
-    for h in p.history:
-        if h.source == "initial":  # the value before the first recorded change: held from the start
-            known, val = True, h.value
+    dated: list[tuple[float, int, Any]] = []
+    for idx, h in enumerate(p.history):
+        if h.note.startswith("[") and not (variant and h.note.startswith(f"[{variant}]")):
             continue
-        if parse_time(h.time).timestamp() <= t:
-            # changes made for another variant are noted "[variant] ..."; they do not apply here
-            if not h.note.startswith("[") or (variant and h.note.startswith(f"[{variant}]")):
+        if h.source == "initial":  # baseline value held from start; never overrides timestamped changes
+            if not dated and not known:
                 known, val = True, h.value
-        else:
-            break
+            elif known is False:
+                known, val = True, h.value
+            continue
+        ts = parse_time(h.time).timestamp()
+        if ts <= t:
+            dated.append((ts, idx, h.value))
+    if dated:
+        dated.sort(key=lambda item: (item[0], item[1]))
+        return True, dated[-1][2]
     return known, val
 
 
@@ -358,10 +380,12 @@ def compute_staleness(project: Project, params: dict[str, Parameter], analyses: 
                 st = "ok" if used == info.sha256 else "stale"
                 checks.append(Check(name, "file", rel, st, used, info.sha256, "sha256",
                                     "hash matches" if st == "ok" else "file changed since the run"))
-        # order: produced artefacts older than the inputs
+        # order: missing artefacts or produced artefacts older than the inputs
         for rel in a.artefacts:
             info = files.get(rel)
-            if info.exists and newest_input is not None and (info.mtime or 0) + 1e-6 < newest_input:
+            if not info.exists:
+                checks.append(Check(name, "order", rel, "stale", detail="declared artefact missing"))
+            elif newest_input is not None and (info.mtime or 0) + 1e-6 < newest_input:
                 checks.append(Check(name, "order", rel, "stale", detail="artefact is older than its input files"))
         direct = any(c.status == "stale" for c in checks)
         causes = [u for u in upstream(a, params, analyses) if states[u].status in ("stale", "upstream", "never_run")]
@@ -453,15 +477,43 @@ def evaluate_requirement(req: Requirement, params: dict[str, Parameter], states:
         if not evid:
             return ReqResult(req, "unverified", detail=f"no {req.verification} evidence recorded", evidence=evid)
         last = sorted(evid, key=lambda e: (parse_time(e.time), e.id))[-1]
+        referenced: list[str] = []
         hashed: dict[str, str] = {}
-        if last.file and last.sha256:
-            hashed[last.file] = last.sha256
+        if last.file:
+            referenced.append(last.file)
+            if last.sha256:
+                hashed[last.file] = last.sha256
         for rel, digest in last.files.items():
-            hashed[rel] = digest
-        if files is not None and hashed:
-            for rel, expected in hashed.items():
+            if rel not in referenced:
+                referenced.append(rel)
+            if digest:
+                hashed[rel] = digest
+        if referenced:
+            if files is None:
+                return ReqResult(
+                    req, "unverified", evidence=evid,
+                    detail=f"cannot verify evidence file integrity without FileCache for {last.id}",
+                )
+            ev_time = parse_time(last.time).timestamp()
+            for rel in referenced:
                 info = files.get(rel)
-                if not info.exists or info.sha256 != norm_sha(expected):
+                expected = hashed.get(rel)
+                if not info.exists:
+                    return ReqResult(
+                        req, "stale", evidence=evid,
+                        detail=f"would be {last.result}; evidence file {rel} missing since {last.id}",
+                    )
+                if not expected:
+                    if (info.mtime or 0) > ev_time:
+                        return ReqResult(
+                            req, "stale", evidence=evid,
+                            detail=f"would be {last.result}; unhashed evidence file {rel} modified after {last.id}",
+                        )
+                    return ReqResult(
+                        req, "unverified", evidence=evid,
+                        detail=f"evidence file {rel} on {last.id} has no recorded sha256",
+                    )
+                if info.sha256 != norm_sha(expected):
                     return ReqResult(
                         req, "stale", evidence=evid,
                         detail=f"would be {last.result}; evidence file {rel} changed or missing since {last.id}",
@@ -494,24 +546,30 @@ def evaluate_requirement(req: Requirement, params: dict[str, Parameter], states:
         st = states[p.owner]
         if st.run is None:
             sources.append(Source(n, p.owner, None, None, st.status))
+            if st.is_stale:
+                stale.append(f"{p.owner} is {st.status}")
             missing.append(f"{p.owner} has never run")
             continue
+        if st.is_stale:
+            stale.append(f"{p.owner} ({st.run.id}) is {st.status}")
+        elif st.status in ("baseline", "unverified"):
+            soft.append(f"{p.owner} ({st.run.id}) is {st.status}")
         v = st.run.outputs.get(n)
         sources.append(Source(n, p.owner, st.run.id, v, st.status))
         if v is None:
             missing.append(f"run {st.run.id} has no output {n}")
             continue
         values[n] = v
-        if st.is_stale:
-            stale.append(f"{p.owner} ({st.run.id}) is {st.status}")
-        elif st.status in ("baseline", "unverified"):
-            soft.append(f"{p.owner} ({st.run.id}) is {st.status}")
+    if stale and missing:
+        return ReqResult(req, "stale", sources=sources, evidence=evid, detail="; ".join([*stale, *missing]))
     if missing:
         return ReqResult(req, "unverified", sources=sources, evidence=evid, detail="; ".join(missing))
     try:
         value = _expr.evaluate(req.expression, values)
         t = float(values[ref]) if ref else float(req.threshold)  # type: ignore[arg-type]
-    except (DatumError, TypeError, ValueError) as e:
+    except (DatumError, TypeError, ValueError, OverflowError) as e:
+        if stale:
+            return ReqResult(req, "stale", sources=sources, evidence=evid, detail="; ".join([*stale, str(e)]))
         return ReqResult(req, "unverified", sources=sources, evidence=evid, detail=str(e))
     verdict, slack = _judge(value, req, t)
     if stale:

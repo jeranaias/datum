@@ -15,17 +15,15 @@ from unittest.mock import MagicMock
 import pytest
 
 from datum import report
-from datum.engine import AnalysisState, Check, ReqResult, Source
+from datum.engine import AnalysisState, Check, ReqResult
 from datum.model import (
     Actor,
-    DomainSpec,
     Evidence,
     Issue,
     Parameter,
     Project,
     Requirement,
     Run,
-    Tolerance,
     WaivedBlocker,
     Waiver,
 )
@@ -47,7 +45,6 @@ def _minimal_state(
 ):
     """Build a minimal State-like mock that report.render() can consume."""
     project = Project(name="Test Project", description="")
-    actor = _actor()
 
     params: dict[str, Parameter] = {}
     analyses: dict = {}
@@ -255,7 +252,6 @@ class TestStaleMatrixSafeStatusLookup:
             analysis_states_override={"mass_rollup": a_state},
         )
         # Patch matrix() to return our check so the stale-matrix section renders it
-        from datum.engine import matrix as real_matrix
 
         def fake_matrix(analyses, states):
             rows = list(states)
