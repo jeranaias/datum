@@ -86,7 +86,7 @@ def import_payload(kind: str, store, source: str | list[str], mapping: dict[str,
         return IMPORTERS[norm](store, source, mapping or {}, options or {}, analysis)
     report = discover_plugins(builtin_adapters=ADAPTERS, builtin_importers=IMPORTERS)
     if norm in report.importers:
-        return invoke_importer_plugin(report.importers[norm], store, source, mapping, options, analysis)
+        return invoke_importer_plugin(report.importers[norm], store, source, mapping or {}, options or {}, analysis)
     if norm in report.rejected_importers:
         raise PluginError(f"verification importer {kind!r} unavailable: {report.rejected_importers[norm]}")
     known = ", ".join(sorted([*IMPORTERS, *report.importers])) or "none"
@@ -118,7 +118,11 @@ def _read_with_single_pass_cache(norm: str, path: str | Path, mapping: dict[str,
             else:
                 out[pid] = fn(path, sel, **opts)
         except Exception as exc:
-            raise type(exc)(f"adapter {norm} selector {sel!r} for parameter {pid!r}: {exc}") from exc
+            msg = f"adapter {norm} selector {sel!r} for parameter {pid!r}: {exc}"
+            try:
+                raise type(exc)(msg) from exc
+            except TypeError:
+                raise DatumError(msg) from exc
     return out
 
 
