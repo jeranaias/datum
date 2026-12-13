@@ -49,7 +49,9 @@ for (const f of mediaFiles) {
 
 // 3. Derive adapter, importer, MCP tool, and web UI section counts from canonical source files
 function parseDictKeys(pyText, varName) {
-  const match = pyText.match(new RegExp(`${varName}\\b[^=]*=\\s*\\{([\\s\\S]*?)\\n\\}`));
+  const match = pyText.match(
+    new RegExp(`${varName}\\b[^=]*=\\s*(?:MappingProxyType\\s*\\()?\\{([\\s\\S]*?)\\n\\}\\)?`),
+  );
   if (!match) return [];
   return Array.from(match[1].matchAll(/"([a-z0-9_]+)"\s*:/g), (m) => m[1]);
 }
