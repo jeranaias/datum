@@ -7,14 +7,12 @@ REM-DAT-0414 … REM-DAT-0419 findings are applied.
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import json
 import os
 import subprocess
 import sys
-import textwrap
 from pathlib import Path
-
-import pytest
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -23,9 +21,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CHECKS_DIR = REPO_ROOT / "examples" / "delta_uav" / "checks"
 VERIFY_MODEL = CHECKS_DIR / "verify_model.py"
 MODEL_PHYSICS = CHECKS_DIR / "model_physics.json"
-
-# The module lives outside the normal package tree; load it by path.
-import importlib.util
 
 
 def _load_module():

@@ -18,14 +18,17 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import importlib.util
 import json
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-sys.path.insert(0, str(REPO / "src"))
+if importlib.util.find_spec("datum") is None:
+    sys.path.insert(0, str(REPO / "src"))
 
 from datum.model import Actor, set_clock  # noqa: E402
 from datum.service import Datum  # noqa: E402
@@ -50,23 +53,61 @@ class Clock:
 
 
 def rerun(d: Datum, clock: Clock, actor: Actor = AGENT) -> None:
-    while True:
-        plan = [n for n in d.rerun_plan() if d.store.load_analyses()[n].command]
+    analyses = d.store.load_analyses()
+    max_iters = max(len(analyses) * 3, 16)
+    seen_progress: dict[str, int] = {}
+    for _ in range(max_iters):
+        plan = [n for n in d.rerun_plan() if analyses[n].command]
         if not plan:
             return
+        nxt = plan[0]
+        run_count = len(d.store.load_runs())
+        if seen_progress.get(nxt) == run_count:
+            raise RuntimeError(f"rerun made no progress for analysis {nxt!r} at {run_count} runs")
+        seen_progress[nxt] = run_count
         clock.tick()
-        d.run(plan[0], actor)
+        d.run(nxt, actor)
+    raise RuntimeError(f"rerun exceeded {max_iters} iterations without clearing plan")
 
 
-def seed(out: Path) -> Path:
-    if out.exists():
-        shutil.rmtree(out)
-    shutil.copytree(HERE, out, ignore=shutil.ignore_patterns("out", "tmp", "datum.run.json", "*.html",
-                                                            "__pycache__", "index.sqlite", "demo.py", "seed.py"))
-    for f in (out / ".datum").rglob("*.json"):
+def _unique_match(items: list[dict], key: str, value: object, *, label: str) -> dict:
+    matches = [item for item in items if isinstance(item, dict) and item.get(key) == value]
+    if len(matches) != 1:
+        raise ValueError(f"expected single match for {label} ({key}={value!r}), found {len(matches)}")
+    return matches[0]
+
+
+def _is_safe_auto_clean_target(resolved: Path) -> bool:
+    tmp_root = Path(tempfile.gettempdir()).resolve()
+    demo_root = (REPO / ".demo").resolve()
+    return resolved.is_relative_to(tmp_root) or resolved.is_relative_to(demo_root)
+
+
+def seed(out: Path, *, force: bool = False) -> Path:
+    if out.is_symlink():
+        raise ValueError(f"refusing symlink seed destination: {out}")
+    resolved_out = out.resolve()
+    if resolved_out == Path(resolved_out.anchor):
+        raise ValueError(f"refusing filesystem root seed destination: {resolved_out}")
+    if resolved_out.exists():
+        if not force and not _is_safe_auto_clean_target(resolved_out):
+            raise ValueError(
+                f"refusing to overwrite existing directory outside temp/.demo without force=True: {resolved_out}"
+            )
+        shutil.rmtree(resolved_out)
+    shutil.copytree(HERE, resolved_out, ignore=shutil.ignore_patterns("out", "tmp", "datum.run.json", "*.html",
+                                                                     "__pycache__", "index.sqlite", "demo.py", "seed.py"))
+    for f in (resolved_out / ".datum").rglob("*.json"):
         f.unlink()
-    d = Datum(out)
+    d = Datum(resolved_out)
     c = Clock(dt.datetime(2026, 10, 19, 9, 0, tzinfo=dt.timezone.utc))
+    try:
+        return _populate_seed(d, c, resolved_out)
+    finally:
+        set_clock(None)
+
+
+def _populate_seed(d: Datum, c: Clock, out: Path) -> Path:
 
     # week 1 — clean baseline across all 4 pillars
     rerun(d, c)
@@ -88,6 +129,8 @@ def seed(out: Path) -> Path:
     d.approve(dec.id, ANA, note="accepted; re-run before A.2")
     rerun(d, c)
     c.day(1, 13)
+    # Intentionally evaluate long_range once, then revert active variant to baseline so trade
+    # comparisons see long_range runs while preserving the deterministic 31-run dataset.
     d.set_variant("long_range")
     rerun(d, c)
     c.tick(30)
@@ -116,8 +159,12 @@ def seed(out: Path) -> Path:
     c.day(1, 10)
     phys_p = out / "checks" / "model_physics.json"
     phys = json.loads(phys_p.read_text(encoding="utf-8"))
-    phys["checks"][1].update(passed=False, measured=1.058, error="exceeds <= 1.005 (h/b double-divided)")
-    phys["checks"][2].update(passed=False, measured=0.145, error="below >= 0.80")
+    _unique_match(phys["checks"], "id", "ge_kge_1b", label="model_physics.checks").update(
+        passed=False, measured=1.058, error="exceeds <= 1.005 (h/b double-divided)"
+    )
+    _unique_match(phys["checks"], "id", "ge_phi_td", label="model_physics.checks").update(
+        passed=False, measured=0.145, error="below >= 0.80"
+    )
     phys["metrics"]["sim_ge_kge_1b"] = 1.058
     phys["metrics"]["sim_ge_phi_td"] = 0.145
     phys["n_fail"] = 2
@@ -126,12 +173,14 @@ def seed(out: Path) -> Path:
 
     dwg_p = out / "checks" / "drawing_audit.json"
     dwg = json.loads(dwg_p.read_text(encoding="utf-8"))
-    dwg["records"][1].update(r3_c=1, r3_notes="2 missing callout balloons on avionics tray sheet")
+    _unique_match(dwg["records"], "pn", "DUAV-AVN-001", label="drawing_audit.records").update(
+        r3_c=1, r3_notes="2 missing callout balloons on avionics tray sheet"
+    )
     dwg_p.write_text(json.dumps(dwg, indent=2) + "\n", encoding="utf-8")
 
     gates_p = out / "checks" / "ot_gates.json"
     gates = json.loads(gates_p.read_text(encoding="utf-8"))
-    gates["checks"][8].update(
+    _unique_match(gates["checks"], "id", "ASM-09", label="ot_gates.checks").update(
         ok=False,
         findings=["Avionics tray bracket overlaps nose bulkhead flange by 0.4 mm at op 120"],
     )
@@ -150,8 +199,12 @@ def seed(out: Path) -> Path:
 
     c.day(1, 14)
     bom = out / "data" / "bom.csv"
-    bom.write_text(bom.read_text(encoding="utf-8").replace("battery pack,1,600", "battery pack,1,680"),
-                   encoding="utf-8", newline="\n")
+    bom_text = bom.read_text(encoding="utf-8")
+    old_row = "battery pack,1,600"
+    new_row = "battery pack,1,680"
+    if bom_text.count(old_row) != 1:
+        raise ValueError(f"expected single {old_row!r} entry in {bom}, found {bom_text.count(old_row)}")
+    bom.write_text(bom_text.replace(old_row, new_row, 1), encoding="utf-8", newline="\n")
     c.day(0.1, 15)
     d.propose("Battery 3.0 -> 3.3 kg to restore endurance margin", AGENT, change="battery_mass_kg 3.0 -> 3.3",
               rationale="With the bench-tested propeller efficiency R2 endurance is marginal (inside the 5 % "
@@ -160,15 +213,15 @@ def seed(out: Path) -> Path:
     c.day(1, 9)
     # the morning's news, not yet re-run: the dashboard shows it rippling through the graph
     d.set_parameter("propulsion_mass_kg", 2.14, BEN, note="weighed the production motor and ESC: 140 g over catalogue")
-    set_clock(None)
     return out
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=REPO / ".demo" / "delta_uav")
+    ap.add_argument("--force", action="store_true", help="allow wiping an existing non-temp destination directory")
     args = ap.parse_args()
-    out = seed(args.out.resolve())
+    out = seed(args.out, force=args.force)
     d = Datum(out)
     s = d.state()
     print(f"seeded {out}: {len(s.runs)} runs, {len(s.decisions)} decisions, {len(s.issues)} issues; "

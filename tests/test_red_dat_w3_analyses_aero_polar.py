@@ -5,7 +5,6 @@ buggy code and PASSES once the fix lands.
 """
 
 import json
-import math
 import os
 import subprocess
 import sys

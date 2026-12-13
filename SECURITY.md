@@ -14,7 +14,8 @@ reporting ("Report a vulnerability" on the Security tab of this repository). We 
   in `.datum/analyses.yaml`. Only run analyses inside repositories you trust, just as you would
   with a `Makefile` or CI script.
 - **Expression evaluation:** Requirement expressions (`src/datum/expr.py`) are parsed with Python's
-  `ast` module over a strict arithmetic allowlist (`+ - * / ** abs min max`); `eval` is never used.
+  `ast` module over a strict arithmetic allowlist (`+ - * / ** %`, unary `+ -`, and `abs min max sqrt`);
+  `eval` is never used.
 - **Read-only external database imports:** The `ot_gates` verification importer opens external
   SQLite databases strictly with URI `mode=ro` so it never modifies or creates WAL/SHM sidecars in
   neighbouring tools' databases.

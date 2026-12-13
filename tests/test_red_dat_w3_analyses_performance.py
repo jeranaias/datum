@@ -380,15 +380,6 @@ class TestAtomicRunFileWrite:
             or ".tmp" in source
             or "namedtemporaryfile" in source.lower()
         )
-        has_fsync = "fsync" in source or "flush" in source
-
-        # If the script writes directly to DATUM_RUN_FILE with "w" mode
-        # and has no atomic pattern, the bug is present
-        writes_directly = (
-            'open(os.environ.get("datum_run_file"' in source.lower()
-            or 'open(os.environ.get("datum_run_file"' in source.lower()
-        )
-
         # More robust check: look for the pattern of opening the run file
         # with "w" mode directly (the current buggy pattern)
         import re
