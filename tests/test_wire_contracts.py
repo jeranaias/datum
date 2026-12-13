@@ -30,7 +30,7 @@ def test_open_wire_contracts_roundtrip():
         producer_version="0.1.0",
         domain="build",
         analysis_name="assembly_gates",
-        actor=AgentActor(name="worker", model="qwen4-35b-a3b", verified_via="stdio_sandbox"),
+        actor=AgentActor(name="worker", model="test-model-v1", verified_via="stdio_sandbox"),
         measurement_basis="CALCULATED_EQUIVALENCE",
         evidence_grade="verified",
         result="pass",
@@ -61,7 +61,7 @@ def test_open_wire_contracts_roundtrip():
         ],
         "signoff": {
             "handoff_id": "hf_1",
-            "signer": PersonActor(name="Jesse Morgan", verified_via="proxy_header").model_dump(mode="json"),
+            "signer": PersonActor(name="A. Engineer", verified_via="proxy_header").model_dump(mode="json"),
             "role": "approver",
             "auth_context": "proxy_sso",
             "signed_at_utc": "2026-12-13T02:00:00Z",
