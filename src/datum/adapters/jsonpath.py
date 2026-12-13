@@ -7,18 +7,39 @@ from pathlib import Path
 from typing import Any
 
 _TOKEN = re.compile(r"([^.\[\]]+)|\[(-?\d+)\]")
+# Strict selector grammar (REM-DAT-0042): key tokens and ``[idx]`` segments,
+# with a ``.`` separator required before keys and never before ``[idx]``.
+_PATH = re.compile(r"(?:[^.\[\]]+|\[-?\d+\])(?:\.[^.\[\]]+|\[-?\d+\])*")
+
+
+def _missing(path: str, token: str) -> KeyError:
+    return KeyError(f"path {path!r}: no {token}")
 
 
 def dig(obj: Any, path: str) -> Any:
     if path in ("", "$"):
         return obj
-    path = path[2:] if path.startswith("$.") else path
+    if path.startswith("$."):
+        path = path[2:]
+    elif path.startswith("$"):
+        path = path[1:]
+    if not path or not _PATH.fullmatch(path):
+        raise _missing(path, path)
     for m in _TOKEN.finditer(path):
         key, idx = m.group(1), m.group(2)
-        try:
-            obj = obj[int(idx)] if idx is not None else obj[key]
-        except (KeyError, IndexError, TypeError):
-            raise KeyError(f"path {path!r}: no {key if idx is None else '[' + idx + ']'}") from None
+        token = key if idx is None else "[" + idx + "]"
+        if idx is not None:
+            if isinstance(obj, (str, bytes)):
+                raise _missing(path, token)
+            try:
+                obj = obj[int(idx)]
+            except (IndexError, KeyError, TypeError):
+                raise _missing(path, token) from None
+        else:
+            try:
+                obj = obj[key]
+            except (KeyError, TypeError):
+                raise _missing(path, token) from None
     return obj
 
 
