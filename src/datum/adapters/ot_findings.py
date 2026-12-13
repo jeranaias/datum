@@ -79,7 +79,7 @@ def _resolve_sources(store, source: str | list[str], analysis=None) -> list[tupl
                             rel = child.as_posix()
                         found[rel] = child
             elif p.is_file():
-                rel = (store.rel(p) if Path(s).is_absolute() else s) if store is not None else p.as_posix()
+                rel = store.rel(p) if store is not None else p.as_posix()
                 found[rel] = p
             else:
                 raise DatumError(f"ot_findings source not found: {raw}")
@@ -178,7 +178,11 @@ def _parse_files(sources: list[tuple[str, Path]], store, options: dict[str, Any]
         hashed[bom_rel] = sha256_file(bom_path)
 
     include_systemic = _as_bool(options.get("include_systemic", True), True)
-    max_failures = int(options.get("max_failures", 30))
+    try:
+        max_failures = int(options.get("max_failures", 30))
+    except (TypeError, ValueError):
+        raise DatumError(f"invalid max_failures: {options.get('max_failures')!r}")
+    max_failures = max(0, max_failures)
 
     rows: list[dict[str, Any]] = []
     for rel, path in sources:
@@ -194,6 +198,7 @@ def _parse_files(sources: list[tuple[str, Path]], store, options: dict[str, Any]
 
     item_crit_rows: list[dict[str, Any]] = []
     sys_crit_rows: list[dict[str, Any]] = []
+    unattributed_crit_rows: list[dict[str, Any]] = []
     major_cnt = 0
     minor_cnt = 0
 
@@ -206,10 +211,14 @@ def _parse_files(sources: list[tuple[str, Path]], store, options: dict[str, Any]
             if r["scope"] == "SYSTEMIC":
                 sys_crit_rows.append(r)
             else:
-                if bom_parts is None or bool(r["candidates"] & bom_parts):
+                if bom_parts is None:
+                    item_crit_rows.append(r)
+                elif not r["candidates"]:
+                    unattributed_crit_rows.append(r)
+                elif bool(r["candidates"] & bom_parts):
                     item_crit_rows.append(r)
 
-    issued_crit_rows = (sys_crit_rows if include_systemic else []) + item_crit_rows
+    issued_crit_rows = (sys_crit_rows if include_systemic else []) + item_crit_rows + unattributed_crit_rows
     failures: list[dict[str, Any]] = []
     for r in issued_crit_rows[:max_failures]:
         cat = f" {r['category']}" if r["category"] else ""
@@ -228,13 +237,15 @@ def _parse_files(sources: list[tuple[str, Path]], store, options: dict[str, Any]
         "ot_findings_issued_critical": len(issued_crit_rows),
         "ot_findings_item_critical": len(item_crit_rows),
         "ot_findings_systemic_critical": len(sys_crit_rows),
+        "ot_findings_unattributed_critical": len(unattributed_crit_rows),
         "ot_findings_major": major_cnt,
         "ot_findings_minor": minor_cnt,
         "ot_findings_total": len(rows),
     }
+    issued_sys = len(sys_crit_rows) if include_systemic else 0
     notes = (
         f"ot_findings ({len(sources)} CSVs): {len(rows)} total, "
-        f"{len(issued_crit_rows)} issued critical ({len(item_crit_rows)} item + {len(sys_crit_rows)} systemic), "
+        f"{len(issued_crit_rows)} issued critical ({len(item_crit_rows)} item + {issued_sys} systemic), "
         f"{major_cnt} major, {minor_cnt} minor"
     )
     return outputs, failures, hashed, notes
@@ -266,9 +277,9 @@ def import_data(store, source: str | list[str], mapping: dict[str, str], options
     return ImportedPayload(outputs=outputs, files=hashed, failures=failures, notes=notes)
 
 
-def read(path: str | Path, selector: str, **options: Any) -> Any:
-    sources = _resolve_sources(None, str(path), None)
-    metrics, _, _, _ = _parse_files(sources, None, options)
+def read(path: str | Path, selector: str, store=None, **options: Any) -> Any:
+    sources = _resolve_sources(store, str(path), None)
+    metrics, _, _, _ = _parse_files(sources, store, options)
     if selector not in metrics:
         raise KeyError(f"ot_findings metric {selector!r} not found (have: {', '.join(sorted(metrics))})")
     return metrics[selector]
