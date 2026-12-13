@@ -9,7 +9,8 @@
   "metrics": {
     "sim_ixz_full_kgm2": -0.185,
     "sim_ge_kge_1b": 1.001,
-    "sim_ge_phi_td": 0.88
+    "sim_ge_phi_td": 0.88,
+    "sim_aero_mono_per_deg": 0.072
   },
   "n_fail": 0,
   "passed": true

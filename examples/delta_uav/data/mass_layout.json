@@ -1,5 +1,8 @@
 {
   "about": "Fictional mass layout. x is metres aft of the wing apex.",
+  "provenance": "synthetic-demo",
+  "units": {"mass": "kg", "length": "m"},
+  "frame": "x_aft_apex",
   "x_m": {"payload": 0.45, "battery": 0.50, "airframe": 0.70, "propulsion": 1.05},
   "fixed_items": {"avionics": {"mass_kg": 1.0, "x_m": 0.30}}
 }

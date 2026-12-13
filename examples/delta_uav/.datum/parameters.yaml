@@ -6,7 +6,7 @@
 - {id: propulsion_mass_kg, name: Motor ESC and propeller mass, unit: kg, value: 2.0, tolerance: {abs: 0.01}}
 - {id: wing_area_m2, name: Reference wing area, unit: m2, value: 1.5, tolerance: {rel: 0.005}}
 - {id: span_m, name: Wing span, unit: m, value: 2.0, tolerance: {abs: 0.005}}
-- {id: battery_wh_per_kg, name: Battery specific energy, unit: Wh/kg, value: 150, tolerance: {rel: 0.01}}
+- {id: battery_wh_per_kg, name: Battery specific energy, unit: Wh/kg, value: 150.0, tolerance: {rel: 0.01}}
 - {id: prop_efficiency, name: Propulsive efficiency, unit: '-', value: 0.6, tolerance: {abs: 0.005}}
 - {id: mtow_kg, name: Take-off mass, unit: kg, owner: mass_rollup, tolerance: {abs: 0.02}}
 - {id: cg_x_m, name: CG position aft of apex, unit: m, owner: mass_rollup, tolerance: {abs: 0.002}}

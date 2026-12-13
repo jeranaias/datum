@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,18 +7,19 @@ name = "datum"
 version = "0.1.0"
 description = "Keep a hardware design honest while it changes: parameters, run provenance, staleness, requirements and decisions."
 readme = "README.md"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.11"
 dependencies = [
-  "pydantic>=2.5",
-  "typer>=0.12",
-  "pyyaml>=6",
+  "pydantic>=2.5,<3",
+  "typer>=0.12,<1",
+  "pyyaml>=6,<7",
 ]
 
 [project.optional-dependencies]
-excel = ["openpyxl>=3.1"]
-web = ["fastapi>=0.115", "uvicorn>=0.30", "opentelemetry-api<1.46"]
-dev = ["pytest>=8", "openpyxl>=3.1", "fastapi>=0.115", "uvicorn>=0.30", "httpx>=0.27", "opentelemetry-api<1.46"]
+excel = ["openpyxl>=3.1,<4"]
+web = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "opentelemetry-api<1.46", "openpyxl>=3.1,<4"]
+dev = ["pytest>=8,<10", "openpyxl>=3.1,<4", "fastapi>=0.115,<1", "uvicorn>=0.30,<1", "httpx>=0.27,<1", "opentelemetry-api<1.46"]
 
 [project.urls]
 Homepage = "https://github.com/jeranaias/datum"
@@ -30,11 +31,16 @@ datum = "datum.cli:app"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["datum*"]
+namespaces = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
-filterwarnings = ["ignore::DeprecationWarning:fastapi.testclient", "ignore:Using `httpx`"]
+filterwarnings = [
+  "error",
+  "ignore:Using `httpx` with `starlette\\.testclient` is deprecated:UserWarning:fastapi\\.testclient",
+]
 
 [tool.ruff]
 line-length = 120
@@ -43,4 +49,18 @@ extend-exclude = [".demo", ".venv", "web/node_modules", "web/dist"]
 
 [tool.ruff.lint]
 # Pin the active rule set explicitly so minor ruff upgrades cannot silently enable new defaults.
-select = ["E4", "E7", "E9", "F"]
+select = ["E4", "E7", "E9", "F", "B", "S"]
+# FastAPI Depends() and Typer Option()/Argument() intentionally pass calls as parameter defaults.
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+# Pre-existing verified baseline patterns in modules outside config hardening scope:
+"src/datum/service.py" = ["S101", "S603"]
+"src/datum/cli.py" = ["B905"]
+"src/datum/engine.py" = ["B905"]
+"src/datum/api/views.py" = ["B007"]
+"src/datum/adapters/ot_gates.py" = ["S608"]
+"src/datum/wire_contracts.py" = ["S105", "S108"]
+"examples/delta_uav/demo.py" = ["S603"]
+"web/scripts/export_demo_data.py" = ["S101"]
