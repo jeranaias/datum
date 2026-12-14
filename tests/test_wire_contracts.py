@@ -112,7 +112,7 @@ def test_open_wire_contracts_roundtrip():
     with pytest.raises(ValidationError):
         EvidenceEnvelopeV1(
             envelope_id="bad",
-            producer_system="physics_vv",
+            producer_system="x-example-sim",
             producer_version="0.1",
             domain="build",
             analysis_name="surrogate",
