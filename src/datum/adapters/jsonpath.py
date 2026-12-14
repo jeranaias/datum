@@ -21,7 +21,9 @@ def dig(obj: Any, path: str) -> Any:
         return obj
     if path.startswith("$."):
         path = path[2:]
-    elif path.startswith("$"):
+    elif path.startswith("$["):
+        # Root marker before an index. A bare leading ``$`` is part of the key
+        # (``$schema``, ``$ref``) and must not be stripped.
         path = path[1:]
     if not path or not _PATH.fullmatch(path):
         raise _missing(path, path)
