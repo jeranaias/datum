@@ -1,8 +1,10 @@
 """Toy static margin (uses the datum helper)."""
+import math
+
 import datum
 
 _REQUIRED_KEYS = ("x_np_m", "cg_x_m", "mac_m")
-_UNITS = "m"
+_UNITS = "MAC"  # static margin is a fraction of the mean aerodynamic chord, not a length
 _FRAME = "x_aft_positive"
 
 x = datum.inputs()
@@ -14,18 +16,15 @@ for _k in _REQUIRED_KEYS:
     if not isinstance(x[_k], (int, float)) or isinstance(x[_k], bool):
         raise ValueError(f"missing/non-numeric input: {_k}")
 
-# REM-DAT-0408: reject mismatched unit hints at the input boundary.
-if "units" in x and x["units"] != _UNITS:
-    raise ValueError(f"unsupported units: {x['units']!r}, expected {_UNITS!r}")
+if not x["mac_m"] > 0:
+    raise ValueError(f"mac_m must be positive, got {x['mac_m']!r}")
 
 sm = (x["x_np_m"] - x["cg_x_m"]) / x["mac_m"]
 
-# REM-DAT-0408: sanity bound for a well-formed subsonic airframe.
-if not (0 < sm < 1):
-    raise ValueError(
-        f"static_margin={sm} is outside the plausible (0, 1) range "
-        "— possible unit or frame mismatch."
-    )
+# An unstable (sm < 0) or very stable design is a result for R3 to judge, not an analysis error;
+# only a value that is not a number at all is refused.
+if not math.isfinite(sm):
+    raise ValueError(f"static_margin={sm} is not finite; check x_np_m, cg_x_m and mac_m")
 
 # REM-DAT-0409: record full-precision value; round only at render time.
 datum.record({

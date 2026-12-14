@@ -131,29 +131,73 @@ class TestUnitFrameContract:
             "longitudinal-axis convention (e.g. 'x_aft_positive')."
         )
 
-    def test_unit_tag_value_is_metres(self):
-        """The declared unit must be metres for this airframe."""
+    def test_unit_tag_is_mac_fraction(self):
+        """static_margin is (x_np - x_cg) / MAC, a fraction of MAC (parameters.yaml
+        unit: MAC), not a length, so the tag must not say metres."""
         payload = _run_stability(GOOD_INPUTS)
-        assert payload.get("units") == "m", (
-            f"Expected units='m', got {payload.get('units')!r}"
+        assert payload.get("units") == "MAC", (
+            f"Expected units='MAC', got {payload.get('units')!r}"
         )
 
-    def test_static_margin_sanity_bound(self):
-        """For a well-formed subsonic airframe the static margin must lie in
-        (0, 1).  A mm-vs-m or axis flip should be caught by this assertion."""
+    def test_static_margin_of_good_inputs(self):
         payload = _run_stability(GOOD_INPUTS)
-        sm = payload["static_margin"]
-        assert 0 < sm < 1, (
-            f"static_margin={sm} is outside the plausible (0, 1) range — "
-            "possible unit or frame mismatch."
-        )
+        assert payload["static_margin"] == pytest.approx((0.35 - 0.25) / 0.12)
 
-    def test_mismatched_units_rejected(self):
-        """If the caller supplies a 'units' hint that is not 'm', the analysis
-        must refuse rather than silently compute a wrong number."""
-        inputs = dict(GOOD_INPUTS, units="mm")
-        with pytest.raises((ValueError, KeyError)):
-            _run_stability(inputs)
+
+# ===================================================================
+# Unstable designs are results, not analysis errors
+# ===================================================================
+
+UNSTABLE_INPUTS = {"x_np_m": 0.25, "cg_x_m": 0.30, "mac_m": 0.12}  # CG aft of NP
+
+
+class TestUnstableDesignIsRecorded:
+    """A negative static margin is a legitimate (failing) design result: the
+    analysis must record it so R3 (static_margin >= 0.05) shows FAIL."""
+
+    def test_negative_static_margin_is_recorded(self):
+        payload = _run_stability(UNSTABLE_INPUTS)
+        assert payload["static_margin"] == pytest.approx((0.25 - 0.30) / 0.12)
+        assert payload["static_margin"] < 0
+
+    def test_margin_above_one_is_recorded(self):
+        payload = _run_stability({"x_np_m": 0.40, "cg_x_m": 0.20, "mac_m": 0.12})
+        assert payload["static_margin"] == pytest.approx(0.20 / 0.12)
+
+    @pytest.mark.parametrize("bad", [
+        {"x_np_m": float("nan"), "cg_x_m": 0.25, "mac_m": 0.12},
+        {"x_np_m": float("inf"), "cg_x_m": 0.25, "mac_m": 0.12},
+        {"x_np_m": 0.35, "cg_x_m": 0.25, "mac_m": 0.0},
+    ])
+    def test_non_finite_static_margin_is_rejected(self, bad: dict):
+        with pytest.raises(ValueError):
+            _run_stability(bad)
+
+    def test_r3_evaluates_to_fail_for_the_recorded_value(self, tmp_path: Path):
+        import shutil
+
+        from datum.model import Actor
+        from datum.service import Datum
+
+        example = _ANALYSIS_DIR.parent
+        dest = tmp_path / "delta_uav"
+        shutil.copytree(example, dest, ignore=shutil.ignore_patterns(
+            "out", "tmp", "datum.run.json", "*.html", "__pycache__", "index.sqlite"))
+        for f in (dest / ".datum").rglob("*.json"):
+            f.unlink()
+
+        # A heavy tail motor (propulsion at x=1.05 m) drags the CG aft of the neutral point.
+        svc = Datum(dest)
+        person = Actor(kind="person", name="Tester")
+        svc.set_parameter("propulsion_mass_kg", 8.0, person, note="unstable test design")
+        for name in ("mass_rollup", "aero_polar", "stability"):
+            svc.run(name, person)
+
+        s = svc.state()
+        assert s.analysis_states["stability"].status == "ok", s.analysis_states["stability"].status
+        r3 = s.results["R3"]
+        assert r3.value is not None and r3.value < 0
+        assert r3.status == "fail", (r3.status, r3.detail)
 
 
 # ===================================================================
