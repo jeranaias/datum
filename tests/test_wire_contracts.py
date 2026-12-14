@@ -23,6 +23,37 @@ from datum.wire_contracts import (
 FAKE_SHA = "b" * 64
 
 
+def _failure_envelope(result: str, severity: str) -> EvidenceEnvelopeV1:
+    return EvidenceEnvelopeV1(
+        envelope_id="env_sev",
+        producer_system="opentraveler",
+        producer_version="0.1.0",
+        domain="build",
+        analysis_name="assembly_gates",
+        actor=AgentActor(name="worker", model="test-model-v1", verified_via="stdio_sandbox"),
+        measurement_basis="CALCULATED_EQUIVALENCE",
+        evidence_grade="verified",
+        result=result,
+        n_fail=1,
+        metrics={},
+        failures=[EnvelopeFailure(code="gate_1", severity=severity, detail="gate out of band")],
+        artifacts=[
+            ArtifactDigest(rel_path="out/report.json", sha256=FAKE_SHA, size_bytes=1, role="report", exists_verified=True)
+        ],
+        sqlite_sidecar_policy="not_applicable",
+        timestamp_utc="2026-12-13T02:00:00Z",
+    )
+
+
+def test_envelope_failure_severity_gates_result():
+    assert _failure_envelope("marginal", "minor").failures[0].severity == "minor"
+    assert _failure_envelope("fail", "critical").result == "fail"
+    with pytest.raises(ValidationError, match="critical or major failures require result='fail'"):
+        _failure_envelope("marginal", "major")
+    with pytest.raises(ValidationError, match="non-empty failures"):
+        _failure_envelope("pass", "minor")
+
+
 def test_open_wire_contracts_roundtrip():
     env = EvidenceEnvelopeV1(
         envelope_id="env_1",
