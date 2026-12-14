@@ -132,7 +132,9 @@ def _normalize_row(row: dict[str, Any]) -> dict[str, Any]:
         sev = "critical"
     elif sev_raw in _MAJOR_SEVS or "maj" in sev_raw:
         sev = "major"
-    elif sev_raw in _MINOR_SEVS:
+    elif not sev_raw or sev_raw in _MINOR_SEVS:
+        # A blank cell or a CSV without a severity column defaults to minor (original behaviour);
+        # only a non-blank value nobody recognises is refused.
         sev = "minor"
     else:
         raise DatumError(f"unrecognized finding severity {sev_raw!r} for finding {fid!r}")

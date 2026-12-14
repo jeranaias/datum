@@ -1,7 +1,6 @@
 """Tests for open-core plugin entry-point discovery, wire contract I/O bridges, CLI hooks, and AST firewall."""
 from __future__ import annotations
 
-import ast
 import importlib.metadata as importlib_metadata
 import json
 import os
@@ -773,42 +772,24 @@ def test_cli_plugins_and_contract_commands(monkeypatch: pytest.MonkeyPatch, tmp_
 
 # --------------------------------------------------------------------------- 5. AST Open-Core Firewall
 def test_ast_open_core_firewall_forbids_proprietary_imports():
-    """Verify via Python AST that open-core ``src/datum`` never imports or references proprietary packages."""
-    forbidden_import_prefixes = (
-        "thornveil",
-        "lanchester",
-        "quotepro",
-        "alembic",
-        "linetwin",
-        "physics_vv",
-        "datum_cev",
-        "qa_cell",
-        "opentraveler_pro",
-    )
-    forbidden_text_prefixes = ("thornveil", "lanchester", "quotepro", "alembic_pro", "opentraveler_pro")
+    """The open core (src, docs incl. the published JSON Schemas, examples, web/site sources) never
+    imports or mentions a proprietary system: every forbidden name, as an import and as plain text."""
+    from test_open_core_firewall import FORBIDDEN, _scanned_files, import_violations, text_violations
+
+    assert set(FORBIDDEN) == {
+        "thornveil", "quotepro", "datum_cev", "linetwin", "physics_vv", "qa_cell", "alembic", "lanchester",
+    }
+    scanned = _scanned_files()
+    rels = {p.relative_to(SRC_DATUM_DIR.parents[1]).as_posix() for p in scanned}
+    assert {"src/datum/wire_contracts.py", "docs/contracts/EvidenceEnvelopeV1.json", "docs/contracts/ManufacturingHandoffV1.json"} <= rels
+    # Plugin modules added by this change are in scope too.
+    assert {"src/datum/plugins.py", "src/datum/envelope_io.py"} <= rels
+
     violations: list[str] = []
-
-    for py_file in sorted(SRC_DATUM_DIR.rglob("*.py")):
-        rel = py_file.relative_to(SRC_DATUM_DIR).as_posix()
-        source = py_file.read_text(encoding="utf-8")
-        for lineno, line in enumerate(source.splitlines(), start=1):
-            low_line = line.lower()
-            if any(p in low_line for p in forbidden_text_prefixes):
-                violations.append(f"{rel}:{lineno}: source text references proprietary token")
-        tree = ast.parse(source, filename=rel)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    low = alias.name.lower()
-                    if any(low == p or low.startswith(f"{p}.") or low.startswith(f"{p}_") for p in forbidden_import_prefixes):
-                        violations.append(f"{rel}:{node.lineno}: import {alias.name}")
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                low = node.module.lower()
-                if any(low == p or low.startswith(f"{p}.") or low.startswith(f"{p}_") for p in forbidden_import_prefixes):
-                    violations.append(f"{rel}:{node.lineno}: from {node.module} import ...")
-            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                low = node.value.lower()
-                if any(p in low for p in forbidden_text_prefixes):
-                    violations.append(f"{rel}:{node.lineno}: string constant references proprietary token")
-
-    assert violations == [], f"Open-core firewall violations in src/datum: {violations}"
+    for path in scanned:
+        rel = path.relative_to(SRC_DATUM_DIR.parents[1]).as_posix()
+        text = path.read_text(encoding="utf-8", errors="replace")
+        violations += [f"{rel}:{v}" for v in text_violations(text)]
+        if path.suffix == ".py":
+            violations += [f"{rel}:{v}" for v in import_violations(text, rel)]
+    assert violations == [], "Open-core firewall violations:\n" + "\n".join(violations)

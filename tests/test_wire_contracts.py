@@ -112,7 +112,7 @@ def test_open_wire_contracts_roundtrip():
     with pytest.raises(ValidationError):
         EvidenceEnvelopeV1(
             envelope_id="bad",
-            producer_system="physics_vv",
+            producer_system="x-example-sim",
             producer_version="0.1",
             domain="build",
             analysis_name="surrogate",
@@ -131,7 +131,7 @@ def test_open_wire_contracts_roundtrip():
 
     fail_env = EvidenceEnvelopeV1(
         envelope_id="env_fail_1",
-        producer_system="alembic_qa_cell",
+        producer_system="x-example-qa",
         producer_version="1.0.0",
         domain="drawings",
         analysis_name="drawing_qa",
@@ -162,7 +162,7 @@ def test_open_wire_contracts_roundtrip():
     with pytest.raises(ValidationError):
         EvidenceEnvelopeV1(
             envelope_id="bad_pre",
-            producer_system="physics_vv",
+            producer_system="x-example-sim",
             producer_version="0.1",
             domain="model",
             analysis_name="surrogate_pre_screen",

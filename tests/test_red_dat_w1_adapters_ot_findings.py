@@ -62,3 +62,29 @@ def test_unrecognized_severity_raises_datum_error(tmp_path: Path) -> None:
     )
     with pytest.raises(DatumError, match="unrecognized finding severity"):
         import_payload("ot_findings", st, "findings.csv")
+
+
+@pytest.mark.parametrize("cell", ["", "   "])
+def test_blank_severity_cell_defaults_to_minor(tmp_path: Path, cell: str) -> None:
+    st = _store(tmp_path)
+    (tmp_path / "findings.csv").write_text(
+        "finding_id,item_id,severity,what_is_wrong\n"
+        f"F-1,P-1,{cell},no severity given\n",
+        encoding="utf-8",
+    )
+    payload = import_payload("ot_findings", st, "findings.csv")
+    assert payload.outputs["ot_findings_minor"] == 1
+    assert payload.outputs["ot_findings_issued_critical"] == 0
+
+
+def test_missing_severity_column_defaults_to_minor(tmp_path: Path) -> None:
+    st = _store(tmp_path)
+    (tmp_path / "findings.csv").write_text(
+        "finding_id,item_id,what_is_wrong\n"
+        "F-1,P-1,no severity column\n"
+        "F-2,P-2,also none\n",
+        encoding="utf-8",
+    )
+    payload = import_payload("ot_findings", st, "findings.csv")
+    assert payload.outputs["ot_findings_minor"] == 2
+    assert payload.outputs["ot_findings_issued_critical"] == 0

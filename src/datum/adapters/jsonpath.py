@@ -14,7 +14,8 @@ _ALLOWED_OPTIONS = frozenset({"max_bytes"})
 
 
 def _parse_tokens(orig: str) -> list[tuple[str, Any]]:
-    p = orig[1:] if orig.startswith("$") else orig
+    # Strip only a JSONPath root marker ("$", "$.", "$["); "$schema" / "$ref" are ordinary keys.
+    p = orig[1:] if orig == "$" or orig.startswith(("$.", "$[")) else orig
     if not p:
         return []
     tokens: list[tuple[str, Any]] = []

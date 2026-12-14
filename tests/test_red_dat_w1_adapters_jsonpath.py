@@ -220,3 +220,42 @@ class TestValidSelectorsStillWork:
     def test_deeply_nested_negative(self):
         data = {"a": [{"b": [{"c": 99}]}]}
         assert dig(data, "a[0].b[-1].c") == 99
+
+
+# ---------------------------------------------------------------------------
+# Only a JSONPath root marker is stripped; keys that start with ``$`` resolve
+# ---------------------------------------------------------------------------
+
+_DOLLAR_DOC = {
+    "$schema": "https://example.invalid/schema.json",
+    "$ref": "#/defs/x",
+    "schema": "WRONG-schema",
+    "ref": "WRONG-ref",
+    "a": {"b": 7, "$id": "inner"},
+}
+
+
+@pytest.mark.parametrize("selector, expected", [
+    ("$schema", "https://example.invalid/schema.json"),
+    ("$ref", "#/defs/x"),
+    ("$.$schema", "https://example.invalid/schema.json"),
+    ("a.$id", "inner"),
+    ("$.a.b", 7),
+    ("a.b", 7),
+])
+def test_dollar_prefixed_keys_and_root_marker(selector, expected):
+    assert dig(_DOLLAR_DOC, selector) == expected
+
+
+def test_root_marker_with_index():
+    assert dig([10, 20], "$[0]") == 10
+    assert dig([10, 20], "$[-1]") == 20
+
+
+def test_bare_root_marker_returns_whole_document():
+    assert dig(_DOLLAR_DOC, "$") is _DOLLAR_DOC
+
+
+def test_dollar_key_absent_is_not_rewritten_to_plain_key():
+    with pytest.raises(KeyError):
+        dig({"schema": 1}, "$schema")
