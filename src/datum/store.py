@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import time
 import uuid
 from pathlib import Path
 from typing import Iterable, TypeVar
@@ -154,8 +155,21 @@ class Store:
     def _write_text(self, f: Path, text: str) -> None:
         f.parent.mkdir(parents=True, exist_ok=True)
         tmp = f.with_name(f"{f.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
-        tmp.write_text(text, encoding="utf-8", newline="\n")
-        os.replace(tmp, f)
+        try:
+            tmp.write_text(text, encoding="utf-8", newline="\n")
+            # On Windows, os.replace onto a file another writer is replacing or reading at the same
+            # moment fails with a sharing violation (PermissionError). It clears within milliseconds,
+            # so retry briefly instead of failing the write.
+            for attempt in range(50):
+                try:
+                    os.replace(tmp, f)
+                    break
+                except PermissionError:
+                    if os.name != "nt" or attempt == 49:
+                        raise
+                    time.sleep(0.01)
+        finally:
+            tmp.unlink(missing_ok=True)
 
     def _write_json(self, f: Path, model: BaseModel) -> None:
         self._write_text(f, json.dumps(model.model_dump(mode="json", exclude_none=True), indent=2) + "\n")
