@@ -142,7 +142,11 @@ class ThresholdBody(BaseModel):
     note: str = ""
 
 
-MAX_UPLOAD = 25 * 1024 * 1024
+MAX_UPLOAD = 25 * 1024 * 1024  # decoded bytes; read at request time so tests can lower it
+
+
+def _upload_limit_text(limit: int) -> str:
+    return f"{limit // (1024 * 1024)} MiB" if limit % (1024 * 1024) == 0 else f"{limit} bytes"
 _LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 
 
@@ -379,16 +383,21 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
     def record_result(name: str, body: RecordBody, a: Actor = Depends(who)):
         data = None
         if body.file_b64:
-            if len(body.file_b64) > MAX_UPLOAD:
-                raise HTTPException(413, "result file is larger than 25 MB; record it with `datum record` instead")
+            limit = MAX_UPLOAD
+            too_big = (f"result file is larger than {_upload_limit_text(limit)}; "
+                       "record it with `datum record` instead")
+            # validate=True rejects whitespace, so a file of `limit` bytes encodes to at most this many chars;
+            # anything longer is refused before decoding, and the decoded check below makes the cap exact.
+            if len(body.file_b64) > -(-limit // 3) * 4:
+                raise HTTPException(413, too_big)
             import base64
             import binascii
             try:
                 data = base64.b64decode(body.file_b64, validate=True)
             except (binascii.Error, ValueError):
                 raise HTTPException(422, "file_b64 is not valid base64") from None
-            if len(data) > MAX_UPLOAD:
-                raise HTTPException(413, "result file is larger than 25 MB; record it with `datum record` instead")
+            if len(data) > limit:
+                raise HTTPException(413, too_big)
         with _store_lock(svc.store.dir):
             res = svc.record_result(name, a, body.outputs, used_current_inputs=body.used_current_inputs,
                                     inputs=body.inputs, notes=body.notes, file_name=body.file_name, file_bytes=data)

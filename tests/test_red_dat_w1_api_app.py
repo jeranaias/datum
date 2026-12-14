@@ -137,17 +137,23 @@ class TestDefaultLoopbackBackwardsCompat:
 class TestBase64SizePreCheck:
     """The record endpoint must reject oversized base64 payloads before decoding."""
 
-    def test_oversized_base64_rejected_before_decode(self, project: Path) -> None:
-        """A base64 string whose encoded length exceeds MAX_UPLOAD must be rejected
-        with 413 without attempting base64.b64decode (which would allocate the
-        full decoded buffer in memory)."""
-        app = create_app(project, web_dist=False)
-        client = TestClient(app)
-        # MAX_UPLOAD is 25 * 1024 * 1024 = 26_214_400 bytes.
-        # A base64 string of that many 'A' characters decodes to ~19.6 MB of
-        # zeros.  We send a string whose *encoded* length exceeds MAX_UPLOAD so
-        # the pre-check must fire before any decode attempt.
-        oversized = "A" * (26 * 1024 * 1024)  # 26 MiB of base64 chars
+    def test_oversized_base64_rejected_before_decode(self, project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A base64 string longer than the encoding of a MAX_UPLOAD-byte file
+        (ceil(MAX_UPLOAD / 3) * 4 chars) must be rejected with 413 without
+        calling base64.b64decode, which would allocate the decoded buffer."""
+        import base64
+
+        import datum.api.app as app_mod
+
+        limit = 1000
+        monkeypatch.setattr(app_mod, "MAX_UPLOAD", limit)
+
+        def _no_decode(*_a, **_k):
+            raise AssertionError("b64decode must not run for an oversized payload")
+
+        monkeypatch.setattr(base64, "b64decode", _no_decode)
+        client = TestClient(create_app(project, web_dist=False))
+        oversized = "A" * (-(-limit // 3) * 4 + 4)  # one quantum past the largest legal encoding
         resp = client.post(
             "/api/analyses/mass_rollup/record",
             json={
@@ -157,6 +163,7 @@ class TestBase64SizePreCheck:
             headers={"X-Datum-Actor": "person:tester"},
         )
         assert resp.status_code == 413, (
-            f"Oversized base64 payload (encoded length {len(oversized)} > MAX_UPLOAD) "
+            f"Oversized base64 payload (encoded length {len(oversized)}) "
             f"must be rejected with 413 before decoding; got {resp.status_code}"
         )
+        assert f"{limit} bytes" in resp.json()["detail"]
