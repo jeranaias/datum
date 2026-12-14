@@ -117,14 +117,16 @@ def _resolve_destinations(dn, wb, path: Path, selector: str):
                 f"{path}: cannot resolve {selector!r} at "
                 f"{sheet}!{ref}: {exc}"
             ) from exc
+        # In read_only mode a blank cell inside a range is an EmptyCell, which has no
+        # coordinate; it also cannot hold a formula, so a None coordinate is safe.
         if not isinstance(cells, tuple):
-            refs.append((sheet, cells.coordinate, cells.value))
+            refs.append((sheet, getattr(cells, "coordinate", None), cells.value))
             continue
         for r in cells:
             if isinstance(r, tuple):
-                refs.extend((sheet, c.coordinate, c.value) for c in r)
+                refs.extend((sheet, getattr(c, "coordinate", None), c.value) for c in r)
             else:
-                refs.append((sheet, r.coordinate, r.value))
+                refs.append((sheet, getattr(r, "coordinate", None), r.value))
     return refs
 
 
@@ -179,7 +181,7 @@ def read(path: str | Path, selector: str, **kwargs: Any) -> Any:
             )
             try:
                 for sheet, coord, val in refs:
-                    if val is not None:
+                    if val is not None or coord is None:
                         continue
                     f_cell = wb_formulas[sheet][coord]
                     f_val = getattr(f_cell, "value", None)
