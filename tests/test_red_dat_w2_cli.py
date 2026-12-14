@@ -100,19 +100,11 @@ class TestParseValueCoercion:
         assert isinstance(result, str), f"expected str, got {type(result).__name__}: {result!r}"
         assert result == "2026-03-01"
 
-    def test_trailing_zero_float_preserved(self):
-        """'1.10' must not silently become 1.1 (loss of trailing zero)."""
+    def test_trailing_zero_float_parses_to_the_same_number(self):
+        """'1.10' is a number: it parses to the float 1.1 (numerically exact), not a string or a bool."""
         result = _parse_value("1.10")
-        # The string representation should preserve the user's intent
-        assert isinstance(result, str) or repr(result) == repr(1.10)
-        # If it is a float, 1.10 == 1.1 is fine numerically, but the
-        # original text must be recoverable or the value must be a string
-        if isinstance(result, float):
-            # At minimum, the value should round-trip to the same text
-            assert f"{result}" == "1.1"  # documents the lossy coercion
-            # The fix should either keep it as string or warn
-            pytest.skip("float coercion is lossy but numerically equal; "
-                        "fix may choose to keep as string")
+        assert isinstance(result, float) and not isinstance(result, bool)
+        assert result == 1.1
 
     def test_plain_integer_still_works(self):
         """Plain integers like '42' should still parse as int."""
@@ -194,23 +186,21 @@ class TestSetEchoesVariantValue:
         params["payload_mass_kg"] = p
         store.save_parameters(params)
 
-        # Now invoke `datum set payload_mass_kg 3.5` under the heavy variant
+        # Now invoke `datum set payload_mass_kg 4.25` under the heavy variant
         result = runner.invoke(
             app,
             ["-C", str(tmp_project), "--actor", "person:tester",
-             "set", "payload_mass_kg", "3.5"],
+             "set", "payload_mass_kg", "4.25"],
         )
-
-        if result.exit_code != 0:
-            # If set fails for other reasons, skip
-            pytest.skip(f"set command failed (exit {result.exit_code}): {result.output}")
+        assert result.exit_code == 0, f"set failed (exit {result.exit_code}): {result.output}"
 
         output = result.output
-        # The output should reflect the variant value (3.5), not the base (2.0)
-        # After setting to 3.5 under variant "heavy", the echo should show 3.5
-        assert "3.5" in output, (
-            f"Expected variant value 3.5 in output, got: {output!r}"
-        )
+        # The echo must show the new variant value (4.25), not the base value (2.0)
+        assert "4.25" in output, f"Expected variant value 4.25 in output, got: {output!r}"
+        assert "2.0" not in output and "2 kg" not in output, f"base value echoed: {output!r}"
+        stored = Datum(tmp_project).store.load_parameters()["payload_mass_kg"]
+        assert stored.variant_values["heavy"] == 4.25
+        assert stored.value == 2.0  # the base value is untouched by a variant set
 
 
 # ---------------------------------------------------------------------------
