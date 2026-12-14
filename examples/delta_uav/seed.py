@@ -20,6 +20,7 @@ import argparse
 import datetime as dt
 import importlib.util
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -77,10 +78,33 @@ def _unique_match(items: list[dict], key: str, value: object, *, label: str) -> 
     return matches[0]
 
 
+SEED_MARKER = ".datum-seed-output"  # written into every seed output so a re-run knows it may wipe it
+
+
+def _key(p: Path) -> str:
+    return os.path.normcase(os.path.realpath(p))
+
+
+def _protected_reason(resolved: Path) -> str | None:
+    """Why ``resolved`` must never be wiped, even with --force (None when it may be)."""
+    target = _key(resolved)
+    for label, keep in (("the system temp directory", Path(tempfile.gettempdir())), ("your home directory", Path.home()),
+                        ("the datum repository", REPO), ("the example source", HERE)):
+        k = _key(keep)
+        try:
+            covers = os.path.commonpath([target, k]) == target  # the path itself or one of its ancestors
+        except ValueError:  # different drives
+            covers = False
+        if covers:
+            return f"{label} ({keep})" if target == k else f"an ancestor of {label} ({keep})"
+    return None
+
+
 def _is_safe_auto_clean_target(resolved: Path) -> bool:
-    tmp_root = Path(tempfile.gettempdir()).resolve()
-    demo_root = (REPO / ".demo").resolve()
-    return resolved.is_relative_to(tmp_root) or resolved.is_relative_to(demo_root)
+    """Only an empty directory or one an earlier seed.py run marked as its own output is wiped without --force."""
+    if _protected_reason(resolved) is not None or not resolved.is_dir():
+        return False
+    return (resolved / SEED_MARKER).is_file() or not any(resolved.iterdir())
 
 
 def seed(out: Path, *, force: bool = False) -> Path:
@@ -89,14 +113,23 @@ def seed(out: Path, *, force: bool = False) -> Path:
     resolved_out = out.resolve()
     if resolved_out == Path(resolved_out.anchor):
         raise ValueError(f"refusing filesystem root seed destination: {resolved_out}")
+    reason = _protected_reason(resolved_out)
+    if reason is not None:
+        raise ValueError(f"refusing seed destination {resolved_out}: it is {reason}; pick a subdirectory")
     if resolved_out.exists():
+        if not resolved_out.is_dir():
+            raise ValueError(f"refusing seed destination that is not a directory: {resolved_out}")
         if not force and not _is_safe_auto_clean_target(resolved_out):
             raise ValueError(
-                f"refusing to overwrite existing directory outside temp/.demo without force=True: {resolved_out}"
+                f"refusing to overwrite {resolved_out}: it is not empty and has no {SEED_MARKER} marker from an "
+                "earlier seed run; pass --force (force=True) to wipe it"
             )
         shutil.rmtree(resolved_out)
     shutil.copytree(HERE, resolved_out, ignore=shutil.ignore_patterns("out", "tmp", "datum.run.json", "*.html",
-                                                                     "__pycache__", "index.sqlite", "demo.py", "seed.py"))
+                                                                     "__pycache__", "index.sqlite", "demo.py", "seed.py",
+                                                                     SEED_MARKER))
+    (resolved_out / SEED_MARKER).write_text("written by examples/delta_uav/seed.py; safe to re-seed over\n",
+                                            encoding="utf-8")
     for f in (resolved_out / ".datum").rglob("*.json"):
         f.unlink()
     d = Datum(resolved_out)
@@ -219,7 +252,8 @@ def _populate_seed(d: Datum, c: Clock, out: Path) -> Path:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=REPO / ".demo" / "delta_uav")
-    ap.add_argument("--force", action="store_true", help="allow wiping an existing non-temp destination directory")
+    ap.add_argument("--force", action="store_true", help="allow wiping an existing directory that is not an earlier seed output "
+                         "(the temp, home and repo directories are never wiped)")
     args = ap.parse_args()
     out = seed(args.out, force=args.force)
     d = Datum(out)
