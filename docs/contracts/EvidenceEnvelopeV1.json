@@ -326,7 +326,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "EvidenceEnvelope v1: OpenTraveler / Alembic QA / LineTwin / Physics V&V -> Datum.",
+  "description": "EvidenceEnvelope v1: Datum, OpenTraveler and x- plugin producers -> Datum verification DAG.",
   "properties": {
     "schema_version": {
       "const": "1.0",
@@ -342,13 +342,7 @@
       "type": "string"
     },
     "producer_system": {
-      "enum": [
-        "opentraveler",
-        "alembic_qa_cell",
-        "linetwin",
-        "physics_vv",
-        "datum_cev"
-      ],
+      "pattern": "^(datum|opentraveler|x-[a-z0-9][a-z0-9_-]{0,62})$",
       "title": "Producer System",
       "type": "string"
     },

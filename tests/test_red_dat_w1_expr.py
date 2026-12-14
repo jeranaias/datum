@@ -159,3 +159,72 @@ class TestOrdinaryArithmeticIsUnaffected:
     def test_unknown_parameter_still_reported(self):
         with pytest.raises(DatumError):
             evaluate("x**2", {})
+
+
+# ---------------------------------------------------------------------------
+# 4. The RESULT size is bounded, not just the exponent
+# ---------------------------------------------------------------------------
+
+_TIMED_CHILD_SOURCE = r"""
+import json
+import sys
+import time
+
+from datum.expr import evaluate
+from datum.store import DatumError
+
+t0 = time.perf_counter()
+try:
+    evaluate(json.loads(sys.argv[1]), {})
+except DatumError as exc:
+    print(json.dumps({"refused": True, "elapsed": time.perf_counter() - t0, "error": str(exc)}))
+except BaseException as exc:
+    print(json.dumps({"refused": False, "elapsed": time.perf_counter() - t0, "error": type(exc).__name__}))
+else:
+    print(json.dumps({"refused": False, "elapsed": time.perf_counter() - t0}))
+"""
+
+
+def test_nested_powers_with_small_exponents_are_refused_fast():
+    """Every exponent here is 64 (inside the exponent cap), but nesting squares the digit
+    count each level: the last power would build an integer of ~1e9 digits."""
+    expr = "((((9**64)**64)**64)**64)**64"
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(p for p in (str(_REPO_ROOT / "src"), env.get("PYTHONPATH", "")) if p)
+    try:
+        proc = subprocess.run([sys.executable, "-c", _TIMED_CHILD_SOURCE, json.dumps(expr)],
+                              capture_output=True, text=True, timeout=30, cwd=str(_REPO_ROOT), env=env)
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"{expr!r} did not finish within 30 s")
+    lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
+    assert lines, f"child died without a verdict: rc={proc.returncode} stderr={proc.stderr[-500:]!r}"
+    outcome = json.loads(lines[-1])
+    assert outcome["refused"] is True, outcome
+    assert outcome["elapsed"] < 2.0, outcome
+
+
+@pytest.mark.parametrize("expr, values", [
+    ("((10**64)**64)**64", {}),
+    ("(b**e)**e * 0", {"b": 10 ** 64, "e": 64}),
+])
+def test_result_bound_refuses_large_integer_results(expr, values):
+    """Integer powers whose result would exceed the digit cap are refused, even when the
+    final value would be finite (``* 0``)."""
+    with pytest.raises(DatumError, match="too large"):
+        evaluate(expr, values)
+
+
+@pytest.mark.parametrize("expr, expected", [
+    ("0**64", 0.0), ("0**0", 1.0), ("1**64", 1.0),
+    ("(-1)**63", -1.0), ("(-2)**3", -8.0), ("2**-64", 2.0 ** -64), ("9**0.5", 3.0),
+    ("(9**64)**2", float(9 ** 128)), ("0.5**64", 0.5 ** 64),
+])
+def test_power_edge_cases_still_evaluate(expr, expected):
+    assert evaluate(expr, {}) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("expr", ["True**64", "False**3", "2**True"])
+def test_boolean_literals_are_refused_in_powers(expr):
+    # Wave 2 refuses bool constants in expressions outright.
+    with pytest.raises(DatumError, match="not allowed"):
+        evaluate(expr, {})
