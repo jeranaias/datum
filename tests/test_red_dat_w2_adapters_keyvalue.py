@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 import pytest
 
-from src.datum.adapters import keyvalue
+from datum.adapters import keyvalue
 
 
 # ---------------------------------------------------------------------------
@@ -117,7 +117,7 @@ class TestSelectorPatternCaching:
             compile_count += 1
             return original_compile(pattern, *args, **kwargs)
 
-        with patch("src.datum.adapters.keyvalue.re.compile", side_effect=counting_compile):
+        with patch("datum.adapters.keyvalue.re.compile", side_effect=counting_compile):
             # First call — compiles the pattern
             keyvalue.read(path, "alpha")
             first_count = compile_count
