@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import math
+import warnings
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
@@ -127,12 +128,20 @@ class Project(_Model):
 
     @model_validator(mode="after")
     def _active_variant_in_variants(self) -> Project:
+        # Stores written before this check existed (or hand-edited) may name a variant that was since removed.
+        # Refusing to load would also lock out ``datum variant``, the command that fixes it, so warn and fall back.
         if not self.variants:
-            raise ValueError("project must define at least one variant")
+            fallback = self.active_variant or "baseline"
+            warnings.warn(f"project defines no variants; using {fallback!r}", UserWarning, stacklevel=2)
+            self.variants = [fallback]
         if self.active_variant not in self.variants:
-            raise ValueError(
-                f"active_variant {self.active_variant!r} must be one of {self.variants!r}"
+            fallback = "baseline" if "baseline" in self.variants else self.variants[0]
+            warnings.warn(
+                f"active_variant {self.active_variant!r} is not one of {self.variants!r}; "
+                f"falling back to {fallback!r} (run `datum variant <name>` to choose)",
+                UserWarning, stacklevel=2,
             )
+            self.active_variant = fallback
         return self
 
 
@@ -445,14 +454,16 @@ class ImportedRecord(_Model):
 
     @field_validator("record")
     @classmethod
-    def _record_confined(cls, v: str) -> str:
+    def _record_reference(cls, v: str) -> str:
+        # The record is a label attested by ``sha256``; nothing opens it after import. Older stores recorded
+        # absolute paths ("project-relative or absolute"), so those must still load: warn instead of refusing.
+        # ``Datum.import_issue`` is what confines new imports to the project root.
         s = (v or "").strip()
-        if not s:
-            raise ValueError("imported record reference cannot be empty")
+        posix = s.replace("\\", "/")
         if s.startswith(("/", "\\")) or PureWindowsPath(s).drive:
-            raise ValueError(f"imported record cannot be an absolute path: {v!r}")
-        if ".." in PurePosixPath(s.replace("\\", "/")).parts:
-            raise ValueError(f"imported record cannot contain '..' traversal: {v!r}")
+            warnings.warn(f"imported record is an absolute path (legacy store): {v!r}", UserWarning, stacklevel=2)
+        elif ".." in PurePosixPath(posix).parts:
+            warnings.warn(f"imported record points outside the project: {v!r}", UserWarning, stacklevel=2)
         return s
 
 

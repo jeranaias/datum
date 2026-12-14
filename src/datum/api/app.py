@@ -310,16 +310,15 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
     def rerun(body: RerunBody, a: Actor = Depends(who)):
         if not body.yes:
             return {"dry_run": True, "plan": views.rerun_plan(_state(), body.include_never_run, domain=body.domain)}
-        with _store_lock(svc.store.dir):
-            done = svc.rerun(a, include_never_run=body.include_never_run, domain=body.domain)
-            s = svc.state()
+        # svc.rerun takes the store lock itself, only around reads and writes, never across a solver.
+        done = svc.rerun(a, include_never_run=body.include_never_run, domain=body.domain)
+        s = _state()
         return {"dry_run": False, "runs": [views.run_summary(x.run, s) for x in done], "counts": views.counts(s)}
 
     @r.post("/analyses/{name}/run")
     def run_one(name: str, a: Actor = Depends(who)):
-        with _store_lock(svc.store.dir):
-            res = svc.run(name, a)
-            s = svc.state()
+        res = svc.run(name, a)  # locks only around its reads and the record, not the solver
+        s = _state()
         return {"run": views.run_summary(res.run, s), "warnings": res.warnings}
 
     @r.post("/parameters/{pid}")

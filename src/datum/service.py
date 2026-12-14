@@ -21,12 +21,16 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 try:
     import fcntl
-except ImportError:
+except ImportError:  # Windows
     fcntl = None
+try:
+    import msvcrt
+except ImportError:  # POSIX
+    msvcrt = None
 
 from . import engine
 from .adapters import has_importer, import_payload, normalize_importer_kind, read_all
@@ -35,7 +39,11 @@ from .model import (DEFAULT_DOMAINS, INPUT_OWNER, Actor, Analysis, Artefact, Dec
                     WaivedBlocker, Waiver, now_iso)
 from .store import DatumError, HumanOnly, NotFound, Store, find_root, norm_sha, sha256_bytes, sha256_file
 
-_LOCK_GUARD = threading.RLock()
+STORE_LOCK_FILE = ".lock"  # inside the project's .datum directory
+STORE_LOCK_TIMEOUT_S = 30.0  # how long to wait for another process before giving up
+_LOCK_POLL_S = 0.02
+_THREAD_LOCKS: dict[str, threading.Lock] = {}
+_THREAD_LOCKS_GUARD = threading.Lock()
 _LOCK_TLS = threading.local()
 _SAFE_ENV_KEYS = frozenset({
     "PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "COMSPEC", "PATHEXT", "WINDIR",
@@ -43,43 +51,86 @@ _SAFE_ENV_KEYS = frozenset({
     "PYTHONPATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "WM_PROJECT_DIR", "FOAM_ETC",
 })
 _SECRET_ENV_RE = re.compile(
-    r"(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|SESSION)$"
+    r"(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|AUTH|COOKIE|SESSION|_PAT|_DSN)$"
+    # connection strings that embed user:password@host
+    r"|^(?:DATABASE|DB|REDIS|MONGO(?:DB)?|POSTGRES(?:QL)?|PG|MYSQL|AMQP|RABBITMQ|(?:CELERY_)?BROKER)_URLS?$"
     r"|^(?:AWS_|AZURE_|GCP_|GOOGLE_|ANTHROPIC_|OPENAI_|GH_|GITHUB_|GITLAB_|HF_)",
     re.IGNORECASE,
 )
 
 
+def _try_os_lock(fd: int) -> bool:
+    """Take an exclusive, non-blocking OS lock on ``fd``; False if another holder has it."""
+    if fcntl is not None:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+        return True
+    if msvcrt is not None:  # pragma: no cover - exercised on Windows
+        os.lseek(fd, 0, os.SEEK_SET)
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return False
+        return True
+    return True  # pragma: no cover - no OS lock primitive available
+
+
+def _release_os_lock(fd: int) -> None:
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    elif msvcrt is not None:  # pragma: no cover - exercised on Windows
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+
 @contextlib.contextmanager
-def store_lock(store_dir: Path):
-    """Cross-thread and cross-process re-entrant exclusive lock keyed by store_dir."""
-    key = hashlib.sha256(str(store_dir.resolve()).encode("utf-8")).hexdigest()[:16]
-    locks: dict[str, int] = getattr(_LOCK_TLS, "locks", None)
-    if locks is None:
-        locks = {}
-        _LOCK_TLS.locks = locks
-    with _LOCK_GUARD:
-        depth = locks.get(key, 0)
-        if depth > 0:
-            locks[key] = depth + 1
+def store_lock(store_dir: Path, timeout: float | None = None):
+    """Exclusive lock on one store, across threads and processes; re-entrant within a thread.
+
+    Hold it only around loading and saving store files, never across a solver subprocess. The lock is
+    ``<store>/.lock`` taken with ``fcntl.flock`` (POSIX) or ``msvcrt.locking`` (Windows); the OS drops it
+    when the holder dies, so a crashed process cannot leave a stale lock. Waits up to ``timeout`` seconds
+    (default :data:`STORE_LOCK_TIMEOUT_S`) and then raises :class:`DatumError`.
+    """
+    store_dir = Path(store_dir)
+    key = os.path.normcase(str(store_dir.resolve()))
+    depths: dict[str, int] | None = getattr(_LOCK_TLS, "depths", None)
+    if depths is None:
+        depths = _LOCK_TLS.depths = {}
+    if depths.get(key, 0) > 0:
+        depths[key] += 1
+        try:
+            yield
+        finally:
+            depths[key] -= 1
+        return
+    wait = STORE_LOCK_TIMEOUT_S if timeout is None else timeout
+    deadline = time.monotonic() + wait
+    with _THREAD_LOCKS_GUARD:
+        tlock = _THREAD_LOCKS.setdefault(key, threading.Lock())
+    if not tlock.acquire(timeout=max(wait, 0.0)):
+        raise DatumError(f"store {store_dir} is busy (lock not acquired within {wait:g} s)")
+    try:
+        store_dir.mkdir(parents=True, exist_ok=True)
+        fd = os.open(store_dir / STORE_LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            while not _try_os_lock(fd):
+                if time.monotonic() >= deadline:
+                    raise DatumError(f"store {store_dir} is locked by another process "
+                                     f"(waited {wait:g} s for {STORE_LOCK_FILE})")
+                time.sleep(_LOCK_POLL_S)
+            depths[key] = 1
             try:
                 yield
             finally:
-                locks[key] = depth
-            return
-        locks[key] = 1
-        lock_file = Path(tempfile.gettempdir()) / f"datum-store-{key}.lock"
-        lock_file.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            with open(lock_file, "a+", encoding="utf-8") as lf:
-                if fcntl is not None:
-                    fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
-                try:
-                    yield
-                finally:
-                    if fcntl is not None:
-                        fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+                depths.pop(key, None)
+                _release_os_lock(fd)
         finally:
-            locks.pop(key, None)
+            os.close(fd)
+    finally:
+        tlock.release()
 
 
 _store_lock = store_lock
@@ -229,17 +280,18 @@ class Datum:
     # ----------------------------------------------------------------- parameters
     def set_parameter(self, pid: str, value: Any, actor: Actor, note: str = "", source: str = "set",
                       force: bool = False) -> Parameter:
-        params = self.store.load_parameters()
-        if pid not in params:
-            raise DatumError(f"unknown parameter {pid!r}")
-        p = params[pid]
-        if p.owner != INPUT_OWNER and not force:
-            raise DatumError(f"{pid} is owned by analysis {p.owner!r}; its value comes from runs "
-                             f"(use force to override)")
-        variant = self.store.load_project().active_variant
-        self._apply_value(p, value, variant, source, actor, note)
-        self.store.save_parameters(params)
-        return p
+        with _store_lock(self.store.dir):
+            params = self.store.load_parameters()
+            if pid not in params:
+                raise DatumError(f"unknown parameter {pid!r}")
+            p = params[pid]
+            if p.owner != INPUT_OWNER and not force:
+                raise DatumError(f"{pid} is owned by analysis {p.owner!r}; its value comes from runs "
+                                 f"(use force to override)")
+            variant = self.store.load_project().active_variant
+            self._apply_value(p, value, variant, source, actor, note)
+            self.store.save_parameters(params)
+            return p
 
     def _apply_value(self, p: Parameter, value: Any, variant: str, source: str, actor: Actor, note: str = "") -> bool:
         project_default = self.store.load_project().variants[0]
@@ -274,41 +326,42 @@ class Datum:
             c = RunContract.model_validate(payload)
         except Exception as e:
             raise DatumError(f"run stanza invalid: {e}") from None
-        analyses = self.store.load_analyses()
-        if c.analysis not in analyses:
-            raise DatumError(f"unknown analysis {c.analysis!r} (declared: {', '.join(analyses) or 'none'})")
-        a = analyses[c.analysis]
-        runs = self.store.load_runs()
-        if check_duplicate and source_sha and any(r.source_sha256 == source_sha for r in runs):
-            raise DatumError("this run file has already been recorded")
-        inputs = dict(c.inputs)
-        files = inputs.pop("files", None) or {}
-        files.update(getattr(c, "files", None) or {})
-        if not isinstance(files, dict):
-            raise DatumError("inputs.files must be an object {path: sha256}")
-        files = {self.store.rel(k): norm_sha(v) for k, v in files.items()}
-        arts = {self.store.rel(k): norm_sha(v) for k, v in {**c.artefacts, **(extra_artefacts or {})}.items()}
-        if c.actor is None:
-            who = actor or default_actor()
-        elif isinstance(c.actor, dict):
-            who = Actor.model_validate(c.actor)
-        else:
-            who = Actor.parse(c.actor)
-        project = self.store.load_project()
-        run = Run(id=self.store.next_run_id(a.name), analysis=a.name, issue=c.issue or project.working_issue,
-                  variant=project.active_variant, time=c.time or now_iso(), actor=who, inputs=inputs, files=files,
-                  outputs=dict(c.outputs), artefacts=arts, command=command, exit_code=exit_code,
-                  duration_s=duration_s, source_sha256=source_sha, notes=" ".join(x for x in (c.notes, notes) if x),
-                  failures=[Failure.model_validate(f) for f in c.failures])
-        warnings = self._apply_outputs(run, a, who)
-        missing = [p for p in a.produces if p not in run.outputs]
-        if missing:
-            warnings.append(f"run has no value for declared output(s): {', '.join(missing)}")
-        unrecorded = [p for p in a.consumes if p not in run.inputs]
-        if unrecorded:
-            warnings.append(f"run does not record consumed input(s): {', '.join(unrecorded)}")
-        self.store.save_run(run)
-        return RunResult(run, warnings=warnings)
+        with _store_lock(self.store.dir):
+            analyses = self.store.load_analyses()
+            if c.analysis not in analyses:
+                raise DatumError(f"unknown analysis {c.analysis!r} (declared: {', '.join(analyses) or 'none'})")
+            a = analyses[c.analysis]
+            runs = self.store.load_runs()
+            if check_duplicate and source_sha and any(r.source_sha256 == source_sha for r in runs):
+                raise DatumError("this run file has already been recorded")
+            inputs = dict(c.inputs)
+            files = inputs.pop("files", None) or {}
+            files.update(getattr(c, "files", None) or {})
+            if not isinstance(files, dict):
+                raise DatumError("inputs.files must be an object {path: sha256}")
+            files = {self.store.rel(k): norm_sha(v) for k, v in files.items()}
+            arts = {self.store.rel(k): norm_sha(v) for k, v in {**c.artefacts, **(extra_artefacts or {})}.items()}
+            if c.actor is None:
+                who = actor or default_actor()
+            elif isinstance(c.actor, dict):
+                who = Actor.model_validate(c.actor)
+            else:
+                who = Actor.parse(c.actor)
+            project = self.store.load_project()
+            run = Run(id=self.store.next_run_id(a.name), analysis=a.name, issue=c.issue or project.working_issue,
+                      variant=project.active_variant, time=c.time or now_iso(), actor=who, inputs=inputs, files=files,
+                      outputs=dict(c.outputs), artefacts=arts, command=command, exit_code=exit_code,
+                      duration_s=duration_s, source_sha256=source_sha, notes=" ".join(x for x in (c.notes, notes) if x),
+                      failures=[Failure.model_validate(f) for f in c.failures])
+            warnings = self._apply_outputs(run, a, who)
+            missing = [p for p in a.produces if p not in run.outputs]
+            if missing:
+                warnings.append(f"run has no value for declared output(s): {', '.join(missing)}")
+            unrecorded = [p for p in a.consumes if p not in run.inputs]
+            if unrecorded:
+                warnings.append(f"run does not record consumed input(s): {', '.join(unrecorded)}")
+            self.store.save_run(run)
+            return RunResult(run, warnings=warnings)
 
     def _apply_outputs(self, run: Run, a: Analysis, actor: Actor) -> list[str]:
         params = self.store.load_parameters()
@@ -341,7 +394,8 @@ class Datum:
         a = self._analysis(analysis)
         if a.reader is None:
             raise DatumError(f"analysis {analysis!r} has no reader; record a datum.run.json instead")
-        inputs, files = self._snapshot(a)
+        with _store_lock(self.store.dir):
+            inputs, files = self._snapshot(a)
         payload = self._read_outputs(a, inputs, files)
         return self.record(payload, actor, extra_artefacts=self._hash_artefacts(a),
                            notes=notes or "inputs are the register values at collection time")
@@ -463,14 +517,19 @@ class Datum:
         return e
 
     def run(self, analysis: str, actor: Actor, echo: bool = False) -> RunResult:
-        """Execute an analysis's declared command under the project's CPU settings and record the run."""
-        a = self._analysis(analysis)
-        project = self.store.load_project()
-        if not a.command:
-            raise DatumError(f"analysis {analysis!r} has no command; it is recorded manually (datum record)")
-        if not actor.is_person and not project.runner.allow_agent_runs:
-            raise DatumError("this project does not allow agents to run analyses")
-        inputs, files = self._snapshot(a)
+        """Execute an analysis's declared command under the project's CPU settings and record the run.
+
+        The store lock is held only while the inputs are read and while the run is recorded, never while the
+        command executes, so readers (and the web UI) are not frozen behind a long solve.
+        """
+        with _store_lock(self.store.dir):
+            a = self._analysis(analysis)
+            project = self.store.load_project()
+            if not a.command:
+                raise DatumError(f"analysis {analysis!r} has no command; it is recorded manually (datum record)")
+            if not actor.is_person and not project.runner.allow_agent_runs:
+                raise DatumError("this project does not allow agents to run analyses")
+            inputs, files = self._snapshot(a)
         tmp = self.store.dir / "tmp"
         tmp.mkdir(parents=True, exist_ok=True)
         cwd = self.store.path(a.cwd)
@@ -574,7 +633,8 @@ class Datum:
                 log = "\n".join(x for x in (stdout.strip(), stderr.strip()) if x)
                 if log:
                     res.run.log = log[-8000:]
-                    self.store._write_json(self.store.run_file(res.run), res.run)
+                    with _store_lock(self.store.dir):
+                        self.store._write_json(self.store.run_file(res.run), res.run)
                 return res
         finally:
             if inputs_file is not None:
@@ -968,6 +1028,10 @@ class Datum:
                 if record_time is None:
                     record_time = _dt.datetime.fromtimestamp(st_mtime, tz=_dt.timezone.utc).isoformat(timespec="seconds")
             elif sha256:
+                ref = record.strip()
+                if ref.startswith(("/", "\\")) or PureWindowsPath(ref).drive                         or ".." in PurePosixPath(ref.replace("\\", "/")).parts:
+                    raise DatumError(f"record {record!r} is a path outside the project; "
+                                     "give a project-relative path or an opaque reference")
                 digest = norm_sha(sha256)
             else:
                 raise DatumError(f"record {record} is not a file here; give its sha256 to import it by reference")
@@ -1048,22 +1112,24 @@ class Datum:
 
     def state_for(self, variant: str | None = None) -> State:
         """State computed as if ``variant`` were active (nothing is saved)."""
-        project = self.store.load_project()
+        st = self.store
+        with _store_lock(st.dir):  # one consistent read of the store files; computation happens unlocked
+            project = st.load_project()
+            params, analyses, reqs = st.load_parameters(), st.load_analyses(), st.load_requirements()
+            runs, evidence = st.load_runs(), st.load_evidence()
+            decisions, issues, waivers = st.load_decisions(), st.load_issues(), st.load_waivers()
         if variant is not None:
             if variant not in project.variants:
                 raise DatumError(f"unknown variant {variant!r}")
             project.active_variant = variant
-        st = self.store
-        params, analyses, reqs = st.load_parameters(), st.load_analyses(), st.load_requirements()
-        runs, evidence = st.load_runs(), st.load_evidence()
         file_cache = engine.FileCache(st)
         states = engine.compute_staleness(project, params, analyses, runs, file_cache)
         results = {
             rid: engine.evaluate_requirement(r, params, states, project, evidence, files=file_cache)
             for rid, r in reqs.items()
         }
-        return State(project, params, analyses, reqs, runs, states, results, st.load_decisions(), evidence,
-                     st.load_issues(), list(states), st.load_waivers())
+        return State(project, params, analyses, reqs, runs, states, results, decisions, evidence,
+                     issues, list(states), waivers)
 
     # ----------------------------------------------------------------- outputs
     def report(self, out: str | os.PathLike | None = None) -> Path:

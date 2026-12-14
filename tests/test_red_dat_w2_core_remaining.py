@@ -127,17 +127,20 @@ def test_helper_preserves_snapshot_hashes_validates_analysis_and_atomic_write(ch
 
 
 def test_model_validators_enforce_invariants():
-    with pytest.raises(ValueError, match="active_variant"):
-        Project(name="Bad", variants=["baseline"], active_variant="missing")
+    # Legacy stores must still load: a removed active variant warns and falls back instead of raising.
+    with pytest.warns(UserWarning, match="active_variant"):
+        assert Project(name="Bad", variants=["baseline"], active_variant="missing").active_variant == "baseline"
     with pytest.raises(ValueError):
         Tolerance(abs=-0.1)
     with pytest.raises(ValueError):
         Tolerance(rel=-0.05)
     with pytest.raises(ValueError):
         IssuePolicy(min_waiver_chars=0)
-    with pytest.raises(ValueError, match="absolute path"):
+    # origin/main stored "project-relative or absolute" records; they load with a warning.
+    # New imports are confined by Datum.import_issue, not by the model.
+    with pytest.warns(UserWarning, match="absolute path"):
         ImportedRecord(record="/etc/passwd")
-    with pytest.raises(ValueError, match="traversal"):
+    with pytest.warns(UserWarning, match="outside the project"):
         ImportedRecord(record="../escape.txt")
     with pytest.raises(ValueError):
         WaivedBlocker(id="R1", kind="requirement", status="made_up_status")
