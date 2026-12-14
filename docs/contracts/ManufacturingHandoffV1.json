@@ -221,7 +221,7 @@
     },
     "PrintFrameSpec": {
       "additionalProperties": false,
-      "description": "Aligns Y-up/m GLB vs Z-up/mm STEP/OpenTraveler/Alembic frame and overhang gates.",
+      "description": "Aligns Y-up/m GLB vs Z-up/mm STEP/OpenTraveler print frame and overhang gates.",
       "properties": {
         "unit": {
           "const": "millimeter",
@@ -375,7 +375,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "ManufacturingHandoff v1: Datum Frozen Issue -> OpenTraveler / QuotePro / Alembic.",
+  "description": "ManufacturingHandoff v1: Datum Frozen Issue -> OpenTraveler and x- plugin consumers.",
   "properties": {
     "schema_version": {
       "const": "1.0",
