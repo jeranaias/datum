@@ -71,12 +71,15 @@ def main() -> None:
     # REM-DAT-0417: emit structured per-check failure detail
     if n_fail > 0:
         for check in checks:
-            if isinstance(check, dict) and not check.get("pass", True):
+            # schema of checks/model_physics.json (and seed.py): id, label, passed, measured, expected, error
+            if isinstance(check, dict) and check.get("passed") is False:
                 detail = json.dumps({
-                    "name": check.get("name", "unknown"),
+                    "id": check.get("id", "unknown"),
+                    "label": check.get("label"),
                     "expected": check.get("expected"),
-                    "actual": check.get("actual"),
-                    "tolerance": check.get("tolerance"),
+                    "measured": check.get("measured"),
+                    "unit": check.get("unit"),
+                    "error": check.get("error"),
                 })
                 print(f"FAIL: {detail}")
         raise SystemExit(1)

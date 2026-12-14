@@ -302,64 +302,42 @@ class TestSanityCheckedPassCount:
 # REM-DAT-0417 — No structured failures[] emitted
 # ===================================================================
 class TestStructuredFailureOutput:
-    """When physics checks fail, the script should emit structured
-    per-check failure detail (JSON lines or similar) so that Datum
-    runs can populate the optional ``failures[]`` field."""
+    """When physics checks fail, the script emits one FAIL line per failing
+    check, keyed by the ``id``/``passed`` schema that the shipped
+    checks/model_physics.json and examples/delta_uav/seed.py actually use."""
 
-    def test_failing_checks_emit_structured_detail(self, tmp_path: Path) -> None:
-        """With n_fail > 0, output must include per-check failure info."""
-        root = tmp_path / "failing_checks"
-        checks_dir = root / "checks"
-        checks_dir.mkdir(parents=True)
-        _write_physics_json(
-            checks_dir / "model_physics.json",
-            {
-                "checks": [
-                    {"name": "lift_coefficient", "pass": True},
-                    {"name": "drag_estimate", "pass": False, "expected": 0.03, "actual": 0.05},
-                    {"name": "moment_balance", "pass": False, "expected": 1.0, "actual": 0.7},
-                ],
-                "n_fail": 2,
-            },
-        )
+    @staticmethod
+    def _seeded_regression(root: Path) -> None:
+        """Copy the real model_physics.json and flip two checks exactly the way
+        seed.py's week-4 ground-effect regression does."""
+        phys = json.loads(MODEL_PHYSICS.read_text(encoding="utf-8"))
+        by_id = {c["id"]: c for c in phys["checks"]}
+        by_id["ge_kge_1b"].update(passed=False, measured=1.058, error="exceeds <= 1.005 (h/b double-divided)")
+        by_id["ge_phi_td"].update(passed=False, measured=0.145, error="below >= 0.80")
+        phys["n_fail"] = 2
+        phys["passed"] = False
+        _write_physics_json(root / "checks" / "model_physics.json", phys)
 
-        result = _run_script(
-            [str(root)],
-            cwd=root,
-        )
-        # The script should exit 1 (tolerated physics failure)
-        assert result.returncode == 1, (
-            "Physics failures should exit 1 (tolerated)"
-        )
+    def test_seed_regression_emits_fail_lines_with_ids(self, tmp_path: Path) -> None:
+        root = tmp_path / "seeded"
+        self._seeded_regression(root)
 
-        combined = result.stdout + result.stderr
-        # Must contain structured failure information — at minimum,
-        # the names of the failing checks should appear in a
-        # machine-parseable way (JSON lines, key=value, etc.)
-        # The current code only prints a summary count.
-        assert "drag_estimate" in combined or "moment_balance" in combined, (
-            "Failing check names must appear in output for structured "
-            "failure provenance (REM-DAT-0417)"
-        )
+        result = _run_script([str(root)], cwd=root)
+        assert result.returncode == 1, result.stdout + result.stderr
 
-    def test_passing_checks_do_not_require_failure_detail(self, tmp_path: Path) -> None:
-        """When all checks pass, no failure detail is needed."""
-        root = tmp_path / "all_pass"
-        checks_dir = root / "checks"
-        checks_dir.mkdir(parents=True)
-        _write_physics_json(
-            checks_dir / "model_physics.json",
-            {
-                "checks": [
-                    {"name": "lift_coefficient", "pass": True},
-                    {"name": "drag_estimate", "pass": True},
-                ],
-                "n_fail": 0,
-            },
-        )
+        fails = [json.loads(line[len("FAIL: "):]) for line in result.stdout.splitlines()
+                 if line.startswith("FAIL: ")]
+        assert [f["id"] for f in fails] == ["ge_kge_1b", "ge_phi_td"]
+        assert fails[0]["label"] == "Ground-effect lift factor kge at h/b=1.0"
+        assert fails[0]["measured"] == 1.058 and fails[0]["expected"] == 1.005
+        assert fails[1]["error"] == "below >= 0.80"
+        assert "unknown" not in result.stdout
 
-        result = _run_script(
-            [str(root)],
-            cwd=root,
-        )
-        assert result.returncode == 0, "All checks passing should exit 0"
+    def test_shipped_model_physics_passes_without_fail_lines(self, tmp_path: Path) -> None:
+        root = tmp_path / "shipped"
+        _write_physics_json(root / "checks" / "model_physics.json",
+                            json.loads(MODEL_PHYSICS.read_text(encoding="utf-8")))
+
+        result = _run_script([str(root)], cwd=root)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "FAIL" not in result.stdout
