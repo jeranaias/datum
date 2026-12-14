@@ -23,11 +23,24 @@ REL_POSIX_PATTERN = rf"^{_SEG}(?:/{_SEG})*$"
 SAFE_TOKEN_RE = re.compile(SAFE_TOKEN_PATTERN)
 SHA256_RE = re.compile(SHA256_PATTERN)
 WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
-LOCAL_UNIX_PREFIXES = ("/home/", "/Users/", "/tmp/", "/var/", "/etc/", "/mnt/", "/data/")
+# Machine-local paths anywhere in a free-text value: a drive letter followed by a separator
+# ("C:/x", "see C:\\x"), a well-known host root at the start of a token (so "https://h/data/x"
+# is not a leak but "out=/tmp/u/x" is), file: URLs, home-relative paths and UNC shares.
+# A bare "Q: note" (no separator after the colon) is not a path.
+LOCAL_PATH_LEAK_RE = re.compile(
+    r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]"
+    r"|(?:^|[\s\"'=(\[,;:])(?:/home/|/Users/|/tmp/|/var/|/etc/|/mnt/|/data/|/root/|/private/)"
+    r"|\bfile:/"
+    r"|(?:^|[\s\"'=(\[,;:])~/"
+    r"|(?:^|[\s\"'=(\[,;:])\\\\[A-Za-z0-9._$-]+\\"
+)
+# Producer systems: core producers are named; third-party and commercial plugins use an x- prefix.
+PRODUCER_SYSTEM_PATTERN = r"^(datum|opentraveler|x-[a-z0-9][a-z0-9_-]{0,62})$"
 
 SafeToken = Annotated[str, Field(min_length=1, max_length=64, pattern=SAFE_TOKEN_PATTERN)]
 Sha256Hex = Annotated[str, Field(min_length=64, max_length=64, pattern=SHA256_PATTERN)]
 RelPosixPath = Annotated[str, Field(min_length=1, max_length=240, pattern=REL_POSIX_PATTERN)]
+ProducerSystem = Annotated[str, Field(pattern=PRODUCER_SYSTEM_PATTERN)]
 
 MM_PER_IN = 25.4
 
@@ -66,8 +79,7 @@ def is_surrogate_pre_screen(analysis_name: str, metadata: dict[str, Any] | None 
 
 def _assert_no_local_path_leaks(obj: Any, *, field_path: str = "metadata") -> None:
     if isinstance(obj, str):
-        norm = obj.replace("\\", "/")
-        if WINDOWS_DRIVE_RE.search(norm) or any(p in norm for p in LOCAL_UNIX_PREFIXES):
+        if LOCAL_PATH_LEAK_RE.search(obj):
             raise ValueError(f"machine-local path leak forbidden in {field_path}: {obj!r}")
     elif isinstance(obj, dict):
         for k, val in obj.items():
@@ -82,6 +94,8 @@ class StrictWireModel(BaseModel):
 
 
 class PersonActor(StrictWireModel):
+    """Human actor verified via authenticated middleware/SSO or interactive CLI TTY."""
+
     kind: Literal["person"] = "person"
     name: str = Field(min_length=1, max_length=80)
     verified_via: Literal["proxy_header", "cli_os_user", "explicit_api_token"]
@@ -99,6 +113,8 @@ class PersonActor(StrictWireModel):
 
 
 class AgentActor(StrictWireModel):
+    """Autonomous or sandboxed agent actor (cannot authenticate as proxy human)."""
+
     kind: Literal["agent"] = "agent"
     name: str = Field(min_length=1, max_length=80)
     model: str = Field(min_length=1, max_length=80)
@@ -117,6 +133,8 @@ ContractActor = Annotated[PersonActor | AgentActor, Field(discriminator="kind")]
 
 
 class ArtifactDigest(StrictWireModel):
+    """Provenance-bound file digest (`exists_verified` pinned to True in JSON Schema)."""
+
     rel_path: RelPosixPath
     sha256: Sha256Hex
     size_bytes: int = Field(ge=0)
@@ -192,11 +210,11 @@ class EnvelopeFailure(StrictWireModel):
 
 
 class EvidenceEnvelopeV1(StrictWireModel):
-    """EvidenceEnvelope v1: OpenTraveler / plugins -> Datum verification DAG."""
+    """EvidenceEnvelope v1: Datum, OpenTraveler and x- plugin producers -> Datum verification DAG."""
 
     schema_version: Literal["1.0"] = "1.0"
     envelope_id: SafeToken
-    producer_system: Literal["opentraveler", "alembic_qa_cell", "linetwin", "physics_vv", "datum_cev"]
+    producer_system: ProducerSystem
     producer_version: SafeToken
     domain: SafeToken
     requirement_id: SafeToken | None = None
@@ -295,6 +313,8 @@ class EvidenceEnvelopeV1(StrictWireModel):
 
 
 class PrintFrameSpec(StrictWireModel):
+    """Aligns Y-up/m GLB vs Z-up/mm STEP/OpenTraveler print frame and overhang gates."""
+
     unit: Literal["millimeter"] = "millimeter"
     axis_frame: Literal["z_up_right_handed"] = "z_up_right_handed"
     origin_convention: Literal["xy_centered_min_z_zero"] = "xy_centered_min_z_zero"
@@ -333,6 +353,8 @@ class HumanSignoffBinding(StrictWireModel):
 
 
 class ManufacturingHandoffV1(StrictWireModel):
+    """ManufacturingHandoff v1: Datum Frozen Issue -> OpenTraveler and x- plugin consumers."""
+
     schema_version: Literal["1.0"] = "1.0"
     handoff_id: SafeToken
     datum_issue_name: SafeToken
@@ -429,6 +451,25 @@ def inward_convert_mm_to_in(lower_mm: float, upper_mm: float, decimals: int = 4)
     if lo_in > hi_in:
         raise ValueError(f"inch conversion collapses tolerance zone [{lower_mm}, {upper_mm}] mm at {decimals} dp")
     return (lo_in, hi_in)
+
+
+CONTRACT_MODELS: dict[str, type[StrictWireModel]] = {
+    "EvidenceEnvelopeV1": EvidenceEnvelopeV1,
+    "ManufacturingHandoffV1": ManufacturingHandoffV1,
+}
+
+
+def contract_json_schema_text(name: str) -> str:
+    """The published JSON Schema for a wire contract, exactly as stored in docs/contracts/<name>.json."""
+    return json.dumps(CONTRACT_MODELS[name].model_json_schema(), indent=2, ensure_ascii=False)
+
+
+def write_contract_schemas(out_dir: str) -> None:
+    """Regenerate the published schemas: ``python -c "from datum.wire_contracts import write_contract_schemas as w; w('docs/contracts')"``."""
+    from pathlib import Path
+
+    for name in CONTRACT_MODELS:
+        Path(out_dir, f"{name}.json").write_text(contract_json_schema_text(name), encoding="utf-8", newline="\n")
 
 
 _LAZY_IO_EXPORTS = frozenset({
