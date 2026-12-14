@@ -96,15 +96,15 @@ class TestAtomicWriteTempUniqueness:
             t1.join(timeout=10)
             t2.join(timeout=10)
 
-        # After the fix, each writer must have used a distinct temp path.
-        assert len(observed_tmp_paths) == 2, (
-            f"Expected 2 os.replace calls, got {len(observed_tmp_paths)}"
+        # After the fix, each writer must have used a distinct temp path. On Windows a writer may
+        # retry os.replace after a sharing violation, so count distinct temp paths, not calls.
+        distinct = set(observed_tmp_paths)
+        assert len(distinct) == 2, (
+            "Both writers used the identical temp path (or a write never reached os.replace): "
+            f"{sorted(distinct)}. The temp suffix must include a per-writer discriminator (pid, uuid, etc.)."
         )
-        assert observed_tmp_paths[0] != observed_tmp_paths[1], (
-            "Both writers used the identical temp path — cross-process "
-            "collision is possible.  The temp suffix must include a "
-            "per-writer discriminator (pid, uuid, etc.)."
-        )
+        assert target.read_text(encoding="utf-8") in ("[]\n", "# updated\n[]\n")
+        assert not list(target.parent.glob("parameters.yaml.*.tmp")), "temp files left behind"
 
 
 # ===========================================================================
