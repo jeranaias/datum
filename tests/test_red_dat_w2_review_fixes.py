@@ -66,10 +66,14 @@ def test_main_written_store_loads_and_commands_work(tmp_path, record):
     assert s.project.active_variant == "baseline"
     assert [i.name for i in s.issues] == ["A.1"] and s.issues[0].imported.record == record.strip()
 
-    # The ordinary commands work on it, including the one that repairs the project.
-    for args in (["status"], ["params"], ["variant"], ["set", "a", "2.5"], ["variant", "light"]):
-        res = runner.invoke(app, ["-C", str(tmp_path), "--actor", "person:tester", *args])
-        assert res.exit_code == 0, f"{args}: {res.output}"
+    # The ordinary commands work on it, including the one that repairs the project. They keep warning
+    # about the legacy record; record those warnings so a warnings-as-errors config does not turn them
+    # into command failures.
+    with warnings.catch_warnings(record=True):
+        warnings.simplefilter("always")
+        for args in (["status"], ["params"], ["variant"], ["set", "a", "2.5"], ["variant", "light"]):
+            res = runner.invoke(app, ["-C", str(tmp_path), "--actor", "person:tester", *args])
+            assert res.exit_code == 0, f"{args}: {res.output}"
 
     saved = yaml.safe_load((tmp_path / ".datum" / "project.yaml").read_text(encoding="utf-8"))
     assert saved["active_variant"] == "light"
@@ -276,7 +280,7 @@ def test_two_processes_are_serialised(chain, tmp_path):
     for p in procs:
         assert p.wait(timeout=180) == 0
     lines = log.read_text(encoding="utf-8").split()
-    events = list(zip(lines[0::2], lines[1::2]))
+    events = list(zip(lines[0::2], lines[1::2], strict=False))
     assert len(events) == 18
     for i in range(0, len(events), 2):  # every start is immediately followed by its own end
         (k1, pid1), (k2, pid2) = events[i], events[i + 1]
