@@ -277,3 +277,19 @@ class TestRemDat0037UnguardedDestination:
         assert "NoSheet" in error_msg, (
             f"Error should include the selector name, got: {error_msg}"
         )
+
+
+class TestNamedRangeWithBlankCell:
+    """read_only=True yields EmptyCell (no .coordinate) for blank cells inside a range."""
+
+    def test_blank_cell_inside_range_reads_as_none(self, tmp_path: Path) -> None:
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Sheet1"
+        ws["A1"] = 1
+        ws["A2"] = 3
+        ws["B2"] = 99
+        wb.defined_names.add(DefinedName("Gappy", attr_text="Sheet1!$A$1:$B$2"))
+        path = tmp_path / "gappy.xlsx"
+        wb.save(path)
+        assert excel_read(path, "Gappy") == [1, None, 3, 99]
