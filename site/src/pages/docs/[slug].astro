@@ -3,9 +3,10 @@ import { getCollection, render } from 'astro:content';
 import Sheet from '../../layouts/Sheet.astro';
 import { DOC_SLUGS, REPO_BLOB_MAIN } from '../../site-config.mjs';
 
-const SOURCE_RE = /^(docs|examples)\/[\w./-]+\.md$/;
-
 export async function getStaticPaths() {
+  // Must live inside getStaticPaths: Astro hoists this function out of the
+  // frontmatter scope, so top-level constants are not visible to it.
+  const SOURCE_RE = /^(docs|examples)\/[\w./-]+\.md$/;
   const entries = (await getCollection('docs')).sort(
     (a, b) => Number(a.data.order) - Number(b.data.order),
   );
