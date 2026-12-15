@@ -9,6 +9,7 @@ dist/
 # Datum local, rebuildable or transient files
 .datum/index.sqlite
 .datum/tmp/
+.datum/.lock
 datum.run.json
 datum-report.html
 .demo/
