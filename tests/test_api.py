@@ -145,6 +145,59 @@ def test_runner_endpoints(chain):
     assert "hello from tool" in c.get("/api/runs/A-0002").json()["log"]
 
 
+@pytest.fixture
+def two_tools(chain):
+    """Independent runnable analyses: A consumes a -> x, B consumes b -> y; both already run once."""
+    (chain.root / "ta.py").write_text("import datum\ndatum.record({'x': datum.inputs()['a']})\n", encoding="utf-8")
+    (chain.root / "tb.py").write_text("import datum\ndatum.record({'y': datum.inputs()['b']})\n", encoding="utf-8")
+    write_yaml(chain.store.dir / "parameters.yaml", [
+        {"id": "a", "value": 1.0}, {"id": "b", "value": 2.0}, {"id": "x", "owner": "A"}, {"id": "y", "owner": "B"}])
+    write_yaml(chain.store.dir / "analyses.yaml", [
+        {"name": "A", "command": "python ta.py", "consumes": ["a"], "produces": ["x"]},
+        {"name": "B", "command": "python tb.py", "consumes": ["b"], "produces": ["y"]}])
+    write_yaml(chain.store.dir / "requirements.yaml", [])
+    c = TestClient(create_app(chain.root, web_dist=False))
+    assert len(c.post("/api/rerun", json={"yes": True}, headers=PERSON).json()["runs"]) == 2
+    return c
+
+
+def _run_count(c) -> int:
+    return c.get("/api/project").json()["counts"]["runs"]
+
+
+def test_rerun_reviewed_plan_matches_runs(two_tools):
+    c = two_tools
+    c.post("/api/parameters/a", json={"value": 5.0}, headers=PERSON)
+    reviewed = [p["name"] for p in c.post("/api/rerun", json={}, headers=PERSON).json()["plan"]]
+    assert reviewed == ["A"]
+    r = c.post("/api/rerun", json={"yes": True, "reviewed_plan": reviewed}, headers=PERSON)
+    assert r.status_code == 200 and [x["analysis"] for x in r.json()["runs"]] == ["A"]
+
+
+def test_rerun_refuses_plan_drift_after_review(two_tools):
+    c = two_tools
+    c.post("/api/parameters/a", json={"value": 5.0}, headers=PERSON)
+    reviewed = [p["name"] for p in c.post("/api/rerun", json={}, headers=PERSON).json()["plan"]]
+    assert reviewed == ["A"]
+    c.post("/api/parameters/b", json={"value": 7.0}, headers=PERSON)  # B goes stale after the review
+    before = _run_count(c)
+    r = c.post("/api/rerun", json={"yes": True, "reviewed_plan": reviewed}, headers=PERSON)
+    assert r.status_code == 409 and "changed since review" in r.json()["detail"]
+    assert _run_count(c) == before  # nothing ran
+    # order matters too: the same names in a different order are not the reviewed plan
+    r = c.post("/api/rerun", json={"yes": True, "reviewed_plan": ["B", "A"]}, headers=PERSON)
+    assert r.status_code == 409 and _run_count(c) == before
+
+
+@pytest.mark.parametrize("bad", ["A", [1, 2], [{"name": "A"}], {"A": True}])
+def test_rerun_malformed_reviewed_plan_is_422(two_tools, bad):
+    c = two_tools
+    c.post("/api/parameters/a", json={"value": 5.0}, headers=PERSON)
+    before = _run_count(c)
+    r = c.post("/api/rerun", json={"yes": True, "reviewed_plan": bad}, headers=PERSON)
+    assert r.status_code == 422 and _run_count(c) == before
+
+
 def test_trade_variant_and_evidence(chain):
     p = chain.store.load_project()
     p.variants = ["baseline", "heavy"]

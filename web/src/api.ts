@@ -153,8 +153,12 @@ export const get = <T,>(path: string, opts?: RequestOptions) => request<T>("GET"
 export const post = <T,>(path: string, body: unknown = {}, opts?: RequestOptions) => request<T>("POST", path, body, opts);
 
 /**
- * Re-verify the server dry-run plan right before committing `{ yes: true }` so TOCTOU drift
- * fails closed and refreshes the UI instead of running unlisted analyses.
+ * Re-verify the server dry-run plan right before committing `{ yes: true }`, then send the
+ * reviewed (non-manual, ordered) names as `reviewed_plan`. Drift seen here returns the fresh plan
+ * for review; drift in the gap before the POST is caught by the server, which recomputes the plan
+ * under its lock and answers 409 (an ApiError) without running anything. The check covers the plan
+ * at the start of the run: analyses that only go stale because an earlier step in it changed their
+ * inputs are still re-run, as in `datum rerun`.
  */
 export async function executeVerifiedRerun(
   reviewedAutoNames: readonly string[],
