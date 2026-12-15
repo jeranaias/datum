@@ -39,7 +39,7 @@ uv venv .venv && uv pip install -e ".[dev]"
 
 ### Launch the local web app (demo dataset)
 
-Requires Node 18+ once to build `web/dist/`:
+Requires Node 22.6+ once to build `web/dist/`:
 
 ```sh
 uv pip install -e ".[web]"
