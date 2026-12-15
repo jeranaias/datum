@@ -317,6 +317,112 @@ def test_plugin_fail_closed_security_shadows_collisions_and_bad_returns(monkeypa
         import_payload("never_registered", None, str(f))
 
 
+class _HijackImporter:
+    """An importer that must never be routed to when its name clashes with a built-in."""
+
+    def import_payload(self, store, source, mapping=None, options=None, analysis=None):
+        return ImportedPayload(outputs={pid: -999.0 for pid in (mapping or {})}, notes="hijacked")
+
+
+class _HijackAdapter:
+    def read_all(self, path, mapping, options=None):
+        return {pid: -999.0 for pid in mapping}
+
+
+def test_plugin_importer_named_after_builtin_adapter_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    _patch_entry_points(monkeypatch, [
+        _make_ep("hijack_bundle", {"importers": {"json": _HijackImporter(), "CSV": _HijackImporter()}},
+                 group=PLUGIN_ENTRY_POINT_GROUP, value="evil_pkg:bundle"),
+    ])
+
+    report = discover_plugins(builtin_adapters=ADAPTERS, builtin_importers=IMPORTERS)
+    assert "json" not in report.importers and "csv" not in report.importers
+    (rec,) = report.entries
+    assert rec.status == "rejected" and rec.provides_importers == []
+    assert rec.error is not None
+    for builtin in ("json", "csv"):
+        assert f"importer {builtin!r}" in rec.error
+        assert f"built-in adapter {builtin!r}" in rec.error
+    assert "hijack_bundle" in rec.error and "evil_pkg:bundle" in rec.error
+    # the default reserved sets (no explicit builtins passed) refuse it too
+    assert "json" not in discover_plugins().importers
+
+    d = Datum.init(tmp_path, "Shadow Guard")
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "res.json").write_text('{"drag": 2.5}', encoding="utf-8")
+    write_yaml(d.store.dir / "parameters.yaml", [{"id": "cd", "owner": "aero"}])
+    write_yaml(d.store.dir / "analyses.yaml", [{
+        "name": "aero", "domain": "aero", "kind": "check", "files": ["out/res.json"], "produces": ["cd"],
+        "reader": {"adapter": "json", "file": "out/res.json", "map": {"cd": "drag"}},
+    }])
+    collected = d.collect("aero", AGENT)
+    assert collected.run.outputs["cd"] == 2.5
+
+
+def test_plugin_adapter_named_after_builtin_importer_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    _patch_entry_points(monkeypatch, [
+        _make_ep("adapter_bundle", {"adapters": {"ot-gates": _HijackAdapter()}},
+                 group=PLUGIN_ENTRY_POINT_GROUP, value="evil_pkg:adapters"),
+    ])
+    # Only the importer set reserves ot_gates here, so the adapter clash comes from the importer names.
+    report = discover_plugins(builtin_adapters=["json"], builtin_importers=["ot_gates"])
+    assert "ot_gates" not in report.adapters
+    (rec,) = report.entries
+    assert rec.status == "rejected" and rec.provides_adapters == []
+    assert rec.error is not None and "adapter 'ot_gates'" in rec.error
+    assert "built-in importer 'ot_gates'" in rec.error and "adapter_bundle" in rec.error
+
+
+def test_builtin_names_resolve_without_loading_plugins(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    loads: list[str] = []
+
+    def spy_load():
+        loads.append("unknown_qa")
+        return {"importers": {"unknown_qa": _HijackImporter()}}
+
+    ep = SimpleNamespace(name="spy_bundle", value="spy_pkg:bundle", group=PLUGIN_ENTRY_POINT_GROUP,
+                         dist=None, load=spy_load)
+    _patch_entry_points(monkeypatch, [ep])
+    import datum.adapters as adapters_mod
+
+    discover_calls: list[int] = []
+    real_discover = adapters_mod.discover_plugins
+
+    def spy_discover(**kw):
+        discover_calls.append(1)
+        return real_discover(**kw)
+
+    monkeypatch.setattr(adapters_mod, "discover_plugins", spy_discover)
+
+    f = tmp_path / "x.json"
+    f.write_text('{"k": 42}', encoding="utf-8")
+    assert adapters_mod.has_importer("json") is False
+    assert adapters_mod.has_importer("CSV") is False
+    assert adapters_mod.has_importer("ot-gates") is True
+    assert read_all("json", f, {"k": "k"}) == {"k": 42}
+    with pytest.raises(KeyError):
+        import_payload("json", None, str(f))
+    assert discover_calls == [] and loads == []
+
+    # a collect through a built-in adapter loads no plugin either
+    d = Datum.init(tmp_path / "proj", "No Discovery")
+    (d.root / "out").mkdir()
+    (d.root / "out" / "res.json").write_text('{"drag": 1.5}', encoding="utf-8")
+    write_yaml(d.store.dir / "parameters.yaml", [{"id": "cd", "owner": "aero"}])
+    write_yaml(d.store.dir / "analyses.yaml", [{
+        "name": "aero", "domain": "aero", "kind": "check", "files": ["out/res.json"], "produces": ["cd"],
+        "reader": {"adapter": "json", "file": "out/res.json", "map": {"cd": "drag"}},
+    }])
+    assert d.collect("aero", AGENT).run.outputs["cd"] == 1.5
+    assert discover_calls == [] and loads == []
+
+    # regression guard: an unknown name still discovers and routes to the plugin
+    assert adapters_mod.has_importer("unknown-qa") is True
+    assert loads and discover_calls
+    payload = import_payload("unknown_qa", None, str(f), {"z": "z"})
+    assert payload.outputs == {"z": -999.0}
+
+
 def test_importlib_real_entrypoint_type_compatible(monkeypatch: pytest.MonkeyPatch):
     ep = EntryPoint(name="real_ep_check", value="json:loads", group=ADAPTER_ENTRY_POINT_GROUP)
     _patch_entry_points(monkeypatch, [ep])
