@@ -66,10 +66,22 @@ def discover_plugin_importers() -> dict[str, DatumImporterPlugin]:
     return discover_plugins(builtin_adapters=ADAPTERS, builtin_importers=IMPORTERS).importers
 
 
+def _is_builtin_name(norm: str) -> bool:
+    """True for any built-in adapter or importer name; plugins can never claim these, so no discovery."""
+    return norm in ADAPTERS or norm in IMPORTERS
+
+
 def has_importer(kind: str) -> bool:
-    """Return True if ``kind`` matches a built-in or discovered plugin verification importer."""
+    """Return True if ``kind`` matches a built-in or discovered plugin verification importer.
+
+    Built-in names answer without discovery, so resolving one never loads third-party code.
+    """
     norm = normalize_importer_kind(kind)
-    return norm in IMPORTERS or norm in discover_plugin_importers()
+    if norm in IMPORTERS:
+        return True
+    if _is_builtin_name(norm):
+        return False
+    return norm in discover_plugin_importers()
 
 
 def import_payload(kind: str, store, source: str | list[str], mapping: dict[str, str] | None = None,
@@ -77,6 +89,9 @@ def import_payload(kind: str, store, source: str | list[str], mapping: dict[str,
     norm = normalize_importer_kind(kind)
     if norm in IMPORTERS:
         return IMPORTERS[norm](store, source, mapping or {}, options or {}, analysis)
+    if _is_builtin_name(norm):
+        raise KeyError(f"{kind!r} is a built-in adapter, not a verification importer; "
+                       f"known importers: {', '.join(sorted(IMPORTERS))}")
     report = discover_plugins(builtin_adapters=ADAPTERS, builtin_importers=IMPORTERS)
     if norm in report.importers:
         return invoke_importer_plugin(report.importers[norm], store, source, mapping or {}, options or {}, analysis)
@@ -87,11 +102,14 @@ def import_payload(kind: str, store, source: str | list[str], mapping: dict[str,
 
 
 def read_all(adapter: str, path: str | Path, mapping: dict[str, str], options: dict | None = None) -> dict[str, Any]:
-    if adapter in ADAPTERS:
-        fn = ADAPTERS[adapter]
-        return {pid: fn(path, sel, **(options or {})) for pid, sel in mapping.items()}
-    report = discover_plugins(builtin_adapters=ADAPTERS, builtin_importers=IMPORTERS)
     norm = normalize_plugin_name(adapter)
+    if norm in ADAPTERS:
+        fn = ADAPTERS[norm]
+        return {pid: fn(path, sel, **(options or {})) for pid, sel in mapping.items()}
+    if _is_builtin_name(norm):
+        raise KeyError(f"{adapter!r} is a built-in verification importer, not an adapter; "
+                       f"known adapters: {', '.join(sorted(ADAPTERS))}")
+    report = discover_plugins(builtin_adapters=ADAPTERS, builtin_importers=IMPORTERS)
     if norm in report.adapters:
         return invoke_adapter_plugin(report.adapters[norm], path, mapping, dict(options or {}))
     if norm in report.rejected_adapters:
