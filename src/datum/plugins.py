@@ -412,7 +412,8 @@ def _register_candidates(
     raw_items: dict[str, Any],
     *,
     kind_label: Literal["adapter", "importer"],
-    reserved: frozenset[str],
+    reserved: Mapping[str, str],
+    entry_label: str,
     coerce_fn: Callable[[Any], Any],
     protocol_name: str,
 ) -> tuple[list[str], list[str], Literal["loaded", "error", "rejected"]]:
@@ -430,7 +431,10 @@ def _register_candidates(
             worst = "rejected" if worst == "loaded" else worst
             continue
         if norm in reserved:
-            errs.append(f"plugin cannot override built-in {kind_label} {norm!r}")
+            errs.append(
+                f"plugin {entry_label} cannot register {kind_label} {norm!r}: "
+                f"the name is reserved by {reserved[norm]}"
+            )
             worst = "rejected" if worst == "loaded" else worst
             continue
         try:
@@ -499,20 +503,35 @@ def _worst_status(a: Literal["loaded", "error", "rejected"], b: Literal["loaded"
     return a if rank[a] >= rank[b] else b
 
 
+def _reserved_builtin_names(builtin_adapters: Iterable[str], builtin_importers: Iterable[str]) -> dict[str, str]:
+    """Map every normalised built-in adapter or importer name to a description of what owns it.
+
+    The union is reserved for both plugin kinds: an importer named ``json`` would otherwise be
+    routed ahead of the built-in json adapter, because readers consult importers first.
+    """
+    adapters = {normalize_plugin_name(x) for x in builtin_adapters}
+    importers = {normalize_plugin_name(x) for x in builtin_importers}
+    out: dict[str, str] = {}
+    for norm in sorted(adapters | importers):
+        owners = [label for label, names in (("adapter", adapters), ("importer", importers)) if norm in names]
+        out[norm] = " and ".join(f"built-in {o} {norm!r}" for o in owners)
+    return out
+
+
 def discover_plugins(
     *,
     builtin_adapters: Iterable[str] = BUILTIN_ADAPTER_NAMES,
     builtin_importers: Iterable[str] = BUILTIN_IMPORTER_NAMES,
 ) -> PluginDiscoveryReport:
     """Discover and validate ``datum.adapters`` and ``datum.plugins`` entry points fail-closed."""
-    reserved_adapters = frozenset(normalize_plugin_name(x) for x in builtin_adapters)
-    reserved_importers = frozenset(normalize_plugin_name(x) for x in builtin_importers)
+    reserved = _reserved_builtin_names(builtin_adapters, builtin_importers)
     report = PluginDiscoveryReport()
 
     for ep in _select_entry_points(ADAPTER_ENTRY_POINT_GROUP):
         ep_name = str(getattr(ep, "name", "") or "")
         ep_val = str(getattr(ep, "value", "") or "")
         dist_lbl = _dist_label(ep)
+        entry_label = f"entry point {ep_name!r} ({ep_val}, dist {dist_lbl})"
         try:
             loaded = _instantiate_if_zero_arg_type(ep.load())
             a_obj = _coerce_adapter(loaded)
@@ -522,11 +541,11 @@ def discover_plugins(
             raw_a = {ep_name: a_obj} if a_obj is not None else {}
             raw_i = {ep_name: i_obj} if i_obj is not None else {}
             prov_a, errs_a, st_a = _register_candidates(
-                report, raw_a, kind_label="adapter", reserved=reserved_adapters,
+                report, raw_a, kind_label="adapter", reserved=reserved, entry_label=entry_label,
                 coerce_fn=_coerce_adapter, protocol_name="DatumAdapterPlugin",
             )
             prov_i, errs_i, st_i = _register_candidates(
-                report, raw_i, kind_label="importer", reserved=reserved_importers,
+                report, raw_i, kind_label="importer", reserved=reserved, entry_label=entry_label,
                 coerce_fn=_coerce_importer, protocol_name="DatumImporterPlugin",
             )
             errs = [*errs_a, *errs_i]
@@ -548,9 +567,8 @@ def discover_plugins(
                 norm = _validate_plugin_name(ep_name)
             except PluginError:
                 norm = ""
-            if norm and norm not in reserved_adapters:
+            if norm and norm not in reserved:
                 report.rejected_adapters.setdefault(norm, err_msg)
-            if norm and norm not in reserved_importers:
                 report.rejected_importers.setdefault(norm, err_msg)
             report.entries.append(
                 PluginEntryRecord(
@@ -567,17 +585,18 @@ def discover_plugins(
         ep_name = str(getattr(ep, "name", "") or "")
         ep_val = str(getattr(ep, "value", "") or "")
         dist_lbl = _dist_label(ep)
+        entry_label = f"entry point {ep_name!r} ({ep_val}, dist {dist_lbl})"
         try:
             loaded = _instantiate_if_zero_arg_type(ep.load())
             raw_a, raw_i = _resolve_plugin_group_target(ep_name, loaded)
             if not raw_a and not raw_i:
                 raise PluginError("plugin declared neither adapters nor importers")
             prov_a, errs_a, st_a = _register_candidates(
-                report, raw_a, kind_label="adapter", reserved=reserved_adapters,
+                report, raw_a, kind_label="adapter", reserved=reserved, entry_label=entry_label,
                 coerce_fn=_coerce_adapter, protocol_name="DatumAdapterPlugin",
             )
             prov_i, errs_i, st_i = _register_candidates(
-                report, raw_i, kind_label="importer", reserved=reserved_importers,
+                report, raw_i, kind_label="importer", reserved=reserved, entry_label=entry_label,
                 coerce_fn=_coerce_importer, protocol_name="DatumImporterPlugin",
             )
             errs = [*errs_a, *errs_i]
