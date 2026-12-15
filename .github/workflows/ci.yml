@@ -84,6 +84,9 @@ jobs:
       - name: Install web dependencies
         working-directory: web
         run: npm ci --no-audit --no-fund
+      - name: Web unit tests
+        working-directory: web
+        run: npm test
       - name: Typecheck & build web UI (production + read-only demo)
         working-directory: web
         run: |
