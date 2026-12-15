@@ -7,7 +7,7 @@ import AppTour from '../components/AppTour.astro';
 import CompanionBand from '../components/CompanionBand.astro';
 import siteData from '../data/site.json';
 import { DEMO_APP_REL, DEMO_ROUTE, REPO_URL, docHref } from '../site-config.mjs';
-import { asSiteData, type StaleRow } from '../site-types';
+import { asSiteData, countText, type StaleRow } from '../site-types';
 
 const base = import.meta.env.BASE_URL;
 const S = asSiteData(siteData);
@@ -28,7 +28,7 @@ const stats = [
   { k: 'Verification pillars', v: S.counts.pillars ?? '–', src: 'examples/delta_uav' },
   { k: 'Analyses tracked', v: S.counts.analyses ?? '–', src: S.counts.analysesStale != null ? `${S.counts.analysesStale} stale in seed` : 'demo snapshot' },
   { k: 'Requirements gated', v: S.counts.requirements ?? '–', src: '4 pillars + hard gate' },
-  { k: 'Adapters + importers', v: (S.counts.adapters ?? 0) + (S.counts.importers ?? 0) || '–', src: `${S.counts.adapters ?? 5} basic · ${S.counts.importers ?? 4} rich` },
+  { k: 'Adapters + importers', v: S.counts.adapters != null && S.counts.importers != null ? S.counts.adapters + S.counts.importers : '–', src: `${countText(S.counts.adapters)} basic · ${countText(S.counts.importers)} rich` },
   { k: 'Agent-safe MCP tools', v: S.counts.mcpTools ?? '–', src: 'datum.mcp (stdio)' },
 ];
 
@@ -211,7 +211,7 @@ const changelog = [
     <div class="wrap two">
       <div>
         <Dim n="05">Measured baselines</Dim>
-        <p class="mono">CI-verified pytest &amp; UI smoke (with web/dist) · 0 ruff errors · 0 TypeScript errors · {S.counts.mcpTools ?? 7} agent-safe MCP tools</p>
+        <p class="mono">CI-verified pytest &amp; UI smoke (with web/dist) · 0 ruff errors · 0 TypeScript errors · {countText(S.counts.mcpTools)} agent-safe MCP tools</p>
         <p class="note">Not yet proven on a large multi-team production programme; <code>datum serve</code> runs locally on <code>127.0.0.1</code> (place behind an authenticating proxy that strips and re-injects <code>X-Datum-Actor</code> for shared access). <a href={`${base}status/`}>Full measured status &amp; limitations &rarr;</a></p>
       </div>
       <div>

@@ -4,17 +4,17 @@ import Dim from '../components/Dim.astro';
 import demo from '../data/demo.json';
 import siteData from '../data/site.json';
 import { DEMO_APP_REL } from '../site-config.mjs';
-import { asDemoBuildStatus, asSiteData } from '../site-types';
+import { asDemoBuildStatus, asSiteData, countText } from '../site-types';
 
 const base = import.meta.env.BASE_URL;
 const d = asDemoBuildStatus(demo);
 const S = asSiteData(siteData);
 
-const pillarsN = S.counts.pillars ?? 4;
-const reqsN = S.counts.requirements ?? 12;
-const runsN = S.counts.runs ?? 31;
-const staleN = S.counts.analysesStale ?? 4;
-const uiSections = S.counts.uiSections ?? 11;
+const pillarsN = countText(S.counts.pillars);
+const reqsN = countText(S.counts.requirements);
+const runsN = countText(S.counts.runs);
+const staleN = countText(S.counts.analysesStale);
+const uiSections = countText(S.counts.uiSections);
 
 const presets = [
   { id: 'readiness', label: '4-Pillar Readiness', hash: '#/readiness', desc: 'Aircraft, Software & model, Drawings, and Build & manufacturing gate wall' },
@@ -192,8 +192,6 @@ const highlights = [
   const btns = Array.from(document.querySelectorAll('.preset'));
   let activeHash = '#/readiness';
   let iframe = null;
-  let iframeLoaded = false;
-  let pendingHash = null;
 
   const extraHashes = {
     stale: '#/stale',
@@ -221,20 +219,12 @@ const highlights = [
     if (fullLink) fullLink.setAttribute('href', buildUrl(activeHash));
   }
 
+  // The demo frame runs at an opaque origin (no allow-same-origin), so the parent cannot read or
+  // write its location. Re-pointing src at the same URL with a new fragment is a same-document
+  // fragment navigation inside the frame (no reload); a theme change in the query reloads it.
   function applyHashToIframe(hash) {
     if (!iframe) return;
-    if (!iframeLoaded) {
-      pendingHash = hash;
-      return;
-    }
-    try {
-      iframe.contentWindow.location.hash = hash;
-      pendingHash = null;
-    } catch {
-      iframeLoaded = false;
-      pendingHash = hash;
-      iframe.src = buildUrl(hash);
-    }
+    iframe.src = buildUrl(hash);
   }
 
   function mountDemo(hash) {
@@ -242,23 +232,13 @@ const highlights = [
     if (!iframe) {
       host.innerHTML = '';
       host.classList.add('loaded');
-      iframeLoaded = false;
-      pendingHash = hash;
       iframe = document.createElement('iframe');
       iframe.title = 'Datum read-only web UI demo';
-      iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+      // Never allow-scripts together with allow-same-origin: a same-origin frame can remove its own
+      // sandbox. allow-popups + allow-popups-to-escape-sandbox let "Evidence pack" open the static
+      // pack in a normal top-level tab; allow-downloads keeps "Download HTML" working.
+      iframe.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads');
       iframe.setAttribute('referrerpolicy', 'no-referrer');
-      iframe.addEventListener('load', () => {
-        iframeLoaded = true;
-        if (pendingHash && iframe?.contentWindow) {
-          try {
-            if (iframe.contentWindow.location.hash !== pendingHash) {
-              iframe.contentWindow.location.hash = pendingHash;
-            }
-          } catch {}
-          pendingHash = null;
-        }
-      });
       iframe.src = buildUrl(hash);
       host.appendChild(iframe);
       return;
@@ -279,7 +259,8 @@ const highlights = [
     const theme = e?.detail === 'dark' || e?.detail === 'light' ? e.detail : curTheme();
     if (fullLink) fullLink.setAttribute('href', `${appBase}?theme=${theme}${activeHash}`);
     if (iframe?.contentWindow) {
-      iframe.contentWindow.postMessage({ type: 'datum-theme', theme }, location.origin);
+      // The frame's origin is opaque, so a concrete targetOrigin would never match; the payload is only a theme name.
+      iframe.contentWindow.postMessage({ type: 'datum-theme', theme }, '*');
     }
   });
 

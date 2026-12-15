@@ -210,6 +210,15 @@ const siteData = {
   })),
 };
 
+if (!siteData.hasDemoData) {
+  const why = `sync-data: demo data missing or incomplete (${demoJsonPath} needs /readiness and /summary); run web/scripts/export_demo_data.py first`;
+  if (process.env.CI) {
+    console.error(`${why}. Refusing to build a site with unknown counts in CI.`);
+    process.exit(1);
+  }
+  console.warn(`${why}. Live counts will render as unknown.`);
+}
+
 writeFileSync(join(dataDir, 'site.json'), JSON.stringify(siteData, null, 2));
 console.log(
   `sync-data: ${copied} media files, ${siteData.counts.pillars ?? 'n/a'} pillars, ${siteData.counts.analyses ?? 'n/a'} analyses, ${siteData.counts.requirements ?? 'n/a'} reqs, ${siteData.counts.runs ?? 'n/a'} runs, commit ${commit}`,

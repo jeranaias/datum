@@ -1,17 +1,17 @@
 ---
 import siteData from '../data/site.json';
 import { DEMO_ROUTE, REPO_URL, docHref } from '../site-config.mjs';
-import { asSiteData } from '../site-types';
+import { asSiteData, countText } from '../site-types';
 
 // Build in public: exact visual twin of OpenTraveler's BuildInPublic.astro.
 interface Props { compact?: boolean; id?: string }
 const { compact = false, id = 'status' } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 const S = asSiteData(siteData);
-const adaptersCount = S.counts.adapters ?? 5;
-const importersCount = S.counts.importers ?? 4;
-const mcpCount = S.counts.mcpTools ?? 7;
-const uiSections = S.counts.uiSections ?? 11;
+const adaptersCount = countText(S.counts.adapters);
+const importersCount = countText(S.counts.importers);
+const mcpCount = countText(S.counts.mcpTools);
+const uiSections = countText(S.counts.uiSections);
 
 type ItemState = 'today' | 'planned';
 interface BuildItem {

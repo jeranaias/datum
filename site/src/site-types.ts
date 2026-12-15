@@ -109,3 +109,8 @@ export function asDemoBuildStatus(raw: unknown): DemoBuildStatus {
   }
   return raw as DemoBuildStatus;
 }
+
+/** Render a live count, or "unknown" when the snapshot did not provide one (never a made-up number). */
+export function countText(v: number | null | undefined): string {
+  return typeof v === 'number' && Number.isFinite(v) ? String(v) : 'unknown';
+}

@@ -1,20 +1,40 @@
 ---
 import siteData from '../data/site.json';
 import { DEMO_ROUTE } from '../site-config.mjs';
-import { asSiteData } from '../site-types';
+import { asSiteData, countText, type PillarRow } from '../site-types';
 
 // Interactive drafting-grid hero schematic: pairs visually with OpenTraveler's HeroViewport.
 // Lets visitors inspect the live staleness ripple, file hash cascade, proposed decision D-0003,
 // and 4-pillar release gate from the seeded Example delta UAV dataset (zero external libraries).
 const base = import.meta.env.BASE_URL;
 const S = asSiteData(siteData);
-const totalRuns = S.counts.runs ?? 31;
-const totalDecisions = S.counts.decisions ?? 3;
-const totalPillars = S.counts.pillars ?? 4;
-const issueNames = S.issues.length ? S.issues.map((i) => i.name) : ['A.1', 'A.2'];
-const totalBlockers = S.pillars.length
-  ? S.pillars.reduce((acc, p) => acc + (p.blockers ?? 0), 0)
-  : 13;
+const totalRuns = countText(S.counts.runs);
+const totalDecisions = countText(S.counts.decisions);
+const totalPillars = countText(S.counts.pillars);
+const issueNames = S.issues.map((i) => i.name);
+const latestIssue = issueNames[0]; // the issues list is newest first
+// Live pillar numbers only: a missing value renders "unknown" or nothing, never a placeholder count.
+const totalBlockers = S.pillars.length && S.pillars.every((p) => typeof p.blockers === 'number')
+  ? String(S.pillars.reduce((acc, p) => acc + p.blockers, 0))
+  : 'unknown';
+const blockedPillars = S.pillars.length ? String(S.pillars.filter((p) => p.status !== 'pass').length) : 'unknown';
+const pillarShort = (p: PillarRow) => p.title.split(/[\s&]+/)[0] || p.id;
+const pillarState = (p: PillarRow): { text: string; status: 'stale' | 'fail' | 'ok' } => {
+  const stale = p.counts?.stale;
+  const fail = p.counts?.fail;
+  if (typeof fail === 'number' && fail > 0) return { text: `${fail} red`, status: 'fail' };
+  if (typeof stale === 'number' && stale > 0) return { text: `${stale} stale`, status: 'stale' };
+  return { text: p.status, status: p.status === 'pass' ? 'ok' : 'stale' };
+};
+const hardGate = S.pillars.flatMap((p) => p.requirements).find((r) => r.id === 'B1');
+const gateFacts = S.pillars.length
+  ? S.pillars.map((p) => `${pillarShort(p)}: ${pillarState(p).text}`).join(' · ') +
+    (hardGate ? ` (B1 HARD GATE ${hardGate.status === 'pass' ? 'met' : hardGate.status})` : '')
+  : '';
+const gateAnalyses: SlideNode[] = S.pillars.map((p) => {
+  const st = pillarState(p);
+  return { name: `${p.title} (${st.text})`, status: st.status, tag: p.status === 'pass' ? undefined : 'blocked' };
+});
 
 interface SlideNode {
   name: string;
@@ -105,16 +125,11 @@ const slides: Slide[] = [
     id: 'gate',
     key: '04',
     code: `GATE · ${totalPillars} Verification Pillars`,
-    title: `${totalPillars} of ${totalPillars} pillars blocked in working draft (post-${issueNames[0] ?? 'A.2'})`,
-    facts: 'Aircraft: 5 stale · Software: 1 red · Drawings: 1 red · Build: 2 red (B1 HARD GATE met)',
+    title: `${blockedPillars} of ${totalPillars} pillars blocked in working draft${latestIssue ? ` (post-${latestIssue})` : ''}`,
+    facts: gateFacts,
     source: 'datum issue precheck',
-    delta: `${totalBlockers} waivable blockers · 0 hard-gate fails`,
-    analyses: [
-      { name: 'Aircraft (5 stale)', status: 'stale', tag: 'blocked' },
-      { name: 'Software & model (1 red)', status: 'fail', tag: 'blocked' },
-      { name: 'Drawings (1 red)', status: 'fail', tag: 'blocked' },
-      { name: 'Build & mfg (2 red)', status: 'fail', tag: 'blocked' },
-    ],
+    delta: `${totalBlockers} waivable blockers${hardGate ? (hardGate.status === "fail" ? " · B1 hard gate failing" : " · 0 hard-gate fails") : ""}`,
+    analyses: gateAnalyses,
     reqs: [
       { id: 'M2', label: 'Ground-effect h/b scaling (2 fail)', status: 'fail' },
       { id: 'D1', label: 'Issued drawing criticals (1 fail)', status: 'fail' },
@@ -210,7 +225,7 @@ if (!firstSlide) {
     ))}
   </div>
   <p class="vp-src note">
-    Snapshot from <code>examples/delta_uav/seed.py</code>: {totalRuns} runs, {totalDecisions} decisions, {issueNames.length} frozen issues ({issueNames.map((n, idx) => (<>{idx > 0 ? ', ' : ''}<code>{n}</code></>))}), {totalPillars} pillars.
+    Snapshot from <code>examples/delta_uav/seed.py</code>: {totalRuns} runs, {totalDecisions} decisions, {countText(S.counts.issues)} frozen issues{issueNames.length > 0 && (<> ({issueNames.map((n, idx) => (<>{idx > 0 ? ', ' : ''}<code>{n}</code></>))})</>)}, {totalPillars} pillars.
   </p>
 </figure>
 

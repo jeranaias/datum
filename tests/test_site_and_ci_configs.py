@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -337,3 +338,101 @@ def test_sync_docs_blocks_traversal_and_missing_sources(tmp_path: Path):
     assert fail_proc.returncode != 0
     assert sentinel.is_file()
 
+
+
+def _demo_iframe_sandbox() -> set[str]:
+    demo_txt = (SITE_DIR / "src" / "pages" / "demo.astro").read_text(encoding="utf-8")
+    values = re.findall(r"""setAttribute\(\s*['"]sandbox['"]\s*,\s*['"]([^'"]*)['"]\s*\)""", demo_txt)
+    values += re.findall(r"""<iframe\b[^>]*\bsandbox\s*=\s*['"]([^'"]*)['"]""", demo_txt)
+    assert len(values) == 1, f"expected exactly one sandbox value for the demo iframe, found {values!r}"
+    return set(values[0].split())
+
+
+def test_demo_iframe_sandbox_is_not_escapable_and_allows_open_pack():
+    tokens = _demo_iframe_sandbox()
+    # allow-scripts + allow-same-origin together let the frame remove its own sandbox.
+    assert not {"allow-scripts", "allow-same-origin"} <= tokens, tokens
+    assert "allow-scripts" in tokens, "the demo is a React app and needs scripts"
+    # web/src/pages/Issues.tsx opens the evidence pack with target="_blank"; it must open as a normal tab.
+    assert {"allow-popups", "allow-popups-to-escape-sandbox"} <= tokens, tokens
+    issues_tsx = (REPO / "web" / "src" / "pages" / "Issues.tsx").read_text(encoding="utf-8")
+    assert re.search(r'href=\{packHref\(i\.name\)\}\s+target="_blank"', issues_tsx)
+
+
+def test_demo_page_does_not_touch_opaque_frame_location():
+    # Without allow-same-origin the frame is cross-origin to the page: location reads/writes throw,
+    # and a concrete postMessage targetOrigin never matches.
+    demo_txt = (SITE_DIR / "src" / "pages" / "demo.astro").read_text(encoding="utf-8")
+    assert "contentWindow.location" not in demo_txt
+    assert "location.origin);" not in demo_txt
+
+
+def test_site_has_no_numeric_literal_fallbacks_for_live_counts():
+    offenders = []
+    for path in sorted((SITE_DIR / "src").rglob("*")):
+        if path.suffix not in {".astro", ".ts", ".mjs", ".js", ".tsx"} or "data" in path.relative_to(SITE_DIR).parts:
+            continue
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if re.search(r"\?\?\s*-?\d", line):
+                offenders.append(f"{path.relative_to(REPO)}:{lineno}: {line.strip()}")
+    assert not offenders, "made-up fallback numbers for live counts:\n" + "\n".join(offenders)
+
+
+def test_hero_gate_facts_come_from_live_pillars():
+    hero = (SITE_DIR / "src" / "components" / "HeroRipple.astro").read_text(encoding="utf-8")
+    assert "Aircraft: 5 stale" not in hero
+    assert re.search(r"facts:\s*gateFacts", hero)
+
+
+def _isolated_sync_data_copy(tmp_path: Path, with_demo_data: bool) -> Path:
+    work = tmp_path / "repo"
+    shutil.copytree(SITE_DIR, work / "site", ignore=shutil.ignore_patterns("node_modules", "dist", ".astro", "data"))
+    (work / "src" / "datum" / "adapters").mkdir(parents=True)
+    shutil.copy2(REPO / "src" / "datum" / "adapters" / "__init__.py", work / "src" / "datum" / "adapters" / "__init__.py")
+    shutil.copy2(REPO / "src" / "datum" / "mcp.py", work / "src" / "datum" / "mcp.py")
+    (work / "web" / "src").mkdir(parents=True)
+    shutil.copy2(REPO / "web" / "src" / "App.tsx", work / "web" / "src" / "App.tsx")
+    if with_demo_data:
+        shutil.copy2(REPO / "web" / "src" / "demoData.json", work / "web" / "src" / "demoData.json")
+    return work
+
+
+def _run_sync_data(work: Path, ci: bool) -> subprocess.CompletedProcess[str]:
+    env = {k: v for k, v in os.environ.items() if k != "CI"}
+    env["GITHUB_SHA"] = "0123456789abcdef"  # the copy is not a git checkout; keep the commit check out of the way
+    if ci:
+        env["CI"] = "1"
+    return subprocess.run(
+        ["node", str(work / "site" / "scripts" / "sync-data.mjs")],
+        cwd=work / "site",
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+
+
+def test_sync_data_fails_in_ci_without_demo_data(tmp_path: Path):
+    work = _isolated_sync_data_copy(tmp_path, with_demo_data=False)
+    proc = _run_sync_data(work, ci=True)
+    assert proc.returncode != 0, proc.stdout
+    assert "demo data missing" in proc.stderr
+    assert not (work / "site" / "src" / "data" / "site.json").exists()
+
+
+def test_sync_data_warns_locally_without_demo_data(tmp_path: Path):
+    work = _isolated_sync_data_copy(tmp_path, with_demo_data=False)
+    proc = _run_sync_data(work, ci=False)
+    assert proc.returncode == 0, proc.stderr
+    assert "demo data missing" in proc.stderr
+    site_json = json.loads((work / "site" / "src" / "data" / "site.json").read_text(encoding="utf-8"))
+    assert site_json["hasDemoData"] is False
+    assert site_json["counts"]["runs"] is None
+
+
+def test_sync_data_passes_in_ci_with_demo_data(tmp_path: Path):
+    work = _isolated_sync_data_copy(tmp_path, with_demo_data=True)
+    proc = _run_sync_data(work, ci=True)
+    assert proc.returncode == 0, proc.stderr
+    site_json = json.loads((work / "site" / "src" / "data" / "site.json").read_text(encoding="utf-8"))
+    assert site_json["hasDemoData"] is True

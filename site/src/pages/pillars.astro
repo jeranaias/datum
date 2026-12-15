@@ -3,7 +3,7 @@ import Sheet from '../layouts/Sheet.astro';
 import Dim from '../components/Dim.astro';
 import siteData from '../data/site.json';
 import { DEMO_APP_REL, DEMO_ROUTE } from '../site-config.mjs';
-import { asSiteData } from '../site-types';
+import { asSiteData, countText } from '../site-types';
 
 const base = import.meta.env.BASE_URL;
 const S = asSiteData(siteData);
@@ -45,7 +45,7 @@ function packHref(iss: { name: string; pack_rel: string | null }): string {
                 <span class={`badge mono ${statusClass(p.status)}`}>{p.status}</span>
               </div>
               <p class="pcard-meta mono">
-                {p.counts?.pass ?? 0} pass · {p.counts?.marginal ?? 0} marg · {p.counts?.fail ?? 0} fail · {p.counts?.stale ?? 0} stale · {p.counts?.unverified ?? 0} unv · {p.blockers ?? 0} blockers
+                {countText(p.counts?.pass)} pass · {countText(p.counts?.marginal)} marg · {countText(p.counts?.fail)} fail · {countText(p.counts?.stale)} stale · {countText(p.counts?.unverified)} unv · {countText(p.blockers)} blockers
               </p>
               <ul class="pcard-reqs">
                 {p.requirements.map((r) => (

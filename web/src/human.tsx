@@ -135,7 +135,7 @@ export function GlossaryButton() {
           <dl className="glossary">
             {GLOSSARY.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
-          <p className="muted small">Want the tour again? <button className="link-btn" onClick={() => { localStorage.removeItem(INTRO_KEY); window.location.assign("/"); }}>Show the intro</button></p>
+          <p className="muted small">Want the tour again? <button className="link-btn" onClick={() => { try { localStorage.removeItem(INTRO_KEY); } catch { /* storage blocked (sandboxed demo) */ } window.location.assign("/"); }}>Show the intro</button></p>
         </Dialog>
       )}
     </>
