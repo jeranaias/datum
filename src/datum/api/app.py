@@ -110,6 +110,14 @@ class RerunBody(BaseModel):
     reviewed_plan: list[str] | None = None
 
 
+def _refuse_if_plan_drifted(state: Any, body: RerunBody) -> None:
+    """409 when the plan the server would run now is not the plan the caller reviewed."""
+    now = [p["name"] for p in views.rerun_plan(state, body.include_never_run, domain=body.domain) if not p["manual"]]
+    if now != body.reviewed_plan:
+        raise HTTPException(409, f"re-run plan changed since review: reviewed {body.reviewed_plan}, "
+                                 f"now {now}; dry-run again and review the new plan")
+
+
 class SetBody(BaseModel):
     value: Any
     reason: str = ""
@@ -286,15 +294,11 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
     # ----------------------------------------------------------------- writes
     @r.post("/rerun")
     def rerun(body: RerunBody, a: Actor = Depends(who)):
+        if body.yes and body.reviewed_plan is not None:
+            _refuse_if_plan_drifted(svc.state(), body)
         if not body.yes:
             return {"dry_run": True, "plan": views.rerun_plan(svc.state(), body.include_never_run, domain=body.domain)}
         with _lock:
-            if body.reviewed_plan is not None:
-                now = [p["name"] for p in views.rerun_plan(svc.state(), body.include_never_run, domain=body.domain)
-                       if not p["manual"]]
-                if now != body.reviewed_plan:
-                    raise HTTPException(409, f"re-run plan changed since review: reviewed {body.reviewed_plan}, "
-                                             f"now {now}; dry-run again and review the new plan")
             done = svc.rerun(a, include_never_run=body.include_never_run, domain=body.domain)
         s = svc.state()
         return {"dry_run": False, "runs": [views.run_summary(x.run, s) for x in done], "counts": views.counts(s)}
