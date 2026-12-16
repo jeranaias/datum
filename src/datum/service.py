@@ -1019,8 +1019,8 @@ class Datum:
                 resolved = p.resolve()
                 try:
                     resolved.relative_to(self.root.resolve())
-                except ValueError:
-                    raise DatumError(f"record {record!r} resolves outside the project root")
+                except ValueError as exc:
+                    raise DatumError(f"record {record!r} resolves outside the project root") from exc
                 digest, st_mtime = _hash_and_mtime(resolved)
                 if sha256 and norm_sha(sha256) != digest:
                     raise DatumError(f"{record}: sha256 is {digest}, not the {norm_sha(sha256)} given")

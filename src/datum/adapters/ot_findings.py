@@ -182,8 +182,8 @@ def _parse_files(sources: list[tuple[str, Path]], store, options: dict[str, Any]
     include_systemic = _as_bool(options.get("include_systemic", True), True)
     try:
         max_failures = int(options.get("max_failures", 30))
-    except (TypeError, ValueError):
-        raise DatumError(f"invalid max_failures: {options.get('max_failures')!r}")
+    except (TypeError, ValueError) as exc:
+        raise DatumError(f"invalid max_failures: {options.get('max_failures')!r}") from exc
     max_failures = max(0, max_failures)
 
     rows: list[dict[str, Any]] = []

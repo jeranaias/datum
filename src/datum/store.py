@@ -254,21 +254,22 @@ class Store:
             return []
         current: dict[str, tuple[float, Run]] = {}
         for f in sorted(d.rglob("*.json")):
+            rel_key = f.relative_to(d).as_posix()
             try:
                 mtime = f.stat().st_mtime
             except OSError:
                 continue
-            if self._runs_cache is not None and f.name in self._runs_cache:
-                cached_mtime, cached_run = self._runs_cache[f.name]
+            if self._runs_cache is not None and rel_key in self._runs_cache:
+                cached_mtime, cached_run = self._runs_cache[rel_key]
                 if cached_mtime == mtime:
-                    current[f.name] = (mtime, cached_run)
+                    current[rel_key] = (mtime, cached_run)
                     continue
             try:
                 run = Run.model_validate_json(f.read_text(encoding="utf-8"))
             except Exception:
                 rel = f.relative_to(self.dir)
                 raise DatumError(f"corrupt runs file {rel}: invalid or unreadable") from None
-            current[f.name] = (mtime, run)
+            current[rel_key] = (mtime, run)
         self._runs_cache = current
         runs = [r for _, r in current.values()]
         runs.sort(key=lambda r: (r.time, r.id))

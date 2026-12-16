@@ -42,7 +42,7 @@ def _numeric(raw: str) -> Any:
     if not rest or rest[0].isspace() or rest[0] in ",;":
         return float(token)
     unambiguous = "." in token or "e" in token.lower()
-    if unambiguous and rest.isalpha():
+    if unambiguous and rest.isalpha() and rest.lower() != "e":
         return float(token)
     return raw
 

@@ -315,6 +315,6 @@ def serve_stdio(root: Path | str | None = None, actor: Actor | None = None,
             try:
                 out.write(json.dumps(resp, default=str) + "\n")
                 out.flush()
-            except (BrokenPipeError, KeyboardInterrupt):
+            except BrokenPipeError:
                 return 0
     return 0

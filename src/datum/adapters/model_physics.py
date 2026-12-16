@@ -117,13 +117,16 @@ def _parse_openloop_verify(data: dict[str, Any], options: dict[str, Any]) -> tup
         raise DatumError(f"openloop_verify has no inertia tag {tag!r} (available: {', '.join(inertia_map)})")
     in_tag = inertia_map[tag]
     ixz_tol = _float_opt(options, "ixz_tol", 0.01)
-    assert ixz_tol is not None
+    if ixz_tol is None:
+        raise DatumError("ixz_tol must not be None")
     cad_dry = _float_opt(options, "cad_ixz_dry")
     cad_full = _float_opt(options, "cad_ixz_full")
     kge_1b_max = _float_opt(options, "kge_1b_max", 1.005)
-    assert kge_1b_max is not None
+    if kge_1b_max is None:
+        raise DatumError("kge_1b_max must not be None")
     phi_td_min = _float_opt(options, "phi_td_min", 0.80)
-    assert phi_td_min is not None
+    if phi_td_min is None:
+        raise DatumError("phi_td_min must not be None")
 
     # Locate full & dry inertia records (flexible key naming)
     full_rec = in_tag.get("full") or next((v for k, v in in_tag.items() if k.endswith("_full") and "lin" not in k), None)
@@ -287,9 +290,11 @@ def _parse_model_check(data: dict[str, Any], options: dict[str, Any]) -> tuple[d
 
 def _parse_doublet(data: dict[str, Any], options: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
     zeta_min = _float_opt(options, "zeta_min", 0.19)
-    assert zeta_min is not None
+    if zeta_min is None:
+        raise DatumError("zeta_min must not be None")
     zwn_min = _float_opt(options, "zwn_min", 0.35)
-    assert zwn_min is not None
+    if zwn_min is None:
+        raise DatumError("zwn_min must not be None")
     min_good = _int_opt(options, "min_good", 1)
 
     zeta_off: float | None
