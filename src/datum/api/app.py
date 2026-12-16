@@ -151,13 +151,26 @@ class ThresholdBody(BaseModel):
 MAX_UPLOAD = 25 * 1024 * 1024
 
 
-def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | None | bool = None) -> FastAPI:
+_LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+
+
+def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | None | bool = None,
+               strict_auth: bool | None = None) -> FastAPI:
     """``web_dist=False`` disables the UI; ``None`` looks for ``web/dist``."""
     svc = Datum(root)
     app = FastAPI(title="Datum", version=__version__)
     r = APIRouter(prefix="/api")
 
-    def who(x_datum_actor: str | None = Header(None)) -> Actor:
+    if strict_auth is None:
+        strict_auth = os.environ.get("DATUM_STRICT_AUTH") == "1"
+
+    def who(request: Request, x_datum_actor: str | None = Header(None)) -> Actor:
+        text = (x_datum_actor or "").strip()
+        if not text:
+            client_host = request.client.host if request.client else None
+            is_loopback = client_host is None or client_host in _LOOPBACK
+            if strict_auth or not is_loopback:
+                raise HTTPException(401, "X-Datum-Actor header is required")
         return parse_actor(x_datum_actor)
 
     @app.exception_handler(HumanOnly)
@@ -358,6 +371,8 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
     def record_result(name: str, body: RecordBody, a: Actor = Depends(who)):
         data = None
         if body.file_b64:
+            if len(body.file_b64) > MAX_UPLOAD:
+                raise HTTPException(413, "result file is larger than 25 MB; record it with `datum record` instead")
             import base64
             import binascii
             try:

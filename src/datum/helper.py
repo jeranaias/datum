@@ -50,6 +50,11 @@ def inputs(analysis: str | None = None) -> dict[str, Any]:
         data = json.loads(Path(f).read_text(encoding="utf-8"))
         _ctx.update(analysis=data.get("analysis"), issue=data.get("issue"), inputs=dict(data.get("inputs", {})),
                     files=list(data.get("files", {})), root=data.get("root"))
+        try:
+            from .store import Store as _S
+            _ctx["variant"] = _S(Path(data.get("root") or ".")).load_project().active_variant
+        except Exception:
+            _ctx["variant"] = None
         return dict(_ctx["inputs"])
     from .store import Store, find_root  # project lookup needs the full package
     root = find_root()
@@ -61,7 +66,8 @@ def inputs(analysis: str | None = None) -> dict[str, Any]:
     ids = a.consumes if a else list(params)
     vals = {pid: params[pid].current(project.active_variant) for pid in ids if pid in params}
     _ctx.update(analysis=analysis, issue=project.working_issue, inputs=dict(vals),
-                files=list(a.files) if a else [], root=str(root))
+                files=list(a.files) if a else [], root=str(root),
+                variant=project.active_variant)
     return dict(vals)
 
 
@@ -86,16 +92,19 @@ def record(outputs: Mapping[str, Any], inputs: Mapping[str, Any] | None = None, 
         hashes = {}
         for rel in files:
             p = root / rel
-            if p.is_file():
-                hashes[str(rel).replace("\\", "/")] = _sha(p)
+            if not p.is_file():
+                raise FileNotFoundError(f"datum.record: declared input file not found: {rel}")
+            hashes[str(rel).replace("\\", "/")] = _sha(p)
     arts = {}
     for rel in artefacts or []:
         p = root / rel
-        if p.is_file():
-            arts[str(rel).replace("\\", "/")] = _sha(p)
+        if not p.is_file():
+            raise FileNotFoundError(f"datum.record: declared artefact file not found: {rel}")
+        arts[str(rel).replace("\\", "/")] = _sha(p)
     stanza = {
         "analysis": analysis,
         "issue": issue or _ctx.get("issue") or os.environ.get("DATUM_ISSUE"),
+        "variant": _ctx.get("variant"),
         "inputs": {**used, "files": hashes},
         "outputs": dict(outputs),
     }

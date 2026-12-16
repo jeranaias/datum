@@ -93,6 +93,10 @@ class Frozen:
         self.s, self.i = s, issue
         self.t = parse_time(issue.time)
         self.parent = next((x for x in s.issues if x.name == issue.parent), None)
+        # REM-DAT-0673: an evidence pack is a frozen record. Only issues frozen at or before this one
+        # may appear in it; a later issue (A.2) must never rewrite the history of an earlier one (A.1).
+        self.history: list[Issue] = sorted((x for x in s.issues if parse_time(x.time) <= self.t),
+                                           key=lambda x: (parse_time(x.time), x.name))
         self.runs: dict[str, Run] = {}
         for analysis, rid in issue.runs.items():
             r = s.run_by_id(rid)
@@ -491,8 +495,10 @@ def _requirement(f: Frozen, q: Requirement, k: int = 1, n: int = 1) -> str:
     sl = f.slack(q, v)
     t = f.thr(q)
     band = q.margin.band(t) if t is not None else None
+    # REM-DAT-0673: history is scoped to issues frozen at or before this issue, so neither the chart
+    # nor the table can show a later issue's value, status or label.
     points = []
-    for iss in f.s.issues:
+    for iss in f.history:
         points.append((iss.name, f.req_value(q, iss), iss.requirements.get(q.id, "unverified"), iss.name == f.i.name))
     hist_rows = "".join(f'<tr class="{"this" if this else ""}"><td class="mono">{e(lab)}</td>'
                         f'<td class="r mono">{num(val)} <span class="unit">{e(q.unit) if val is not None else ""}</span></td>'

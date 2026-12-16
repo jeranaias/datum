@@ -68,13 +68,39 @@ def _load_checks_from_sqlite(path: Path, options: dict[str, Any]) -> tuple[list[
     return list(checks), f"sqlite assembly {rec_id} (root={rec_root}, status={rec_status})"
 
 
+_FALSE_TOKENS = {"false", "0", "no", "n", "off", ""}
+_TRUE_TOKENS = {"true", "1", "yes", "y", "on"}
+
+
+def _as_bool(v: Any, default: bool = False) -> bool:
+    """Interpret a gate verdict flag by meaning, never by Python truthiness.
+
+    ``bool("false")`` is ``True``, so naive coercion records a failing gate as
+    passing or silently treats an unwaived gate as waived. Unrecognized strings
+    are refused rather than guessed.
+    """
+    if isinstance(v, bool):
+        return v
+    if v is None:
+        return default
+    if isinstance(v, (int, float)):
+        return bool(v)
+    if isinstance(v, str):
+        token = v.strip().lower()
+        if token in _FALSE_TOKENS:
+            return False
+        if token in _TRUE_TOKENS:
+            return True
+    raise DatumError(f"ot_gates: unrecognized boolean flag {v!r}")
+
+
 def _normalize_check(raw: Any) -> dict[str, Any]:
     if isinstance(raw, (list, tuple)) and len(raw) >= 4:
         gid, ok, severity, count = raw[0], raw[1], raw[2], raw[3]
         return {
             "id": str(gid),
             "name": str(gid),
-            "ok": bool(ok),
+            "ok": _as_bool(ok),
             "severity": str(severity or "major").lower(),
             "finding_count": int(count or 0),
             "findings": [],
@@ -89,12 +115,12 @@ def _normalize_check(raw: Any) -> dict[str, Any]:
         return {
             "id": str(raw.get("id") or ""),
             "name": str(raw.get("name") or raw.get("id") or ""),
-            "ok": bool(raw.get("ok", False)),
+            "ok": _as_bool(raw.get("ok", False)),
             "severity": str(raw.get("severity") or "major").lower(),
             "finding_count": int(f_count),
             "findings": list(findings) if isinstance(findings, list) else [],
             "mode": str(raw.get("mode") or "block").lower(),
-            "waived": bool(raw.get("waived", False)),
+            "waived": _as_bool(raw.get("waived", False)),
         }
     raise DatumError(f"unsupported check entry in ot_gates: {raw!r}")
 
@@ -199,13 +225,39 @@ def _remap(metrics: dict[str, Any], failures: list[dict[str, Any]], mapping: dic
     return outputs, out_fails
 
 
+def _provenance_files(store, path: Path, src: str) -> dict[str, str]:
+    """Hash the source plus any existing SQLite WAL/SHM sidecars.
+
+    In WAL mode committed gate results can live in ``<db>-wal``; hashing only the
+    main database file means gate flips never change the recorded hash, so stale
+    evidence is never flagged. Sidecars are only read, never created.
+    """
+    files: dict[str, str] = {}
+    rel = store.rel(path) if Path(src).is_absolute() else str(src).replace("\\", "/")
+    files[rel] = sha256_file(path)
+    for suffix in ("-wal", "-shm"):
+        sidecar = path.with_name(path.name + suffix)
+        if not sidecar.is_file():
+            continue
+        try:
+            side_rel = store.rel(sidecar)
+        except Exception:  # pragma: no cover - store without rel()
+            side_rel = sidecar.name
+        files[side_rel] = sha256_file(sidecar)
+    return files
+
+
 def import_data(store, source: str | list[str], mapping: dict[str, str], options: dict[str, Any], analysis=None) -> ImportedPayload:
     src = source[0] if isinstance(source, list) else source
     p = store.path(src)
     metrics, failures, notes = _parse_path(p, options)
     outputs, failures = _remap(metrics, failures, mapping)
-    rel = store.rel(p) if Path(src).is_absolute() else str(src).replace("\\", "/")
-    return ImportedPayload(outputs=outputs, files={rel: sha256_file(p)}, failures=failures, notes=notes)
+    return ImportedPayload(
+        outputs=outputs,
+        files=_provenance_files(store, p, str(src)),
+        failures=failures,
+        notes=notes,
+    )
 
 
 def read(path: str | Path, selector: str, **options: Any) -> Any:

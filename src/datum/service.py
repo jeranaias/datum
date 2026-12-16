@@ -778,13 +778,15 @@ class Datum:
             )
             w_body = json.dumps(waiver_record.model_dump(mode="json", exclude={"sha256"}), sort_keys=True)
             waiver_record.sha256 = sha256_bytes(w_body.encode("utf-8"))
-            self.store.save_waiver(waiver_record)
-        return self._freeze(
+        issue = self._freeze(
             s, name, actor, stale, failing,
             waiver=waiver_record.reason if waiver_record else None,
             waiver_record=waiver_record,
             blocked_unverified=blocked_unverified,
         )
+        if waiver_record is not None:
+            self.store.save_waiver(waiver_record)
+        return issue
 
     def import_issue(self, name: str, record: str, actor: Actor, sha256: str | None = None,
                      record_time: str | None = None, note: str = "", variant: str | None = None) -> Issue:
@@ -797,12 +799,17 @@ class Datum:
         p = self.store.path(record)
         digest = None
         if p.is_file():
-            digest = sha256_file(p)
+            resolved = p.resolve()
+            try:
+                resolved.relative_to(self.root.resolve())
+            except ValueError:
+                raise DatumError(f"record {record!r} resolves outside the project root")
+            digest = sha256_file(resolved)
             if sha256 and norm_sha(sha256) != digest:
                 raise DatumError(f"{record}: sha256 is {digest}, not the {norm_sha(sha256)} given")
-            record = self.store.rel(p)
+            record = self.store.rel(resolved)
             if record_time is None:
-                record_time = _dt.datetime.fromtimestamp(p.stat().st_mtime).astimezone().isoformat(timespec="seconds")
+                record_time = _dt.datetime.fromtimestamp(resolved.stat().st_mtime).astimezone().isoformat(timespec="seconds")
         elif sha256:
             digest = norm_sha(sha256)
         else:
@@ -866,7 +873,6 @@ class Datum:
         self.store.save_issue(issue)
         saved = self.store.load_project()
         saved.current_issue = name
-        saved.active_variant = project.active_variant
         self.store.save_project(saved)
         return issue
 

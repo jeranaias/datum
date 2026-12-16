@@ -29,7 +29,15 @@ def read(path: str | Path, selector: str, row: int = -1, where: str | None = Non
         raise KeyError(f"{path}: no matching rows")
     if selector not in rows[0]:
         raise KeyError(f"{path}: no column {selector!r} (have {', '.join(rows[0])})")
-    vals = [_num(r[selector].strip()) for r in rows]
+    vals = []
+    for i, r in enumerate(rows):
+        v = r.get(selector)
+        if v is None:
+            raise KeyError(
+                f"{path}: row {i} has no value for column {selector!r} "
+                f"(ragged row: fewer fields than the header)"
+            )
+        vals.append(_num(v.strip()))
     if agg in (None, "row"):
         return vals[row]
     if agg == "first":

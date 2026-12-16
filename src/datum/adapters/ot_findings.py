@@ -88,9 +88,29 @@ def _resolve_sources(store, source: str | list[str], analysis=None) -> list[tupl
     return sorted(found.items(), key=lambda kv: kv[0])
 
 
+_CRITICAL_SEVS = {
+    "critical", "crit", "blocker", "fatal", "sev1", "sev-1", "s1", "p0", "p1", "high", "urgent", "emergency",
+}
+_MAJOR_SEVS = {"major", "maj", "sev2", "sev-2", "s2", "p2", "medium", "med", "moderate", "warn", "warning"}
+_MINOR_SEVS = {"minor", "min", "low", "sev3", "sev-3", "sev4", "s3", "s4", "p3", "p4", "info", "informational", "note", "notes", "trivial", "cosmetic"}
+
+
+def _cell_text(val: Any) -> str:
+    """Coerces scalar or DictReader overflow list cells cleanly to text without AttributeError."""
+    if val is None:
+        return ""
+    if isinstance(val, str):
+        return val.strip()
+    if isinstance(val, (list, tuple)):
+        return ",".join(str(x).strip() for x in val if x is not None and str(x).strip()).strip()
+    return str(val).strip()
+
+
 def _normalize_row(row: dict[str, Any]) -> dict[str, Any]:
+    if None in row and _cell_text(row[None]):
+        raise DatumError(f"ragged CSV row has unexpected overflow columns: {row[None]!r}")
     # Lowercase lookup helper while keeping original keys accessible
-    low = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
+    low = {_cell_text(k).lower(): _cell_text(v) for k, v in row.items() if k is not None}
     fid = low.get("finding_id") or low.get("id") or "FINDING"
     item_id = low.get("item_id") or ""
     part_number = low.get("part_number") or low.get("pn") or ""
@@ -107,14 +127,17 @@ def _normalize_row(row: dict[str, Any]) -> dict[str, Any]:
     else:
         scope = "ITEM"
 
-    sev = (low.get("severity") or "minor").lower()
-    if sev not in ("critical", "major", "minor"):
-        if "crit" in sev:
-            sev = "critical"
-        elif "maj" in sev:
-            sev = "major"
-        else:
-            sev = "minor"
+    sev_raw = (low.get("severity") or "").strip().lower()
+    if sev_raw in _CRITICAL_SEVS or "crit" in sev_raw:
+        sev = "critical"
+    elif sev_raw in _MAJOR_SEVS or "maj" in sev_raw:
+        sev = "major"
+    elif not sev_raw or sev_raw in _MINOR_SEVS:
+        # A blank cell or a CSV without a severity column defaults to minor (original behaviour);
+        # only a non-blank value nobody recognises is refused.
+        sev = "minor"
+    else:
+        raise DatumError(f"unrecognized finding severity {sev_raw!r} for finding {fid!r}")
 
     category = low.get("category") or ""
     summary = low.get("what_is_wrong") or low.get("summary") or low.get("description") or ""
@@ -167,7 +190,7 @@ def _parse_files(sources: list[tuple[str, Path]], store, options: dict[str, Any]
             if not rd.fieldnames:
                 continue
             for raw in rd:
-                if not any((v or "").strip() for v in raw.values()):
+                if not any(_cell_text(v) for v in raw.values()):
                     continue
                 rows.append(_normalize_row(raw))
 
