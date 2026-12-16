@@ -63,6 +63,20 @@ def _validate_rel_posix_path(v: str) -> str:
     return str(p)
 
 
+_SURROGATE_META_KEYS = ("mode", "stage", "kind", "analysis_kind", "method", "workflow")
+
+
+def is_surrogate_pre_screen(analysis_name: str, metadata: dict[str, Any] | None = None) -> bool:
+    """Return True if an envelope identifies a surrogate pre-screen rather than physical/verified evidence."""
+    if str(analysis_name or "").strip().lower() == "surrogate_pre_screen":
+        return True
+    if not metadata:
+        return False
+    if metadata.get("surrogate_pre_screen") is True:
+        return True
+    return any(str(metadata.get(k, "")).strip().lower() == "surrogate_pre_screen" for k in _SURROGATE_META_KEYS)
+
+
 def _assert_no_local_path_leaks(obj: Any, *, field_path: str = "metadata") -> None:
     if isinstance(obj, str):
         if LOCAL_PATH_LEAK_RE.search(obj):
@@ -227,6 +241,12 @@ class EvidenceEnvelopeV1(StrictWireModel):
 
     @model_validator(mode="after")
     def _enforce_evidence_integrity(self) -> "EvidenceEnvelopeV1":
+        if is_surrogate_pre_screen(self.analysis_name, self.metadata):
+            if self.measurement_basis != "PREDICTION_ONLY" or self.evidence_grade != "prediction_non_evidentiary":
+                raise ValueError(
+                    "surrogate_pre_screen MUST use measurement_basis='PREDICTION_ONLY' "
+                    "and evidence_grade='prediction_non_evidentiary'"
+                )
         if self.measurement_basis == "PREDICTION_ONLY":
             if self.evidence_grade != "prediction_non_evidentiary":
                 raise ValueError("PREDICTION_ONLY requires evidence_grade='prediction_non_evidentiary'")
@@ -368,6 +388,8 @@ class ManufacturingHandoffV1(StrictWireModel):
         return canonical_sha256(body)
 
     def is_authorized_at(self, now_utc: AwareDatetime) -> bool:
+        if now_utc.tzinfo is None or now_utc.utcoffset() is None:
+            raise ValueError("now_utc must be timezone-aware")
         if self.signoff.revoked_at_utc is not None:
             return False
         if self.signoff.valid_until_utc is not None and now_utc >= self.signoff.valid_until_utc:
@@ -448,3 +470,21 @@ def write_contract_schemas(out_dir: str) -> None:
 
     for name in CONTRACT_MODELS:
         Path(out_dir, f"{name}.json").write_text(contract_json_schema_text(name), encoding="utf-8", newline="\n")
+
+
+_LAZY_IO_EXPORTS = frozenset({
+    "ContractVerificationError",
+    "envelope_to_imported_payload",
+    "export_handoff_payload",
+    "ingest_evidence_envelope_file",
+    "verify_evidence_envelope_file",
+    "verify_handoff_file",
+})
+
+
+def __getattr__(name: str) -> Any:
+    if name in _LAZY_IO_EXPORTS:
+        from . import envelope_io
+
+        return getattr(envelope_io, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

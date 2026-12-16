@@ -18,8 +18,10 @@ app = typer.Typer(add_completion=False, no_args_is_help=True, pretty_exceptions_
                   help="Datum: keep a hardware design honest while it changes.")
 decide_app = typer.Typer(no_args_is_help=True, help="Propose, approve, reject and list decisions.")
 evidence_app = typer.Typer(no_args_is_help=True, help="Attach manual evidence (tests, inspections) to requirements.")
+contract_app = typer.Typer(no_args_is_help=True, help="Verify Apache-2.0 open-core wire contracts.")
 app.add_typer(decide_app, name="decide")
 app.add_typer(evidence_app, name="evidence")
+app.add_typer(contract_app, name="contract")
 
 _opts: dict[str, Any] = {"root": None, "actor": None}
 
@@ -656,6 +658,104 @@ def evidence_import(
     src: str | list[str] = paths[0] if len(paths) == 1 else list(paths)
     ev = _d().import_evidence(kind, src, req_id, _actor(), options=_kv(option, "--option"), notes=note)
     typer.echo(f"recorded {ev.id} for {req_id}: {ev.result} ({len(ev.files)} file(s), {len(ev.failures)} failure(s))")
+
+
+@app.command()
+@_guard
+def plugins(as_json: bool = typer.Option(False, "--json", help="Machine-readable JSON output.")):
+    """List discovered ``datum.adapters`` and ``datum.plugins`` entry points."""
+    from .adapters import ADAPTERS, IMPORTERS
+    from .plugins import discover_plugins
+
+    report = discover_plugins(builtin_adapters=ADAPTERS, builtin_importers=IMPORTERS)
+    if as_json:
+        payload = {
+            "builtin_adapters": sorted(ADAPTERS),
+            "builtin_importers": sorted(IMPORTERS),
+            "plugin_adapters": sorted(report.adapters),
+            "plugin_importers": sorted(report.importers),
+            "entry_points": [
+                {
+                    "group": e.group,
+                    "name": e.name,
+                    "value": e.value,
+                    "dist": e.dist,
+                    "status": e.status,
+                    "provides_adapters": e.provides_adapters,
+                    "provides_importers": e.provides_importers,
+                    "error": e.error,
+                }
+                for e in report.entries
+            ],
+        }
+        typer.echo(json.dumps(payload, indent=2))
+        return
+    if not report.entries:
+        typer.echo("no external plugin entry points discovered (groups: datum.adapters, datum.plugins)")
+        typer.echo("built-in adapters: " + ", ".join(sorted(ADAPTERS)))
+        return
+    rows = [
+        [
+            e.group,
+            e.name,
+            e.status.upper(),
+            ", ".join(e.provides_adapters) or "-",
+            ", ".join(e.provides_importers) or "-",
+            e.dist,
+            e.value,
+            e.error or "-",
+        ]
+        for e in report.entries
+    ]
+    typer.echo(table(["group", "name", "status", "adapters", "importers", "dist", "target", "detail"], rows))
+
+
+@contract_app.command("verify-envelope")
+@_guard
+def contract_verify_envelope(
+    path: Path = typer.Argument(..., help="Path to an EvidenceEnvelopeV1 JSON file."),
+    repo_root: Optional[Path] = typer.Option(
+        None, "--repo-root", "-R", help="Verify artifact SHA-256 digests against this root folder.",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable JSON output."),
+):
+    """Verify an EvidenceEnvelopeV1 JSON file (blocks PREDICTION_ONLY and surrogate_pre_screen)."""
+    from .envelope_io import verify_evidence_envelope_file
+
+    env = verify_evidence_envelope_file(path, repo_root=repo_root)
+    if as_json:
+        typer.echo(env.model_dump_json(indent=2))
+        return
+    typer.echo(
+        f"verified envelope {env.envelope_id} ({env.producer_system} {env.producer_version}): "
+        f"{env.result} [{env.measurement_basis}/{env.evidence_grade}, {len(env.artifacts)} artifact(s)]"
+    )
+
+
+@contract_app.command("verify-handoff")
+@_guard
+def contract_verify_handoff(
+    path: Path = typer.Argument(..., help="Path to a ManufacturingHandoffV1 JSON file."),
+    at_utc: Optional[str] = typer.Option(
+        None, "--at", "--at-utc", help="ISO-8601 UTC timestamp to check authorization against.",
+    ),
+    repo_root: Optional[Path] = typer.Option(
+        None, "--repo-root", "-R", help="Verify artifact SHA-256 digests against this root folder.",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable JSON output."),
+):
+    """Verify a ManufacturingHandoffV1 JSON file (canonical payload_sha256, expiry, and revocation)."""
+    from .envelope_io import verify_handoff_file
+
+    hf = verify_handoff_file(path, at_utc=at_utc, repo_root=repo_root)
+    if as_json:
+        typer.echo(hf.model_dump_json(indent=2))
+        return
+    typer.echo(
+        f"verified handoff {hf.handoff_id} ({hf.part_number} rev {hf.revision}, {hf.process_family}): "
+        f"issue {hf.datum_issue_name}, signed by {hf.signoff.signer.name}, "
+        f"sha256 {hf.signoff.payload_sha256[:12]}..."
+    )
 
 
 def main():  # pragma: no cover

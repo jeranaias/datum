@@ -128,3 +128,52 @@ def test_open_wire_contracts_roundtrip():
             timestamp_utc="2026-12-13T02:00:00Z",
         )
     assert inward_convert_mm_to_in(25.4, 25.654) == pytest.approx((1.0, 1.01))
+
+    fail_env = EvidenceEnvelopeV1(
+        envelope_id="env_fail_1",
+        producer_system="x-example-qa",
+        producer_version="1.0.0",
+        domain="drawings",
+        analysis_name="drawing_qa",
+        actor=AgentActor(name="qa-bot", model="m1", verified_via="stdio_sandbox"),
+        measurement_basis="CALCULATED_EQUIVALENCE",
+        evidence_grade="verified",
+        result="fail",
+        n_fail=1,
+        metrics={"n_fail": 1},
+        failures=[
+            EnvelopeFailure(
+                code="DWG_CRIT_01",
+                severity="critical",
+                detail="Missing GD&T datum A",
+                metric_name="n_fail",
+                observed=1,
+                expected=0,
+            )
+        ],
+        artifacts=[
+            ArtifactDigest(rel_path="out/qa.json", sha256=FAKE_SHA, size_bytes=12, role="report", exists_verified=True)
+        ],
+        sqlite_sidecar_policy="not_applicable",
+        timestamp_utc="2026-12-13T02:00:00Z",
+    )
+    assert fail_env.failures[0].code == "DWG_CRIT_01"
+
+    with pytest.raises(ValidationError):
+        EvidenceEnvelopeV1(
+            envelope_id="bad_pre",
+            producer_system="x-example-sim",
+            producer_version="0.1",
+            domain="model",
+            analysis_name="surrogate_pre_screen",
+            actor=AgentActor(name="w", model="m", verified_via="stdio_sandbox"),
+            measurement_basis="CALCULATED_EQUIVALENCE",
+            evidence_grade="verified",
+            result="pass",
+            n_fail=0,
+            metrics={},
+            failures=[],
+            artifacts=[ArtifactDigest(rel_path="out/p.json", sha256=FAKE_SHA, size_bytes=1, role="report", exists_verified=True)],
+            sqlite_sidecar_policy="not_applicable",
+            timestamp_utc="2026-12-13T02:00:00Z",
+        )

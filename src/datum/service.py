@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from . import engine
-from .adapters import IMPORTERS, import_payload, normalize_importer_kind, read_all
+from .adapters import has_importer, import_payload, normalize_importer_kind, read_all
 from .model import (DEFAULT_DOMAINS, INPUT_OWNER, Actor, Analysis, Artefact, Decision, DomainSpec, Evidence, Failure,
                     HistoryEntry, ImportedRecord, Issue, Parameter, Project, Requirement, Run, RunContract,
                     WaivedBlocker, Waiver, now_iso)
@@ -257,7 +257,7 @@ class Datum:
         r = a.reader
         assert r is not None
         norm = normalize_importer_kind(r.adapter)
-        if norm in IMPORTERS:
+        if has_importer(norm):
             try:
                 payload = import_payload(norm, self.store, r.file, r.map, r.options, a)
             except (DatumError, OSError, KeyError, ValueError) as e:
@@ -278,7 +278,7 @@ class Datum:
             return stanza
         try:
             outputs = read_all(r.adapter, self.store.path(r.file), r.map, r.options)
-        except (OSError, KeyError, ValueError) as e:
+        except (DatumError, OSError, KeyError, ValueError) as e:
             raise DatumError(f"{a.name}: reading outputs with the {r.adapter} adapter failed: {e}") from None
         return {"analysis": a.name, "inputs": {**inputs, "files": files}, "outputs": outputs}
 
