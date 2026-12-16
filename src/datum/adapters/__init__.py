@@ -6,7 +6,8 @@ Each adapter is ``read(path, selector, **options) -> value``. ``read_all`` appli
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable
+from types import MappingProxyType
+from typing import Any
 
 from ..plugins import (
     DatumAdapterPlugin,
@@ -19,11 +20,14 @@ from ..plugins import (
 )
 from .base import ImportedPayload
 from .csvcol import read as read_csv
+from .drawing_review import _parse_path as _parse_drawing_review_path
 from .drawing_review import import_data as import_drawing_review
 from .drawing_review import read as read_drawing_review
 from .excel import read as read_excel
+from .jsonpath import _load_bounded_json, dig
 from .jsonpath import read as read_json
 from .keyvalue import read as read_keyvalue
+from .model_physics import _parse_path as _parse_model_physics_path
 from .model_physics import import_data as import_model_physics
 from .model_physics import read as read_model_physics
 from .openfoam import read as read_openfoam
@@ -31,8 +35,9 @@ from .ot_findings import import_data as import_ot_findings
 from .ot_findings import read as read_ot_findings
 from .ot_gates import import_data as import_ot_gates
 from .ot_gates import read as read_ot_gates
+from ..store import DatumError
 
-ADAPTERS: dict[str, Callable[..., Any]] = {
+ADAPTERS = MappingProxyType({
     "json": read_json,
     "csv": read_csv,
     "excel": read_excel,
@@ -42,17 +47,19 @@ ADAPTERS: dict[str, Callable[..., Any]] = {
     "drawing_review": read_drawing_review,
     "ot_gates": read_ot_gates,
     "ot_findings": read_ot_findings,
-}
+})
 
-IMPORTERS: dict[str, Callable[..., ImportedPayload]] = {
+IMPORTERS = MappingProxyType({
     "model_physics": import_model_physics,
     "drawing_review": import_drawing_review,
     "ot_gates": import_ot_gates,
     "ot_findings": import_ot_findings,
-}
+})
 
 
-def normalize_importer_kind(kind: str) -> str:
+def normalize_importer_kind(kind: Any) -> str:
+    if not isinstance(kind, str):
+        kind = "" if kind is None else str(kind)
     return kind.strip().lower().replace("-", "_")
 
 
@@ -101,17 +108,50 @@ def import_payload(kind: str, store, source: str | list[str], mapping: dict[str,
     raise KeyError(f"unknown verification importer {kind!r}; known: {known}")
 
 
+def _read_with_single_pass_cache(norm: str, path: str | Path, mapping: dict[str, str], opts: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    cached_doc: Any = None
+    cached_metrics: dict[str, Any] | None = None
+    if norm == "json":
+        cached_doc = _load_bounded_json(path, **opts)
+    elif norm == "model_physics":
+        cached_metrics, _, _ = _parse_model_physics_path(Path(path), opts)
+    elif norm == "drawing_review":
+        cached_metrics, _, _ = _parse_drawing_review_path(Path(path), opts)
+
+    fn = ADAPTERS[norm]
+    for pid, sel in mapping.items():
+        try:
+            if norm == "json":
+                out[pid] = dig(cached_doc, sel)
+            elif cached_metrics is not None:
+                if sel not in cached_metrics:
+                    raise DatumError(
+                        f"{norm} metric {sel!r} not available (have: {', '.join(sorted(cached_metrics))})"
+                    )
+                out[pid] = cached_metrics[sel]
+            else:
+                out[pid] = fn(path, sel, **opts)
+        except Exception as exc:
+            msg = f"adapter {norm} selector {sel!r} for parameter {pid!r}: {exc}"
+            try:
+                raise type(exc)(msg) from exc
+            except TypeError:
+                raise DatumError(msg) from exc
+    return out
+
+
 def read_all(adapter: str, path: str | Path, mapping: dict[str, str], options: dict | None = None) -> dict[str, Any]:
     norm = normalize_plugin_name(adapter)
+    opts = dict(options or {})
     if norm in ADAPTERS:
-        fn = ADAPTERS[norm]
-        return {pid: fn(path, sel, **(options or {})) for pid, sel in mapping.items()}
+        return _read_with_single_pass_cache(norm, path, mapping, opts)
     if _is_builtin_name(norm):
         raise KeyError(f"{adapter!r} is a built-in verification importer, not an adapter; "
                        f"known adapters: {', '.join(sorted(ADAPTERS))}")
     report = discover_plugins(builtin_adapters=ADAPTERS, builtin_importers=IMPORTERS)
     if norm in report.adapters:
-        return invoke_adapter_plugin(report.adapters[norm], path, mapping, dict(options or {}))
+        return invoke_adapter_plugin(report.adapters[norm], path, mapping, opts)
     if norm in report.rejected_adapters:
         raise PluginError(f"adapter {adapter!r} unavailable: {report.rejected_adapters[norm]}")
     known = ", ".join(sorted([*ADAPTERS, *report.adapters]))

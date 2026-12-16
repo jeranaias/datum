@@ -14,6 +14,26 @@ from ..store import DatumError, NotFound, Store, norm_sha, sha256_file
 # --------------------------------------------------------------------------- small helpers
 
 
+def _safe_sha256(path: Any, cache: dict[str, str | None] | None = None) -> str | None:
+    key = str(path)
+    if cache is not None and key in cache:
+        return cache[key]
+    if not path.is_file():
+        if cache is not None:
+            cache[key] = None
+        return None
+    try:
+        sz = path.stat().st_size
+    except OSError:
+        return None
+    if sz > 128 * 1024 * 1024:
+        return None
+    val = sha256_file(path)
+    if cache is not None:
+        cache[key] = val
+    return val
+
+
 def actor(a: Actor | None) -> dict | None:
     if a is None:
         return None
@@ -110,8 +130,8 @@ def graph(s: State) -> dict:
         node(f"r:{rid}", "requirement", res.req.title, res.status, res.req.describe(), rid)
         for src in res.sources:
             if f"p:{src.param}" not in seen:
-                p = s.params[src.param]
-                node(f"p:{src.param}", "input", plabel(p), "input", pv(src.value, p), src.param)
+                p = s.params.get(src.param)
+                node(f"p:{src.param}", "input", plabel(p, src.param), "input", pv(src.value, p), src.param)
             edge(f"p:{src.param}", f"r:{rid}", res.status == "stale")
     return {"nodes": nodes, "edges": edges}
 
@@ -210,9 +230,9 @@ def ripple(s: State, g: dict) -> dict | None:
             o: dict[str, Any] = {"node": nid, "kind": c.kind, "id": c.name, "from": c.used, "to": c.current,
                                  "unit": "", "time": None, "actor": None, "note": "", "detail": c.detail}
             if c.kind == "param":
-                p = s.params[c.name]
-                o["unit"] = p.unit
-                if p.history:
+                p = s.params.get(c.name)
+                o["unit"] = p.unit if p else ""
+                if p and p.history:
                     h = p.history[-1]
                     o.update(time=h.time, actor=h.actor, note=h.note or "")
             else:
@@ -424,11 +444,11 @@ def analysis_detail(s: State, name: str, store: Store) -> dict:
                upstream=upstream(a, s.params, s.analyses),
                downstream=engine.downstream(name, s.analyses, s.params),
                requirements=[rid for rid, r in s.results.items() if any(x.owner == name for x in r.sources)])
+    hash_cache: dict[str, str | None] = {}
     out["file_status"] = []
     for rel in a.files:
         p = store.path(rel)
-        out["file_status"].append({"path": rel, "exists": p.is_file(),
-                                   "sha256": sha256_file(p) if p.is_file() else None})
+        out["file_status"].append({"path": rel, "exists": p.is_file(), "sha256": _safe_sha256(p, hash_cache)})
     return out
 
 
@@ -447,21 +467,27 @@ def run_detail(s: State, run_id: str, store: Store) -> dict:
                        "tolerance": p.tolerance.describe(p.unit) if p else "", "owner": p.owner if p else None})
     from .work import failure_text, file_labels
     fl = file_labels(s)
+    hash_cache: dict[str, str | None] = {}
     files = []
     for path, h in r.files.items():
         fp = store.path(path)
-        cur = sha256_file(fp) if fp.is_file() else None
+        cur = _safe_sha256(fp, hash_cache)
         files.append({"path": path, "label": fl.get(path, path.split("/")[-1]), "used": norm_sha(h), "current": cur,
                       "status": "ok" if cur == norm_sha(h) else ("stale" if cur else "missing")})
     out["failures"] = [{"text": failure_text(f), **f.model_dump()} for f in r.failures]
+    r_time = parse_time(r.time)
+    prior_runs = sorted(
+        (x for x in s.runs if x.analysis == r.analysis and parse_time(x.time) < r_time),
+        key=lambda x: parse_time(x.time),
+        reverse=True,
+    )
     out.update(inputs=inputs, files=files, command=r.command, exit_code=r.exit_code, notes=r.notes, log=r.log,
                outputs=[{"name": k, "value": v, "unit": _unit(s, k),
                          "owned": k in s.analyses[r.analysis].produces if r.analysis in s.analyses else False}
                         for k, v in r.outputs.items()],
                artefacts=[{"path": k, "sha256": v} for k, v in r.artefacts.items()],
                source_sha256=r.source_sha256,
-               previous=next((x.id for x in reversed([x for x in s.runs if x.analysis == r.analysis])
-                              if parse_time(x.time) < parse_time(r.time)), None),
+               previous=prior_runs[0].id if prior_runs else None,
                issues=[i.name for i in s.issues if r.id in i.runs.values()])
     return out
 
@@ -746,11 +772,27 @@ def side(s_all: State, spec: str, datum_svc) -> dict:
         i = next((x for x in s_all.issues if x.name == name), None)
         if i is None:
             raise NotFound(f"unknown issue {name!r}")
+        runs_by_owner = {owner: s_all.run_by_id(rid) for owner, rid in i.runs.items()}
         reqs = {}
         for rid, q in s_all.requirements.items():
-            det = requirement_detail(s_all, rid)
-            h = next((x for x in det["history"] if x["label"] == name), None)
-            reqs[rid] = {"value": h["value"] if h else None, "status": h["status"] if h else "unverified"}
+            val: float | None = None
+            if q.expression:
+                p_names = _expr.names(q.expression)
+                values: dict[str, Any] = {}
+                for n in p_names:
+                    p = s_all.params.get(n)
+                    if p is None:
+                        continue
+                    if p.owner == INPUT_OWNER:
+                        if n in i.parameters:
+                            values[n] = i.parameters[n]
+                    else:
+                        run = runs_by_owner.get(p.owner)
+                        if run and n in run.outputs:
+                            values[n] = run.outputs[n]
+                if len(values) == len(p_names):
+                    val = _eval_at(q.expression, values)
+            reqs[rid] = {"value": val, "status": i.requirements.get(rid, "unverified")}
         return {"label": f"Issue {name}", "kind": "issue", "name": name, "reqs": reqs, "params": dict(i.parameters),
                 "variant": i.variant, "time": i.time}
     if kind == "variant":
@@ -764,8 +806,10 @@ def side(s_all: State, spec: str, datum_svc) -> dict:
 def trade(s: State, a_spec: str, b_spec: str, svc) -> dict:
     a, b = side(s, a_spec, svc), side(s, b_spec, svc)
     rows = []
+    missing_entry = {"value": None, "status": "unverified"}
     for rid, q in s.requirements.items():
-        va, vb = a["reqs"][rid], b["reqs"][rid]
+        va = a["reqs"].get(rid, missing_entry)
+        vb = b["reqs"].get(rid, missing_entry)
         delta = (vb["value"] - va["value"]) if isinstance(va["value"], (int, float)) and isinstance(
             vb["value"], (int, float)) else None
         better = None

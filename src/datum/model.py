@@ -7,9 +7,12 @@ rebuilt from the files).
 from __future__ import annotations
 
 import datetime as _dt
+import math
+import warnings
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 SCHEMA_VERSION = 2
 THRESHOLD_REF = "param:"  # prefix of a requirement threshold that names a parameter
@@ -100,7 +103,8 @@ class IssuePolicy(_Model):
     """Release-gating policy for ``datum issue``."""
 
     block_unverified_requirements: bool = True
-    min_waiver_chars: int = 1
+    min_waiver_chars: int = Field(default=1, ge=1)
+    require_explicit_waivable: bool = False
 
 
 class Project(_Model):
@@ -122,13 +126,38 @@ class Project(_Model):
             raise ValueError(f"unsupported schema_version {v!r}; expected 1 or 2")
         return v
 
+    @model_validator(mode="after")
+    def _active_variant_in_variants(self) -> Project:
+        # Stores written before this check existed (or hand-edited) may name a variant that was since removed.
+        # Refusing to load would also lock out ``datum variant``, the command that fixes it, so warn and fall back.
+        if not self.variants:
+            fallback = self.active_variant or "baseline"
+            warnings.warn(f"project defines no variants; using {fallback!r}", UserWarning, stacklevel=2)
+            self.variants = [fallback]
+        if self.active_variant not in self.variants:
+            fallback = "baseline" if "baseline" in self.variants else self.variants[0]
+            warnings.warn(
+                f"active_variant {self.active_variant!r} is not one of {self.variants!r}; "
+                f"falling back to {fallback!r} (run `datum variant <name>` to choose)",
+                UserWarning, stacklevel=2,
+            )
+            self.active_variant = fallback
+        return self
+
 
 class Tolerance(_Model):
     """Allowed difference before a value counts as changed: ok if ``|d| <= max(abs, rel*|current|)``."""
 
-    abs: float | None = None
-    rel: float | None = None
+    abs: float | None = Field(default=None, ge=0.0)
+    rel: float | None = Field(default=None, ge=0.0)
     text: Literal["exact", "normalized"] = "exact"  # normalized: ignore case, spaces and punctuation
+
+    @field_validator("abs", "rel")
+    @classmethod
+    def _finite_non_neg(cls, v: float | None) -> float | None:
+        if v is not None and not math.isfinite(v):
+            raise ValueError(f"tolerance value must be finite, got {v!r}")
+        return v
 
     def band(self, reference: float) -> float:
         a = self.abs or 0.0
@@ -416,12 +445,26 @@ class Artefact(_Model):
 
 
 class ImportedRecord(_Model):
-    """The external record an imported issue mirrors (an ISSUE.txt, a drawing register, a PLM release)."""
+    """The external record an imported issue mirrors (project-relative path or opaque external reference)."""
 
-    record: str  # path (project-relative or absolute) or a reference
+    record: str  # project-relative path or opaque external reference
     sha256: str | None = None
     record_time: str | None = None  # the record's own date, if known
     note: str = ""
+
+    @field_validator("record")
+    @classmethod
+    def _record_reference(cls, v: str) -> str:
+        # The record is a label attested by ``sha256``; nothing opens it after import. Older stores recorded
+        # absolute paths ("project-relative or absolute"), so those must still load: warn instead of refusing.
+        # ``Datum.import_issue`` is what confines new imports to the project root.
+        s = (v or "").strip()
+        posix = s.replace("\\", "/")
+        if s.startswith(("/", "\\")) or PureWindowsPath(s).drive:
+            warnings.warn(f"imported record is an absolute path (legacy store): {v!r}", UserWarning, stacklevel=2)
+        elif ".." in PurePosixPath(posix).parts:
+            warnings.warn(f"imported record points outside the project: {v!r}", UserWarning, stacklevel=2)
+        return s
 
 
 class WaivedBlocker(_Model):
@@ -430,7 +473,7 @@ class WaivedBlocker(_Model):
     id: str  # requirement id or analysis name
     kind: Literal["requirement", "analysis"]
     domain: str = "aircraft"
-    status: str  # fail | stale | unverified | never_run | upstream
+    status: Literal["fail", "stale", "unverified", "never_run", "upstream"]
     value: Any = None
     threshold: Any = None
     detail: str = ""
@@ -449,6 +492,23 @@ class Waiver(_Model):
     actor: Actor
     time: str = Field(default_factory=now_iso)
     sha256: str = ""  # canonical sha256 over all fields except sha256
+
+    @field_validator("expires")
+    @classmethod
+    def _validate_expires(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip()
+        if not s:
+            return None
+        try:
+            if len(s) == 10 and s[4] == "-" and s[7] == "-":
+                _dt.date.fromisoformat(s)
+            else:
+                parse_time(s)
+        except ValueError as e:
+            raise ValueError(f"waiver expires must be ISO date (YYYY-MM-DD) or ISO timestamp, got {v!r}") from e
+        return s
 
 
 class Issue(_Model):
@@ -476,3 +536,28 @@ class Issue(_Model):
     baselines: dict[str, str] = Field(default_factory=dict)  # analysis -> reason it is kept as a baseline
     imported: ImportedRecord | None = None  # set when the issue mirrors an external record
     manifest_sha256: str = ""
+
+    @field_validator("manifest_sha256")
+    @classmethod
+    def _require_manifest_sha256(cls, v: str) -> str:
+        s = (v or "").strip()
+        if not s:
+            raise ValueError("issue manifest_sha256 must be non-empty")
+        return s
+
+    @model_validator(mode="after")
+    def _sync_waiver_state(self) -> Issue:
+        if self.waiver_record is not None:
+            if self.waiver_id is None:
+                self.waiver_id = self.waiver_record.id
+            elif self.waiver_id != self.waiver_record.id:
+                raise ValueError(
+                    f"issue waiver_id {self.waiver_id!r} does not match waiver_record.id {self.waiver_record.id!r}"
+                )
+            if self.waiver is None:
+                self.waiver = self.waiver_record.reason
+            elif self.waiver != self.waiver_record.reason:
+                raise ValueError("issue waiver text does not match waiver_record.reason")
+        elif self.waiver_id is not None and not self.waiver:
+            raise ValueError("issue specifies waiver_id without waiver reason or waiver_record")
+        return self

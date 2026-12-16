@@ -20,11 +20,13 @@ import hashlib
 import json
 import os
 import re
+import time
+import uuid
 from pathlib import Path
 from typing import Iterable, TypeVar
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from .model import Analysis, Decision, Evidence, Issue, Parameter, Project, Requirement, Run, Waiver
 
@@ -104,6 +106,7 @@ class Store:
     def __init__(self, root: str | os.PathLike):
         self.root = Path(root).resolve()
         self.dir = self.root / DIR
+        self._runs_cache: dict[str, tuple[float, Run]] | None = None
 
     # ----------------------------------------------------------------- generic helpers
     def path(self, rel: str) -> Path:
@@ -151,9 +154,22 @@ class Store:
 
     def _write_text(self, f: Path, text: str) -> None:
         f.parent.mkdir(parents=True, exist_ok=True)
-        tmp = f.with_suffix(f.suffix + ".tmp")
-        tmp.write_text(text, encoding="utf-8", newline="\n")
-        os.replace(tmp, f)
+        tmp = f.with_name(f"{f.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+        try:
+            tmp.write_text(text, encoding="utf-8", newline="\n")
+            # On Windows, os.replace onto a file another writer is replacing or reading at the same
+            # moment fails with a sharing violation (PermissionError). It clears within milliseconds,
+            # so retry briefly instead of failing the write.
+            for attempt in range(50):
+                try:
+                    os.replace(tmp, f)
+                    break
+                except PermissionError:
+                    if os.name != "nt" or attempt == 49:
+                        raise
+                    time.sleep(0.01)
+        finally:
+            tmp.unlink(missing_ok=True)
 
     def _write_json(self, f: Path, model: BaseModel) -> None:
         self._write_text(f, json.dumps(model.model_dump(mode="json", exclude_none=True), indent=2) + "\n")
@@ -164,7 +180,11 @@ class Store:
             return []
         out = []
         for f in sorted(d.rglob("*.json")):
-            out.append(cls.model_validate_json(f.read_text(encoding="utf-8")))
+            try:
+                out.append(cls.model_validate_json(f.read_text(encoding="utf-8")))
+            except Exception:
+                rel = f.relative_to(self.dir)
+                raise DatumError(f"corrupt {sub} file {rel}: invalid or unreadable") from None
         return out
 
     # ----------------------------------------------------------------- project
@@ -184,7 +204,10 @@ class Store:
         return project
 
     def load_project(self) -> Project:
-        return Project.model_validate(self._read_yaml("project.yaml", {}))
+        try:
+            return Project.model_validate(self._read_yaml("project.yaml", {}))
+        except ValidationError as e:
+            raise DatumError(f"invalid project.yaml: {e}") from e
 
     def save_project(self, project: Project) -> None:
         self._write_text(self.dir / "project.yaml", _dump_yaml(project.model_dump(mode="json", exclude_none=True)))
@@ -221,10 +244,33 @@ class Store:
         if f.exists():
             raise DatumError(f"run {run.id} already exists")
         self._write_json(f, run)
+        self._runs_cache = None
         return f
 
     def load_runs(self) -> list[Run]:
-        runs = self._read_dir("runs", Run)
+        d = self.dir / "runs"
+        if not d.exists():
+            self._runs_cache = {}
+            return []
+        current: dict[str, tuple[float, Run]] = {}
+        for f in sorted(d.rglob("*.json")):
+            try:
+                mtime = f.stat().st_mtime
+            except OSError:
+                continue
+            if self._runs_cache is not None and f.name in self._runs_cache:
+                cached_mtime, cached_run = self._runs_cache[f.name]
+                if cached_mtime == mtime:
+                    current[f.name] = (mtime, cached_run)
+                    continue
+            try:
+                run = Run.model_validate_json(f.read_text(encoding="utf-8"))
+            except Exception:
+                rel = f.relative_to(self.dir)
+                raise DatumError(f"corrupt runs file {rel}: invalid or unreadable") from None
+            current[f.name] = (mtime, run)
+        self._runs_cache = current
+        runs = [r for _, r in current.values()]
         runs.sort(key=lambda r: (r.time, r.id))
         return runs
 

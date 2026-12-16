@@ -215,9 +215,16 @@ def test_result_bound_refuses_large_integer_results(expr, values):
 
 
 @pytest.mark.parametrize("expr, expected", [
-    ("True**64", 1.0), ("False**3", 0.0), ("0**64", 0.0), ("0**0", 1.0), ("1**64", 1.0),
+    ("0**64", 0.0), ("0**0", 1.0), ("1**64", 1.0),
     ("(-1)**63", -1.0), ("(-2)**3", -8.0), ("2**-64", 2.0 ** -64), ("9**0.5", 3.0),
-    ("(9**64)**2", float(9 ** 128)), ("0.5**64", 0.5 ** 64), ("2**True", 2.0),
+    ("(9**64)**2", float(9 ** 128)), ("0.5**64", 0.5 ** 64),
 ])
 def test_power_edge_cases_still_evaluate(expr, expected):
     assert evaluate(expr, {}) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("expr", ["True**64", "False**3", "2**True"])
+def test_boolean_literals_are_refused_in_powers(expr):
+    # Wave 2 refuses bool constants in expressions outright.
+    with pytest.raises(DatumError, match="not allowed"):
+        evaluate(expr, {})

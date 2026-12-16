@@ -62,9 +62,11 @@ def _load_checks_from_sqlite(path: Path, options: dict[str, Any]) -> tuple[list[
     rec_id, rec_root, rec_status, raw_data = row
     try:
         data = json.loads(raw_data)
-    except ValueError as e:
+    except (ValueError, TypeError) as e:
         raise DatumError(f"{path}: invalid JSON in assembly {rec_id!r} ({e})") from None
-    checks = data.get("checks") or []
+    if not isinstance(data, dict) or not isinstance(data.get("checks"), list):
+        raise DatumError(f"{path}: assembly {rec_id!r} data is not a dict with a 'checks' list")
+    checks = data["checks"]
     return list(checks), f"sqlite assembly {rec_id} (root={rec_root}, status={rec_status})"
 
 
@@ -94,14 +96,21 @@ def _as_bool(v: Any, default: bool = False) -> bool:
     raise DatumError(f"ot_gates: unrecognized boolean flag {v!r}")
 
 
+_VALID_SEVERITIES = {"critical", "major", "minor", "info"}
+_VALID_MODES = {"block", "warn"}
+
+
 def _normalize_check(raw: Any) -> dict[str, Any]:
     if isinstance(raw, (list, tuple)) and len(raw) >= 4:
         gid, ok, severity, count = raw[0], raw[1], raw[2], raw[3]
+        sev = str(severity or "major").strip().lower()
+        if sev not in _VALID_SEVERITIES:
+            raise DatumError(f"ot_gates: unknown severity {severity!r}")
         return {
             "id": str(gid),
             "name": str(gid),
             "ok": _as_bool(ok),
-            "severity": str(severity or "major").lower(),
+            "severity": sev,
             "finding_count": int(count or 0),
             "findings": [],
             "mode": "block",
@@ -112,14 +121,20 @@ def _normalize_check(raw: Any) -> dict[str, Any]:
         f_count = raw.get("finding_count")
         if f_count is None:
             f_count = len(findings) if isinstance(findings, list) else 0
+        sev = str(raw.get("severity") or "major").strip().lower()
+        if sev not in _VALID_SEVERITIES:
+            raise DatumError(f"ot_gates: unknown severity {raw.get('severity')!r}")
+        mode = str(raw.get("mode") or "block").strip().lower()
+        if mode not in _VALID_MODES:
+            raise DatumError(f"ot_gates: unknown mode {raw.get('mode')!r}")
         return {
             "id": str(raw.get("id") or ""),
             "name": str(raw.get("name") or raw.get("id") or ""),
             "ok": _as_bool(raw.get("ok", False)),
-            "severity": str(raw.get("severity") or "major").lower(),
+            "severity": sev,
             "finding_count": int(f_count),
             "findings": list(findings) if isinstance(findings, list) else [],
-            "mode": str(raw.get("mode") or "block").lower(),
+            "mode": mode,
             "waived": _as_bool(raw.get("waived", False)),
         }
     raise DatumError(f"unsupported check entry in ot_gates: {raw!r}")
@@ -141,7 +156,6 @@ def _parse_path(path: Path, options: dict[str, Any]) -> tuple[dict[str, Any], li
         src_note = f"json ({path.name})"
 
     checks = [_normalize_check(c) for c in raw_checks]
-    distinct_ids = {c["id"] for c in checks if c["id"]}
     blocking: list[dict[str, Any]] = []
     critical_gates: list[dict[str, Any]] = []
     waived_count = 0
@@ -178,6 +192,8 @@ def _parse_path(path: Path, options: dict[str, Any]) -> tuple[dict[str, Any], li
         })
     added_crit = 0
     for c in critical_gates:
+        if added_crit >= max_crit_items:
+            break
         for item in c["findings"]:
             if added_crit >= max_crit_items:
                 break
@@ -193,16 +209,28 @@ def _parse_path(path: Path, options: dict[str, Any]) -> tuple[dict[str, Any], li
                 "output": "ot_asm_critical_findings",
             })
             added_crit += 1
+    if crit_findings_sum > added_crit:
+        remaining = crit_findings_sum - added_crit
+        failures.append({
+            "label": f"{remaining} more critical findings not enumerated",
+            "value": remaining,
+            "expected": 0,
+            "error": "truncated",
+            "unit": "",
+            "value_label": "remaining",
+            "expected_label": "limit",
+            "output": "ot_asm_critical_findings_truncated",
+        })
 
     outputs = {
-        "ot_asm_gates_checked": len(distinct_ids),
+        "ot_asm_gates_checked": len(checks),
         "ot_asm_gates_blocking_fail": len(blocking),
         "ot_asm_gates_critical_fail": len(critical_gates),
         "ot_asm_critical_findings": crit_findings_sum,
         "ot_asm_total_findings": total_findings_sum,
         "ot_asm_waived_gates": waived_count,
     }
-    notes = f"ot_gates ({src_note}): {len(distinct_ids)} gates checked, {len(blocking)} blocking fail, {crit_findings_sum} critical findings"
+    notes = f"ot_gates ({src_note}): {len(checks)} gates checked, {len(blocking)} blocking fail, {crit_findings_sum} critical findings"
     return outputs, failures, notes
 
 
@@ -233,7 +261,7 @@ def _provenance_files(store, path: Path, src: str) -> dict[str, str]:
     evidence is never flagged. Sidecars are only read, never created.
     """
     files: dict[str, str] = {}
-    rel = store.rel(path) if Path(src).is_absolute() else str(src).replace("\\", "/")
+    rel = store.rel(path)
     files[rel] = sha256_file(path)
     for suffix in ("-wal", "-shm"):
         sidecar = path.with_name(path.name + suffix)
@@ -248,13 +276,34 @@ def _provenance_files(store, path: Path, src: str) -> dict[str, str]:
 
 
 def import_data(store, source: str | list[str], mapping: dict[str, str], options: dict[str, Any], analysis=None) -> ImportedPayload:
-    src = source[0] if isinstance(source, list) else source
-    p = store.path(src)
+    if isinstance(source, list):
+        if not source:
+            raise DatumError("ot_gates: empty source list")
+        all_outputs: dict[str, Any] = {}
+        all_failures: list[dict[str, Any]] = []
+        all_files: dict[str, str] = {}
+        all_notes: list[str] = []
+        for src in source:
+            p = store.path(src)
+            metrics, failures, notes = _parse_path(p, options)
+            outputs, failures = _remap(metrics, failures, mapping)
+            for k, v in outputs.items():
+                all_outputs[k] = all_outputs.get(k, 0) + v if isinstance(v, (int, float)) else v
+            all_failures.extend(failures)
+            all_files.update(_provenance_files(store, p, str(src)))
+            all_notes.append(notes)
+        return ImportedPayload(
+            outputs=all_outputs,
+            files=all_files,
+            failures=all_failures,
+            notes="; ".join(all_notes),
+        )
+    p = store.path(source)
     metrics, failures, notes = _parse_path(p, options)
     outputs, failures = _remap(metrics, failures, mapping)
     return ImportedPayload(
         outputs=outputs,
-        files=_provenance_files(store, p, str(src)),
+        files=_provenance_files(store, p, str(source)),
         failures=failures,
         notes=notes,
     )

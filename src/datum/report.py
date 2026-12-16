@@ -84,16 +84,21 @@ def _graph(s: "State") -> str:
     from .engine import upstream
     depth: dict[str, int] = {}
     for n in s.order:
+        if n not in s.analyses:
+            continue
         ups = upstream(s.analyses[n], s.params, s.analyses)
         depth[n] = 1 + max((depth[u] for u in ups), default=0)
     inputs = sorted({pid for a in s.analyses.values() for pid in a.consumes
                      if pid in s.params and s.params[pid].owner == INPUT_OWNER})
     files = sorted({f for a in s.analyses.values() for f in a.files})
+    if not depth:
+        depth = {n: 0 for n in s.order if n in s.analyses}
     ncols = max(depth.values(), default=0) + 2
     cols: dict[int, list[tuple[str, str, str]]] = {0: [("p:" + p, p, "input") for p in inputs]
                                                    + [("f:" + f, f.split("/")[-1], "file") for f in files]}
     for n in s.order:
-        cols.setdefault(depth[n], []).append(("a:" + n, n, s.analysis_states[n].status))
+        if n in depth:
+            cols.setdefault(depth[n], []).append(("a:" + n, n, s.analysis_states[n].status))
     cols[ncols - 1] = [("r:" + r, r, res.status) for r, res in s.results.items()]
     colw, rowh, nodew, nodeh = 210, 34, 170, 24
     height = max(len(v) for v in cols.values()) * rowh + 30 if cols else 60
@@ -118,7 +123,9 @@ def _graph(s: "State") -> str:
                          f'fill="none" stroke="{col}" stroke-width="{1.6 if stale else 1.1}"/>')
 
     for n, a in s.analyses.items():
-        st = s.analysis_states[n]
+        st = s.analysis_states.get(n)
+        if st is None:
+            continue
         stale_inputs = {c.name for c in st.checks if c.status == "stale"}
         for pid in a.consumes:
             p = s.params.get(pid)
@@ -190,13 +197,26 @@ def render(s: "State") -> str:
     from . import engine as _eng
     specs = _eng.domain_specs(s.project, s.analyses, s.requirements, s.params)
     gs = s.gate_summary()
+    hard_gate_domains: set[str] = set()
+    for rid, q in s.requirements.items():
+        if not q.waivable and q.gate == "block":
+            hard_gate_domains.add(s.req_domain(rid))
+    waiver_domains: dict[str, list[str]] = {}
+    for wv in s.waivers:
+        for b in wv.blockers:
+            waiver_domains.setdefault(b.domain, []).append(wv.id)
     w('<h2>Verification pillars</h2><div class="cards">')
     for d in specs:
         dc = gs.get(d.id, {k: 0 for k in ("pass", "marginal", "fail", "stale", "unverified")})
         tot = sum(dc.values())
         p_st = "fail" if dc["fail"] else ("stale" if dc["stale"] or dc["unverified"] else ("marginal" if dc["marginal"] else "pass"))
+        badges = ""
+        if d.id in hard_gate_domains:
+            badges += ' <span class="pill" style="color:var(--fail)">HARD GATE</span>'
+        for wid in sorted(set(waiver_domains.get(d.id, []))):
+            badges += f' <span class="pill s-proposed">waiver {e(wid)}</span>'
         w(f'<div class="card"><div class="k">{e(d.label)}</div><div class="v s-{p_st}">{dc["pass"] + dc["marginal"]}/{tot}</div>'
-          f'<div class="sub">{pill(p_st)} {dc["fail"]} fail &middot; {dc["stale"]} stale &middot; {dc["unverified"]} unv</div></div>')
+          f'<div class="sub">{pill(p_st)} {dc["fail"]} fail &middot; {dc["stale"]} stale &middot; {dc["unverified"]} unv{badges}</div></div>')
     w("</div>")
     recent = sorted(s.decisions, key=lambda d: d.approved_at or d.proposed_at, reverse=True)[:3]
     if recent:
@@ -253,8 +273,8 @@ def render(s: "State") -> str:
             if chk is None:
                 w("<td class='c-none'>.</td>")
             else:
-                sym = {"ok": "ok", "stale": "STALE", "unknown": "?"}[chk.status]
-                w(f"<td class='c-{chk.status}' title='{e(chk.detail)}'>{sym}</td>")
+                sym = {"ok": "ok", "stale": "STALE", "unknown": "?"}.get(chk.status, "?")
+                w(f"<td class='c-{e(chk.status)}' title='{e(chk.detail)}'>{sym}</td>")
         w(f"<td>{pill(s.analysis_states[r].status)}</td></tr>")
     w("</table></div>")
     stale_rows = [(n, c) for n, st in s.analysis_states.items() for c in st.checks if c.status == "stale"]

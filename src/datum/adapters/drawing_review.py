@@ -59,34 +59,77 @@ def _as_set(v: Any, default: list[str]) -> set[str]:
     return {str(x).strip().lower() for x in v if str(x).strip()}
 
 
-def _find_top_level_reason(data: dict[str, Any], pn: str) -> str:
-    hits: list[str] = []
+def _int(v: Any, default: int = 0, *, field: str = "value", path: str | Path = "") -> int:
+    if v is None or v == "":
+        return default
+    if isinstance(v, bool):
+        raise DatumError(f"{path}: {field} invalid int: {v!r}")
+    if isinstance(v, int):
+        return v
+    if isinstance(v, float):
+        if not v.is_integer():
+            raise DatumError(f"{path}: {field} invalid non-integer value: {v!r}")
+        return int(v)
+    try:
+        return int(str(v).strip())
+    except (TypeError, ValueError) as exc:
+        raise DatumError(f"{path}: {field} invalid int: {v!r}") from exc
+
+
+def _read_text_safe(path: Path) -> str:
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise DatumError(f"drawing_review: unreadable {path}: {exc}") from exc
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("utf-8", errors="replace")
+
+
+def _build_issue_index(data: dict[str, Any]) -> list[tuple[str, Any]]:
+    indexed: list[tuple[str, Any]] = []
     for key in _TOP_ISSUE_KEYS:
         val = data.get(key)
         if not val:
             continue
         if isinstance(val, list):
-            for entry in val:
-                txt = json.dumps(entry) if isinstance(entry, dict) else str(entry)
+            serialized = [json.dumps(entry) if isinstance(entry, dict) else str(entry) for entry in val]
+            indexed.append((key, serialized))
+        elif isinstance(val, dict):
+            indexed.append((key, {str(k): str(v) for k, v in val.items()}))
+    return indexed
+
+
+def _find_top_level_reason_indexed(indexed: list[tuple[str, Any]], pn: str) -> str:
+    hits: list[str] = []
+    for key, entries in indexed:
+        if isinstance(entries, list):
+            for txt in entries:
                 if pn in txt:
                     hits.append(f"{key}: {txt[:90]}")
                     break
-        elif isinstance(val, dict) and pn in val:
-            hits.append(f"{key}: {str(val[pn])[:90]}")
+        elif isinstance(entries, dict) and pn in entries:
+            hits.append(f"{key}: {entries[pn][:90]}")
     return "; ".join(hits)
 
 
-def _parse_json_qa(path: Path, options: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
+def _find_top_level_reason(data: dict[str, Any], pn: str) -> str:
+    return _find_top_level_reason_indexed(_build_issue_index(data), pn)
+
+
+def _parse_json_qa(path: Path, options: dict[str, Any], *, text: str | None = None) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
+    raw_txt = text if text is not None else _read_text_safe(path)
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(raw_txt)
     except ValueError as e:
         raise DatumError(f"{path}: invalid JSON ({e})") from None
-    records = data.get("records")
-    if not isinstance(records, list):
+    if not isinstance(data, dict) or not isinstance(data.get("records"), list):
         raise DatumError(f"{path}: expected JSON object with a 'records' list")
+    records = data["records"]
 
     exclude_states = {s.upper() for s in _as_set(options.get("exclude_states"), ["HELD", "VOID", "DELETED"])}
-    max_failures = int(options.get("max_failures", 25))
+    max_failures = max(0, _int(options.get("max_failures", 25), 25, field="max_failures", path=path))
     issued = []
     held = []
     for rec in records:
@@ -98,24 +141,30 @@ def _parse_json_qa(path: Path, options: dict[str, Any]) -> tuple[dict[str, Any],
         else:
             issued.append(rec)
 
-    crit_sum = sum(int(r.get("r3_c") or 0) for r in issued)
-    maj_sum = sum(int(r.get("r3_m") or 0) for r in issued)
-    min_sum = sum(int(r.get("r3_mn") or 0) for r in issued)
-    total_pages = int(data.get("total_pdf_pages") or sum(int(r.get("pages") or 1) for r in records))
+    crit_sum = sum(_int(r.get("r3_c"), 0, field="r3_c", path=path) for r in issued)
+    maj_sum = sum(_int(r.get("r3_m"), 0, field="r3_m", path=path) for r in issued)
+    min_sum = sum(_int(r.get("r3_mn"), 0, field="r3_mn", path=path) for r in issued)
+    total_pages = _int(
+        data.get("total_pdf_pages") if data.get("total_pdf_pages") is not None else sum(_int(r.get("pages"), 1, field="pages", path=path) for r in records),
+        0,
+        field="total_pdf_pages",
+        path=path,
+    )
 
-    crit_rows = [r for r in issued if int(r.get("r3_c") or 0) > 0]
-    maj_rows = [r for r in issued if int(r.get("r3_m") or 0) > 0]
-    crit_rows.sort(key=lambda r: (-int(r.get("r3_c") or 0), -int(r.get("r3_m") or 0), str(r.get("pn") or "")))
-    maj_rows.sort(key=lambda r: (-int(r.get("r3_m") or 0), str(r.get("pn") or "")))
+    crit_rows = [r for r in issued if _int(r.get("r3_c"), 0, field="r3_c", path=path) > 0]
+    maj_rows = [r for r in issued if _int(r.get("r3_m"), 0, field="r3_m", path=path) > 0]
+    crit_rows.sort(key=lambda r: (-_int(r.get("r3_c"), 0, field="r3_c", path=path), -_int(r.get("r3_m"), 0, field="r3_m", path=path), str(r.get("pn") or "")))
+    maj_rows.sort(key=lambda r: (-_int(r.get("r3_m"), 0, field="r3_m", path=path), str(r.get("pn") or "")))
 
+    issue_index = _build_issue_index(data)
     failures: list[dict[str, Any]] = []
-    for r in crit_rows[:max_failures]:
+    for r in (crit_rows[:max_failures] if max_failures > 0 else []):
         pn = str(r.get("pn") or "unknown")
         fam = str(r.get("family") or r.get("folder") or "")
-        c_cnt = int(r.get("r3_c") or 0)
+        c_cnt = _int(r.get("r3_c"), 0, field="r3_c", path=path)
         note = str(r.get("r3_notes") or "").strip()
         if not note or note.upper().startswith("PASS"):
-            extra = _find_top_level_reason(data, pn)
+            extra = _find_top_level_reason_indexed(issue_index, pn)
             note = extra or f"{c_cnt} critical automated QA defect(s)"
         label = f"{pn} ({fam}): {note[:100]}" if fam else f"{pn}: {note[:100]}"
         failures.append({
@@ -128,13 +177,13 @@ def _parse_json_qa(path: Path, options: dict[str, Any]) -> tuple[dict[str, Any],
             "expected_label": "limit",
             "output": "dwg_qa_issued_critical",
         })
-    for r in maj_rows[:max_failures]:
+    for r in (maj_rows[:max_failures] if max_failures > 0 else []):
         pn = str(r.get("pn") or "unknown")
         fam = str(r.get("family") or r.get("folder") or "")
-        m_cnt = int(r.get("r3_m") or 0)
+        m_cnt = _int(r.get("r3_m"), 0, field="r3_m", path=path)
         note = str(r.get("r3_notes") or "").strip()
         if not note or note.upper().startswith("PASS"):
-            extra = _find_top_level_reason(data, pn)
+            extra = _find_top_level_reason_indexed(issue_index, pn)
             note = extra or f"{m_cnt} major defect(s) (note field reported PASS)"
         label = f"{pn} ({fam}): {note[:100]}" if fam else f"{pn}: {note[:100]}"
         failures.append({
@@ -160,14 +209,14 @@ def _parse_json_qa(path: Path, options: dict[str, Any]) -> tuple[dict[str, Any],
     return outputs, failures, notes
 
 
-def _parse_markdown_review(path: Path, options: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
-    text = path.read_text(encoding="utf-8")
+def _parse_markdown_review(path: Path, options: dict[str, Any], *, text: str | None = None) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
+    raw_txt = text if text is not None else _read_text_safe(path)
     exclude_families = _as_set(options.get("exclude_families"), ["pending_a31", "pending", "held"])
     issued_only = _as_bool(options.get("issued_only", True), True)
-    max_failures = int(options.get("max_failures", 25))
+    max_failures = max(0, _int(options.get("max_failures", 25), 25, field="max_failures", path=path))
 
     rows: list[dict[str, Any]] = []
-    for line in text.splitlines():
+    for line in raw_txt.splitlines():
         m = _MD_ROW_RE.match(line.strip())
         if not m:
             continue
@@ -201,7 +250,7 @@ def _parse_markdown_review(path: Path, options: dict[str, Any]) -> tuple[dict[st
     bad = [r for r in issued if r["c"] > 0]
     bad.sort(key=lambda r: (-r["c"], -r["m"], r["sheet"]))
     failures: list[dict[str, Any]] = []
-    for r in bad[:max_failures]:
+    for r in (bad[:max_failures] if max_failures > 0 else []):
         clause = r["notes"].split("(2)")[0].strip()[:110]
         failures.append({
             "label": f"{r['sheet']} ({r['c']}C/{r['m']}M): {clause}",
@@ -233,23 +282,38 @@ def _parse_markdown_review(path: Path, options: dict[str, Any]) -> tuple[dict[st
 def _parse_path(path: Path, options: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
     if not path.is_file():
         raise DatumError(f"drawing_review source file not found: {path}")
+    text = _read_text_safe(path)
+    head = text.lstrip()[:1]
     fmt = str(options.get("format") or "").strip().lower()
-    if fmt == "json" or (not fmt and path.suffix.lower() == ".json"):
-        return _parse_json_qa(path, options)
-    if fmt in ("md", "markdown") or (not fmt and path.suffix.lower() in (".md", ".markdown", ".txt")):
-        return _parse_markdown_review(path, options)
-    head = path.read_text(encoding="utf-8", errors="replace").lstrip()[:1]
-    return _parse_json_qa(path, options) if head == "{" else _parse_markdown_review(path, options)
+    if fmt == "json":
+        if head != "{":
+            raise DatumError(f"drawing_review ({path}): explicit format='json' mismatch (content does not start with '{{')")
+        return _parse_json_qa(path, options, text=text)
+    if fmt in ("md", "markdown"):
+        if head == "{":
+            raise DatumError(f"drawing_review ({path}): explicit format={fmt!r} mismatch (content looks like JSON)")
+        return _parse_markdown_review(path, options, text=text)
+    if fmt:
+        raise DatumError(f"drawing_review: unsupported format {fmt!r}")
+    if path.suffix.lower() == ".json":
+        return _parse_json_qa(path, options, text=text)
+    if path.suffix.lower() in (".md", ".markdown", ".txt"):
+        return _parse_markdown_review(path, options, text=text)
+    return _parse_json_qa(path, options, text=text) if head == "{" else _parse_markdown_review(path, options, text=text)
 
 
 def _remap(metrics: dict[str, Any], failures: list[dict[str, Any]], mapping: dict[str, str]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     if not mapping:
         return metrics, failures
+    fmt_kind = "json_qa" if "dwg_qa_issued_critical" in metrics else "markdown_review"
     outputs: dict[str, Any] = {}
     sel_to_param: dict[str, str] = {}
     for pid, sel in mapping.items():
         if sel not in metrics:
-            raise DatumError(f"drawing_review metric {sel!r} not available (have: {', '.join(sorted(metrics))})")
+            raise DatumError(
+                f"drawing_review ({fmt_kind}) metric {sel!r} not available for {pid!r} "
+                f"(have: {', '.join(sorted(metrics))})"
+            )
         outputs[pid] = metrics[sel]
         sel_to_param[sel] = pid
     out_fails = []
@@ -267,10 +331,12 @@ def _remap(metrics: dict[str, Any], failures: list[dict[str, Any]], mapping: dic
 
 def import_data(store, source: str | list[str], mapping: dict[str, str], options: dict[str, Any], analysis=None) -> ImportedPayload:
     src = source[0] if isinstance(source, list) else source
-    p = store.path(src)
+    if not Path(str(src)).is_absolute() and ".." in Path(str(src).replace("\\", "/")).parts:
+        raise DatumError(f"drawing_review: relative path contains '..' traversal: {src!r}")
+    p = store.path(src) if store is not None else Path(src)
     metrics, failures, notes = _parse_path(p, options)
     outputs, failures = _remap(metrics, failures, mapping)
-    rel = store.rel(p) if Path(src).is_absolute() else str(src).replace("\\", "/")
+    rel = store.rel(p) if store is not None else str(p).replace("\\", "/")
     return ImportedPayload(outputs=outputs, files={rel: sha256_file(p)}, failures=failures, notes=notes)
 
 

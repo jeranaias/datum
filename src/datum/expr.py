@@ -10,6 +10,7 @@ giant integer (CPU/memory denial of service against ``datum serve`` and ``datum 
 from __future__ import annotations
 
 import ast
+import functools
 import math
 import operator
 from typing import Any, Mapping
@@ -66,12 +67,28 @@ def _pow(base: Any, exp: Any) -> Any:
         raise DatumError(f"cannot evaluate {_short(base)} ** {exp!r}: {e}") from None
 
 
+def _sqrt(val: Any) -> float:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise DatumError(f"sqrt argument must be numeric, got {val!r}")
+    x = float(val)
+    if not math.isfinite(x) or x < 0:
+        raise DatumError(f"sqrt domain error: argument {val!r} must be >= 0 and finite")
+    return math.sqrt(x)
+
+
+def _neg(val: Any) -> Any:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise DatumError(f"unary '-' requires numeric operand, got {val!r}")
+    return operator.neg(val)
+
+
 _BIN = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
         ast.Pow: _pow, ast.Mod: operator.mod}
-_UN = {ast.USub: operator.neg, ast.UAdd: operator.pos}
-_FUNCS = {"abs": abs, "min": min, "max": max, "sqrt": math.sqrt}
+_UN = {ast.USub: _neg, ast.UAdd: operator.pos}
+_FUNCS = {"abs": abs, "min": min, "max": max, "sqrt": _sqrt}
 
 
+@functools.lru_cache(maxsize=512)
 def _parse(expr: str) -> ast.Expression:
     try:
         tree = ast.parse(expr, mode="eval")
@@ -80,7 +97,7 @@ def _parse(expr: str) -> ast.Expression:
     for node in ast.walk(tree):
         ok = isinstance(node, (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Constant, ast.Name, ast.Call, ast.Load,
                                *_BIN, *_UN))
-        if isinstance(node, ast.Constant) and not isinstance(node.value, (int, float)):
+        if isinstance(node, ast.Constant) and (isinstance(node.value, bool) or not isinstance(node.value, (int, float))):
             ok = False
         if isinstance(node, ast.Call) and not (isinstance(node.func, ast.Name) and node.func.id in _FUNCS
                                                and not node.keywords):
@@ -123,6 +140,9 @@ def evaluate(expr: str, values: Mapping[str, Any]) -> float:
         raise DatumError(f"cannot evaluate {type(node).__name__}")  # pragma: no cover
 
     try:
-        return float(ev(tree))
-    except (TypeError, ValueError, ZeroDivisionError, OverflowError) as e:
+        out = float(ev(tree))
+    except (TypeError, ValueError, ZeroDivisionError, OverflowError, MemoryError) as e:
         raise DatumError(f"cannot evaluate {expr!r}: {e}") from None
+    if not math.isfinite(out):
+        raise DatumError(f"cannot evaluate {expr!r}: non-finite result {out!r}")
+    return out

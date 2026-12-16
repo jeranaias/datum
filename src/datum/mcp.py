@@ -105,10 +105,18 @@ TOOLS: list[dict[str, Any]] = [
 class DatumMCPServer:
     """In-process JSON-RPC 2.0 handler for Datum MCP requests."""
 
-    def __init__(self, root: Path | str | None = None, actor: Actor | None = None):
+    def __init__(self, root: Path | str | None = None, actor: Actor | None = None,
+                 allow_execute: bool = False):
         self._root: Path | None = Path(root) if root is not None else None
         self._svc: Datum | None = None
-        self.actor = actor or Actor(kind="agent", name="mcp-agent", model="mcp")
+        self._allow_execute = allow_execute
+        self._cancelled: set[Any] = set()
+        if actor is None:
+            self.actor = Actor(kind="agent", name="mcp-agent", model="mcp")
+        elif actor.kind == "person":
+            self.actor = Actor(kind="agent", name=actor.name, model=actor.model or "mcp")
+        else:
+            self.actor = actor
 
     @property
     def svc(self) -> Datum:
@@ -140,6 +148,11 @@ class DatumMCPServer:
             plan = views.rerun_plan(s, include_never_run=include_never_run)
             if not execute:
                 return {"dry_run": True, "plan": plan}
+            if not self._allow_execute:
+                raise DatumError(
+                    "claim_rerun execute=true requires the server to be started "
+                    "with allow_execute=True"
+                )
             done = self.svc.rerun(self.actor, include_never_run=include_never_run)
             after = self.svc.state()
             return {"dry_run": False, "runs": [views.run_summary(r.run, after) for r in done],
@@ -153,7 +166,7 @@ class DatumMCPServer:
             if isinstance(a.get("inputs"), dict):
                 stanza["inputs"] = dict(a["inputs"])
             if isinstance(a.get("files"), dict):
-                stanza.setdefault("inputs", {})["files"] = dict(a["files"])
+                stanza["files"] = dict(a["files"])
             if isinstance(a.get("failures"), list):
                 stanza["failures"] = list(a["failures"])
             if isinstance(a.get("notes"), str):
@@ -192,9 +205,33 @@ class DatumMCPServer:
             variant = a.get("variant")
             v = str(variant) if variant else None
             s = self.svc.state_for(v)
-            pre = self.svc.issue_precheck(v)
+            pre = self.svc.issue_precheck(v, state=s)
             return views.readiness(s, pre)
         raise DatumError(f"unknown or disallowed tool {name!r}")
+
+    def _validate_tool_args(self, name: str, args: dict[str, Any]) -> None:
+        """Validate *args* against the declared inputSchema for tool *name*."""
+        tool = next((t for t in TOOLS if t["name"] == name), None)
+        if tool is None:
+            return
+        schema = tool.get("inputSchema", {})
+        props = schema.get("properties", {})
+        if schema.get("additionalProperties") is False:
+            for key in args:
+                if key not in props:
+                    raise DatumError(f"unknown argument {key!r} for tool {name!r}")
+        for key, value in args.items():
+            if key not in props:
+                continue
+            expected = props[key].get("type")
+            if expected == "boolean" and not isinstance(value, bool):
+                raise DatumError(f"argument {key!r} must be a boolean, got {type(value).__name__}")
+            elif expected == "string" and not isinstance(value, str):
+                raise DatumError(f"argument {key!r} must be a string, got {type(value).__name__}")
+            elif expected == "object" and not isinstance(value, dict):
+                raise DatumError(f"argument {key!r} must be an object, got {type(value).__name__}")
+            elif expected == "array" and not isinstance(value, list):
+                raise DatumError(f"argument {key!r} must be an array, got {type(value).__name__}")
 
     def handle_request(self, req: dict[str, Any]) -> dict[str, Any] | None:
         method = req.get("method")
@@ -202,6 +239,11 @@ class DatumMCPServer:
         params = req.get("params") or {}
         if not isinstance(params, dict):
             params = {}
+        if method == "notifications/cancelled":
+            cancel_id = params.get("requestId")
+            if cancel_id is not None:
+                self._cancelled.add(cancel_id)
+            return None
         if method == "notifications/initialized" or (rid is None and isinstance(method, str) and method.startswith("notifications/")):
             return None
         if method == "initialize":
@@ -217,6 +259,13 @@ class DatumMCPServer:
         if method == "tools/call":
             tname = params.get("name", "")
             targs = params.get("arguments") or {}
+            try:
+                self._validate_tool_args(tname, targs)
+            except DatumError as e:
+                return {"jsonrpc": "2.0", "id": rid, "result": {
+                    "content": [{"type": "text", "text": str(e)}],
+                    "isError": True,
+                }}
             try:
                 payload = self.call_tool(tname, targs)
                 return {"jsonrpc": "2.0", "id": rid, "result": {
@@ -263,6 +312,9 @@ def serve_stdio(root: Path | str | None = None, actor: Actor | None = None,
                             "error": {"code": -32603,
                                       "message": f"Internal error: {type(e).__name__}: {e}"}}
         if resp is not None:
-            out.write(json.dumps(resp, default=str) + "\n")
-            out.flush()
+            try:
+                out.write(json.dumps(resp, default=str) + "\n")
+                out.flush()
+            except (BrokenPipeError, KeyboardInterrupt):
+                return 0
     return 0

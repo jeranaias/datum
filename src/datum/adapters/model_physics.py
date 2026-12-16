@@ -18,6 +18,21 @@ from ..store import DatumError, sha256_file
 from .base import ImportedPayload
 
 
+def _num_field(mapping: Any, key: str, ctx: str) -> float:
+    if not isinstance(mapping, dict) or key not in mapping or mapping[key] is None:
+        raise DatumError(f"{ctx}: missing required numeric field {key!r}")
+    val = mapping[key]
+    if isinstance(val, bool):
+        raise DatumError(f"{ctx}: field {key!r} must be numeric, got bool")
+    try:
+        num = float(val)
+    except (TypeError, ValueError) as exc:
+        raise DatumError(f"{ctx}: invalid numeric field {key!r}={val!r}") from exc
+    if not math.isfinite(num):
+        raise DatumError(f"{ctx}: non-finite field {key!r}={val!r}")
+    return num
+
+
 def _float_opt(options: dict[str, Any], key: str, default: float | None = None) -> float | None:
     v = options.get(key)
     if v is None or v == "":
@@ -101,11 +116,14 @@ def _parse_openloop_verify(data: dict[str, Any], options: dict[str, Any]) -> tup
     if tag not in inertia_map:
         raise DatumError(f"openloop_verify has no inertia tag {tag!r} (available: {', '.join(inertia_map)})")
     in_tag = inertia_map[tag]
-    ixz_tol = _float_opt(options, "ixz_tol", 0.01) or 0.01
+    ixz_tol = _float_opt(options, "ixz_tol", 0.01)
+    assert ixz_tol is not None
     cad_dry = _float_opt(options, "cad_ixz_dry")
     cad_full = _float_opt(options, "cad_ixz_full")
-    kge_1b_max = _float_opt(options, "kge_1b_max", 1.005) or 1.005
-    phi_td_min = _float_opt(options, "phi_td_min", 0.80) or 0.80
+    kge_1b_max = _float_opt(options, "kge_1b_max", 1.005)
+    assert kge_1b_max is not None
+    phi_td_min = _float_opt(options, "phi_td_min", 0.80)
+    assert phi_td_min is not None
 
     # Locate full & dry inertia records (flexible key naming)
     full_rec = in_tag.get("full") or next((v for k, v in in_tag.items() if k.endswith("_full") and "lin" not in k), None)
@@ -176,14 +194,18 @@ def _parse_openloop_verify(data: dict[str, Any], options: dict[str, Any]) -> tup
             })
 
     # Ground-effect assertions
-    ge_rows = [row for row in (data.get("ground_effect") or []) if isinstance(row, dict) and tag in row]
+    raw_ge = data.get("ground_effect")
+    ge_rows = [row for row in (raw_ge or []) if isinstance(row, dict) and tag in row] if isinstance(raw_ge, list) else []
+    if raw_ge not in (None, []) and not ge_rows:
+        raise DatumError(f"openloop_verify(tag={tag}): ground_effect present but contains no usable rows for tag {tag!r}")
     ge_fails = 0
     kge_1b: float | None = None
     phi_td: float | None = None
     if ge_rows:
-        row_1b = min(ge_rows, key=lambda r: abs(float(r.get("h_over_b", 999.0)) - 1.0))
-        if abs(float(row_1b.get("h_over_b", 999.0)) - 1.0) <= 0.25:
-            kge_1b = float(row_1b[tag]["kge"])
+        ctx = f"openloop_verify(tag={tag})"
+        row_1b = min(ge_rows, key=lambda r: abs(_num_field(r, "h_over_b", ctx) - 1.0))
+        if abs(_num_field(row_1b, "h_over_b", ctx) - 1.0) <= 0.25:
+            kge_1b = _num_field(row_1b[tag], "kge", ctx)
             if kge_1b > kge_1b_max:
                 ge_fails += 1
                 failures.append({
@@ -196,8 +218,8 @@ def _parse_openloop_verify(data: dict[str, Any], options: dict[str, Any]) -> tup
                     "expected_label": "expected",
                     "output": "sim_ge_hb_failures",
                 })
-        row_td = min(ge_rows, key=lambda r: float(r.get("h_m", 999.0)))
-        phi_td = float(row_td[tag]["phi_ge"])
+        row_td = min(ge_rows, key=lambda r: _num_field(r, "h_m", ctx))
+        phi_td = _num_field(row_td[tag], "phi_ge", ctx)
         if phi_td < phi_td_min:
             ge_fails += 1
             failures.append({
@@ -264,16 +286,19 @@ def _parse_model_check(data: dict[str, Any], options: dict[str, Any]) -> tuple[d
 
 
 def _parse_doublet(data: dict[str, Any], options: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
-    zeta_min = _float_opt(options, "zeta_min", 0.19) or 0.19
-    zwn_min = _float_opt(options, "zwn_min", 0.35) or 0.35
+    zeta_min = _float_opt(options, "zeta_min", 0.19)
+    assert zeta_min is not None
+    zwn_min = _float_opt(options, "zwn_min", 0.35)
+    assert zwn_min is not None
     min_good = _int_opt(options, "min_good", 1)
 
+    zeta_off: float | None
     if "damper_on" in data:
         on = data["damper_on"] or {}
         off = data.get("damper_off") or {}
-        zeta_on = float(on["zeta_mean"])
-        wn_on = float(on["wn_mean"])
-        zeta_off = float(off.get("zeta_mean", 0.0))
+        zeta_on = _num_field(on, "zeta_mean", "doublet.damper_on")
+        wn_on = _num_field(on, "wn_mean", "doublet.damper_on")
+        zeta_off = _num_field(off, "zeta_mean", "doublet.damper_off") if isinstance(off, dict) and off.get("zeta_mean") is not None else None
         n_good = int(on.get("n_good", 0))
         passed_flag = bool(data.get("pass", True))
         zwn_on = zeta_on * wn_on
@@ -289,14 +314,15 @@ def _parse_doublet(data: dict[str, Any], options: dict[str, Any]) -> tuple[dict[
         if chosen not in gains:
             raise DatumError(f"doublet gain {chosen!r} not in gains ({', '.join(gains)})")
         g = gains[chosen]
-        zeta_on = float(g["zeta_on"])
-        wn_on = float(g["wn_on"])
-        zeta_off = float(g.get("zeta_off", 0.0))
+        ctx = f"doublet.gains[{chosen!r}]"
+        zeta_on = _num_field(g, "zeta_on", ctx)
+        wn_on = _num_field(g, "wn_on", ctx)
+        zeta_off = _num_field(g, "zeta_off", ctx) if isinstance(g, dict) and g.get("zeta_off") is not None else None
         n_good = int(g.get("n_good_on", 0))
         passed_flag = bool(g.get("pass_", g.get("pass", True)))
-        zwn_on = float(g.get("zwn_on", zeta_on * wn_on))
+        zwn_on = float(g["zwn_on"]) if isinstance(g, dict) and g.get("zwn_on") is not None else (zeta_on * wn_on)
 
-    delta_zeta = zeta_on - zeta_off
+    delta_zeta = (zeta_on - zeta_off) if zeta_off is not None else None
     failures: list[dict[str, Any]] = []
     if zeta_on < zeta_min:
         failures.append({
@@ -320,7 +346,18 @@ def _parse_doublet(data: dict[str, Any], options: dict[str, Any]) -> tuple[dict[
             "expected_label": "required",
             "output": "sim_doublet_zeta_wn",
         })
-    if delta_zeta <= 0:
+    if delta_zeta is None:
+        failures.append({
+            "label": "Damper-off baseline zeta_off missing",
+            "value": None,
+            "expected": "present",
+            "error": "absent damper_off baseline — cannot verify damper improvement",
+            "unit": "",
+            "value_label": "measured",
+            "expected_label": "required",
+            "output": "sim_doublet_delta_zeta",
+        })
+    elif delta_zeta <= 0:
         failures.append({
             "label": "Damper effectiveness delta_zeta (on - off)",
             "value": round(delta_zeta, 4),
@@ -353,16 +390,19 @@ def _parse_doublet(data: dict[str, Any], options: dict[str, Any]) -> tuple[dict[
             "expected_label": "required",
             "output": "sim_doublet_failures",
         })
-    outputs = {
+    outputs: dict[str, Any] = {
         "sim_doublet_zeta_on": round(zeta_on, 4),
         "sim_doublet_wn_on": round(wn_on, 4),
         "sim_doublet_zeta_wn": round(zwn_on, 4),
-        "sim_doublet_zeta_off": round(zeta_off, 4),
-        "sim_doublet_delta_zeta": round(delta_zeta, 4),
         "sim_doublet_n_good": n_good,
         "sim_doublet_failures": len(failures),
     }
-    notes = f"doublet: zeta_on={zeta_on:.3f}, zeta*wn={zwn_on:.3f} rad/s, delta_zeta={delta_zeta:+.3f}"
+    if zeta_off is not None and delta_zeta is not None:
+        outputs["sim_doublet_zeta_off"] = round(zeta_off, 4)
+        outputs["sim_doublet_delta_zeta"] = round(delta_zeta, 4)
+        notes = f"doublet: zeta_on={zeta_on:.3f}, zeta*wn={zwn_on:.3f} rad/s, delta_zeta={delta_zeta:+.3f}"
+    else:
+        notes = f"doublet: zeta_on={zeta_on:.3f}, zeta*wn={zwn_on:.3f} rad/s (damper_off baseline absent)"
     return outputs, failures, notes
 
 
@@ -394,7 +434,7 @@ def _remap(metrics: dict[str, Any], failures: list[dict[str, Any]], mapping: dic
     sel_to_param: dict[str, str] = {}
     for pid, sel in mapping.items():
         if sel not in metrics:
-            raise KeyError(f"model_physics metric {sel!r} not available (have: {', '.join(sorted(metrics))})")
+            raise DatumError(f"model_physics metric {sel!r} not available (have: {', '.join(sorted(metrics))})")
         outputs[pid] = metrics[sel]
         sel_to_param[sel] = pid
     remapped_failures = []
@@ -407,16 +447,28 @@ def _remap(metrics: dict[str, Any], failures: list[dict[str, Any]], mapping: dic
 
 
 def import_data(store, source: str | list[str], mapping: dict[str, str], options: dict[str, Any], analysis=None) -> ImportedPayload:
-    src = source[0] if isinstance(source, list) else source
-    p = store.path(src)
-    metrics, failures, notes = _parse_path(p, options)
+    sources = list(source) if isinstance(source, list) else [source]
+    if not sources:
+        raise DatumError("model_physics received empty source list")
+    files_map: dict[str, str] = {}
+    parsed_paths: list[Path] = []
+    for raw_src in sources:
+        if not Path(str(raw_src)).is_absolute() and ".." in Path(str(raw_src).replace("\\", "/")).parts:
+            raise DatumError(f"model_physics: relative path contains '..' traversal: {raw_src!r}")
+        p = store.path(raw_src) if store is not None else Path(raw_src)
+        if not p.is_file():
+            raise DatumError(f"model_physics source file not found: {p}")
+        rel = store.rel(p) if store is not None else str(p).replace("\\", "/")
+        files_map[rel] = sha256_file(p)
+        parsed_paths.append(p)
+
+    metrics, failures, notes = _parse_path(parsed_paths[0], options)
     outputs, failures = _remap(metrics, failures, mapping)
-    rel = store.rel(p) if Path(src).is_absolute() else str(src).replace("\\", "/")
-    return ImportedPayload(outputs=outputs, files={rel: sha256_file(p)}, failures=failures, notes=notes)
+    return ImportedPayload(outputs=outputs, files=files_map, failures=failures, notes=notes)
 
 
 def read(path: str | Path, selector: str, **options: Any) -> Any:
     metrics, _, _ = _parse_path(Path(path), options)
     if selector not in metrics:
-        raise KeyError(f"model_physics metric {selector!r} not found (have: {', '.join(sorted(metrics))})")
+        raise DatumError(f"model_physics metric {selector!r} not found (have: {', '.join(sorted(metrics))})")
     return metrics[selector]

@@ -47,7 +47,8 @@ def _fail(msg: str, code: int = 1):
 
 
 def table(headers: list[str], rows: list[list[Any]]) -> str:
-    cells = [[str(c) for c in r] for r in rows]
+    n = len(headers)
+    cells = [[str(c) for c in (r + [""] * (n - len(r)))[:n]] for r in rows]
     widths = [max(len(h), *(len(r[i]) for r in cells)) if cells else len(h) for i, h in enumerate(headers)]
     line = "  ".join(h.ljust(w) for h, w in zip(headers, widths))
     sep = "  ".join("-" * w for w in widths)
@@ -73,11 +74,17 @@ def _guard(fn):
 
 
 def _parse_value(text: str) -> Any:
-    try:
-        v = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return text
-    return text if isinstance(v, (dict, list)) and not text.strip().startswith(("[", "{")) else v
+    import re as _re
+    s = text.strip()
+    if _re.fullmatch(r"[+-]?\d+", s):
+        return int(s)
+    if _re.fullmatch(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", s):
+        return float(s)
+    if s in ("true", "True", "TRUE"):
+        return True
+    if s in ("false", "False", "FALSE"):
+        return False
+    return text
 
 
 # --------------------------------------------------------------------------- commands
@@ -144,7 +151,12 @@ def stale(as_json: bool = typer.Option(False, "--json", help="Machine-readable o
                    "checks": [c.__dict__ for c in st.checks]} for n, st in s.analysis_states.items()}
         typer.echo(json.dumps(out, indent=2, default=str))
     else:
-        short = {c: f"c{i + 1}" for i, c in enumerate(cols)}
+        _seen: dict[str, int] = {}
+        short: dict[str, str] = {}
+        for _i, _c in enumerate(cols):
+            _n = _seen.get(_c, 0) + 1
+            _seen[_c] = _n
+            short[_c] = f"c{_i + 1}" if _n == 1 else f"c{_i + 1}b"
         sym = {"ok": "ok", "stale": "STALE", "unknown": "?", "unverified": "new"}
         body = []
         for r in rows:
@@ -173,13 +185,14 @@ def record(file: Optional[Path] = typer.Argument(None, help="A datum.run.json fi
                                                  help="Instead, read outputs of ANALYSIS with its reader.")):
     """Record a run from a datum.run.json stanza (or --collect outputs via an adapter)."""
     d = _d()
+    if collect and file is not None:
+        _fail("give a run file OR --collect ANALYSIS, not both")
     if collect:
         res = d.collect(collect, _actor())
     elif file is not None:
         res = d.record(file, _actor())
     else:
         _fail("give a run file or --collect ANALYSIS")
-        return
     typer.echo(f"recorded {res.run.id} ({res.run.actor.label()}): "
                + ", ".join(f"{k}={fmt(v)}" for k, v in res.run.outputs.items()))
     for w in res.warnings:
@@ -291,8 +304,9 @@ def params():
 def set_(param: str, value: str, reason: str = typer.Option("", "--reason", "-m"),
          force: bool = typer.Option(False, "--force", help="Override an analysis-owned value.")):
     """Set a design-input parameter (recorded in its history)."""
-    p = _d().set_parameter(param, _parse_value(value), _actor(), note=reason, force=force)
-    typer.echo(f"{param} = {fmt(p.value)} {p.unit}")
+    d = _d()
+    p = d.set_parameter(param, _parse_value(value), _actor(), note=reason, force=force)
+    typer.echo(f"{param} = {fmt(p.current(d.store.load_project().active_variant))} {p.unit}")
 
 
 @app.command()

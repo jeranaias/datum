@@ -102,6 +102,9 @@ class Frozen:
             r = s.run_by_id(rid)
             if r:
                 self.runs[analysis] = r
+        self._req_val_cache: dict[tuple[str, str], float | None] = {}
+        self._thr_cache: dict[tuple[str, str], float | None] = {}
+        self._slack_cache: dict[tuple[str, str], float | None] = {}
 
     def value(self, pid: str, issue: Issue | None = None) -> Any:
         i = issue or self.i
@@ -116,29 +119,47 @@ class Frozen:
         return i.parameters.get(pid)
 
     def req_value(self, q: Requirement, issue: Issue | None = None) -> float | None:
+        i = issue or self.i
+        key = (q.id, i.name)
+        if key in self._req_val_cache:
+            return self._req_val_cache[key]
+        val: float | None
         if not q.expression:
-            return None
-        try:
-            names = _expr.names(q.expression)
-            values = {n: self.value(n, issue) for n in names}
-            if any(v is None for v in values.values()):
-                return None
-            return float(_expr.evaluate(q.expression, values))
-        except Exception:  # an expression that cannot be evaluated at that issue
-            return None
+            val = None
+        else:
+            try:
+                names = _expr.names(q.expression)
+                values = {n: self.value(n, i) for n in names}
+                val = None if any(v is None for v in values.values()) else float(_expr.evaluate(q.expression, values))
+            except Exception:  # an expression that cannot be evaluated at that issue
+                val = None
+        self._req_val_cache[key] = val
+        return val
 
     def thr(self, q: Requirement, issue: Issue | None = None) -> float | None:
         """The threshold at freeze: the fixed number, or the frozen value of the parameter it names."""
+        i = issue or self.i
+        key = (q.id, i.name)
+        if key in self._thr_cache:
+            return self._thr_cache[key]
         if q.threshold_ref:
-            v = self.value(q.threshold_ref, issue)
-            return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
-        return float(q.threshold) if q.threshold is not None else None
+            v = self.value(q.threshold_ref, i)
+            res = float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+        else:
+            res = float(q.threshold) if q.threshold is not None else None
+        self._thr_cache[key] = res
+        return res
 
     def slack(self, q: Requirement, value: float | None) -> float | None:
-        t = self.thr(q)
-        if value is None or t is None or q.op in ("==", "!="):
+        if value is None or q.op in ("==", "!="):
             return None
-        return _judge(value, q, t)[1]
+        key = (q.id, self.i.name)
+        if key in self._slack_cache:
+            return self._slack_cache[key]
+        t = self.thr(q)
+        res = None if t is None else _judge(value, q, t)[1]
+        self._slack_cache[key] = res
+        return res
 
     def evidence(self, rid: str):
         return [ev for ev in self.s.evidence if ev.requirement == rid and parse_time(ev.time) <= self.t]
@@ -173,12 +194,24 @@ def gauge(value: float | None, q: Requirement, status: str, threshold: float | N
         return (f'<path class="{cls}" d="M{x0:.2f},{y0:.2f} A{R},{R} 0 {1 if t - f > 180 else 0} 1 '
                 f'{x1:.2f},{y1:.2f}"/>')
 
-    if value is None or threshold is None or q.op in ("==", "!="):
+    if threshold is None or q.op in ("==", "!="):
         return (f'<svg class="gauge" viewBox="0 0 {W} {H}" role="img">{arc(a0, a1, "g-track")}'
                 f'<text x="{cx}" y="{cy - 18}" class="g-val" text-anchor="middle">–</text>'
                 f'<text x="{cx}" y="{cy + 4}" class="g-sub" text-anchor="middle">{e(q.verification)} evidence</text></svg>')
     t = float(threshold)
     band = q.margin.band(t)
+    if value is None:
+        (tx1, ty1), (tx2, ty2), (tlx, tly) = polar(0.5 * (a0 + a1), R + 12), polar(0.5 * (a0 + a1), R - 12), polar(0.5 * (a0 + a1), R + 24)
+        unit = e(q.unit)
+        return (
+            f'<svg class="gauge g-eval-err s-{e(status)}" viewBox="0 0 {W} {H}" role="img" '
+            f'aria-label="Evaluation unavailable against {e(q.op)} {num(t)} {unit}">'
+            f'{arc(a0, a1, "g-track")}'
+            f'<line class="g-thr" x1="{tx1:.1f}" y1="{ty1:.1f}" x2="{tx2:.1f}" y2="{ty2:.1f}"/>'
+            f'<text class="g-thr-l" x="{tlx:.1f}" y="{tly + 4:.1f}" text-anchor="middle">{num(t)}</text>'
+            f'<text x="{cx}" y="{cy - 18}" class="g-val" text-anchor="middle">N/A</text>'
+            f'<text x="{cx}" y="{cy + 4}" class="g-sub" text-anchor="middle">no value (eval unavailable; target {e(q.op)} {num(t)} {unit})</text></svg>'
+        )
     k = max(abs(value - t) * 1.4, band * 2.6, abs(t) * 0.06, 1e-9)
     lo, hi = t - k, t + k
     good_low = q.op in ("<=", "<")
@@ -214,13 +247,14 @@ def history_chart(points: list[tuple[str, float | None, str, bool]], q: Requirem
                   threshold: float | None = None) -> str:
     """Value at each issue, with the threshold and margin band. points: (label, value, status, is_this)."""
     vals = [v for _, v, _, _ in points if v is not None]
-    if not vals or threshold is None:
+    if threshold is None or not points:
         return ""
     W, H = 520, 150
     ml, mr, mt, mb = 52, 16, 14, 26
     t = float(threshold)
     band = q.margin.band(t)
-    ys = vals + [t, t - band if q.op in ("<=", "<") else t + band]
+    bv = t - band if q.op in ("<=", "<") else t + band
+    ys = (vals or [t, bv]) + [t, bv]
     y0, y1 = min(ys), max(ys)
     pad = (y1 - y0) * 0.2 or abs(y1) * 0.05 or 1
     y0, y1 = y0 - pad, y1 + pad
@@ -237,11 +271,12 @@ def history_chart(points: list[tuple[str, float | None, str, bool]], q: Requirem
         v = y0 + (y1 - y0) * k / 3
         out.append(f'<line class="h-grid" x1="{ml}" x2="{W - mr}" y1="{Y(v):.1f}" y2="{Y(v):.1f}"/>'
                    f'<text class="h-ax" x="{ml - 6}" y="{Y(v) + 3:.1f}" text-anchor="end">{num(v)}</text>')
-    bv = t - band if q.op in ("<=", "<") else t + band
     if band:
         out.append(f'<line class="h-band" x1="{ml}" x2="{W - mr}" y1="{Y(bv):.1f}" y2="{Y(bv):.1f}"/>')
     out.append(f'<line class="h-thr" x1="{ml}" x2="{W - mr}" y1="{Y(t):.1f}" y2="{Y(t):.1f}"/>'
                f'<text class="h-thr-l" x="{W - mr}" y="{Y(t) - 4:.1f}" text-anchor="end">{e(q.op)} {num(t)}</text>')
+    if not vals:
+        out.append(f'<text class="h-ax" x="{(ml + W - mr) / 2:.1f}" y="{(mt + H - mb) / 2:.1f}" text-anchor="middle">No measured values yet</text>')
     path = [f"{X(i):.1f},{Y(v):.1f}" for i, (_, v, _, _) in enumerate(points) if v is not None]
     if len(path) > 1:
         out.append(f'<polyline class="h-line" points="{" ".join(path)}"/>')
@@ -264,8 +299,9 @@ def _cover(f: Frozen, counts: dict[str, int]) -> str:
     clean = not i.stale and not i.failing and not i.waiver
     imp = i.imported
     if imp:
+        imp_rec = imp.record or "not recorded"
         verdict = (f'<div class="verdict info"><b>Imported issue.</b> This mirrors an issue made outside Datum '
-                   f'(<span class="mono">{e(imp.record)}</span>). Nobody signed it off in Datum; what was out of date '
+                   f'(<span class="mono">{e(imp_rec)}</span>). Nobody signed it off in Datum; what was out of date '
                    f'or not met when it was imported is listed in the staleness statement.'
                    + (f' {e(imp.note)}' if imp.note else "") + '</div>')
     elif clean:
@@ -278,9 +314,11 @@ def _cover(f: Frozen, counts: dict[str, int]) -> str:
         verdict = '<div class="verdict warn"><b>Issued with open findings.</b> See the staleness statement.</div>'
     who_rows = (f'<div><dt>Imported</dt><dd>{date(i.time)}</dd></div>'
                 f'<div><dt>Imported by</dt><dd>{who(i.actor)}</dd></div>'
-                f'<div><dt>External record</dt><dd class="mono">{e(imp.record)}'
-                + (f'<br><span class="hash">sha256 {e(imp.sha256)}</span>' if imp.sha256 else "")
-                + (f'<br><span class="faint">record dated {date(imp.record_time)}</span>' if imp.record_time else "")
+                f'<div><dt>External record</dt><dd class="mono">{e(imp.record or "not recorded")}'
+                + (f'<br><span class="hash">sha256 {e(imp.sha256)}</span>' if imp.sha256
+                   else '<br><span class="hash faint">sha256 not recorded</span>')
+                + (f'<br><span class="faint">record dated {date(imp.record_time)}</span>' if imp.record_time
+                   else '<br><span class="faint">record date unknown</span>')
                 + '</dd></div>') if imp else (f'<div><dt>Frozen</dt><dd>{date(i.time)}</dd></div>'
                                              f'<div><dt>Frozen by</dt><dd>{who(i.actor)}</dd></div>')
     return f"""
@@ -348,9 +386,12 @@ def _staleness(f: Frozen) -> str:
     analyses = [x for x in i.stale if not x.startswith("requirement ")]
     reqs = [x.split(" ", 1)[1] for x in i.stale if x.startswith("requirement ")]
     would_fail = []
+    deleted_reqs = []
     for rid in reqs:
         q = f.s.requirements.get(rid)
-        if q is not None:
+        if q is None:
+            deleted_reqs.append(rid)
+        else:
             sl = f.slack(q, f.req_value(q))
             if sl is not None and sl < 0:
                 would_fail.append(rid)
@@ -361,9 +402,13 @@ def _staleness(f: Frozen) -> str:
                      f"its inputs, an upstream analysis was stale, or they had never run):</p>"
                      f'<ul class="cols">{items}</ul>')
     if reqs:
-        items = "".join(f'<li><b class="mono">{e(x)}</b>'
-                        + (" <span class=\"bad\">fails on its frozen value</span>" if x in would_fail else "")
-                        + "</li>" for x in reqs)
+        items = "".join(
+            f'<li><b class="mono">{e(x)}</b>'
+            + (' <span class="bad">fails on its frozen value</span>' if x in would_fail else "")
+            + (' <span class="faint">(removed from current requirements)</span>' if x in deleted_reqs else "")
+            + "</li>"
+            for x in reqs
+        )
         parts.append(f"<p><b>{len(reqs)} requirements rested on those analyses</b>, so their status is stale "
                      f"rather than pass or fail:</p><ul class=\"cols\">{items}</ul>")
     if i.failing:
@@ -372,6 +417,8 @@ def _staleness(f: Frozen) -> str:
     head = f"{len(analyses)} stale analyses, {len(reqs)} stale requirements and {len(i.failing)} failing at freeze."
     if would_fail:
         head += f" {len(would_fail)} of the stale requirements fail on their frozen values."
+    if deleted_reqs:
+        head += f" {len(deleted_reqs)} stale requirement(s) removed after freeze."
     return (f'<div class="statement warn"><div class="st-big">{len(analyses)}</div><div><b>{head}</b> '
             + ("Recorded as found when the issue was imported." if i.imported else "Accepted with the known gap below.")
             + "".join(parts) + _soft_notes(i)

@@ -198,10 +198,10 @@ def _file_words(paths: list[str], fl: dict[str, str]) -> str:
     return _list(named, 4)
 
 
-def _changes(s: State, name: str, detail: bool = False) -> list[str]:
+def _changes(s: State, name: str, detail: bool = False, fl: dict[str, str] | None = None) -> list[str]:
     """Why an analysis needs a re-run, as sentences. ``detail`` adds the file names and times."""
     st = s.analysis_states[name]
-    fl = file_labels(s)
+    fl = fl if fl is not None else file_labels(s)
     out: list[str] = []
     changed, missing, newer, extra = [], [], [], []
 
@@ -322,9 +322,41 @@ def what_turns_green(s: State, res: ReqResult) -> str:
     return "Record a run for the backing analysis to verify"
 
 
-# --------------------------------------------------------------------------- the work queue
-def actions(s: State) -> list[dict]:
+def _rerun_priority_groups(s: State) -> tuple[dict[str, list[str]], dict[str, list[str]], list[tuple[str, list[str]]]]:
+    """Compute root-cause stale/never-run analyses sorted widest-reach first."""
     states, results = s.analysis_states, s.results
+    roots_of_req = {rid: _req_roots(res, states) for rid, res in results.items() if res.status == "stale"}
+    waiting: dict[str, list[str]] = {}
+    for n, st in states.items():
+        if st.status == "upstream":
+            for r in _roots(n, states):
+                waiting.setdefault(r, []).append(n)
+    rerun: list[tuple[str, list[str]]] = []
+    for n, st in states.items():
+        if st.status not in ("stale", "never_run"):
+            continue
+        reqs = [rid for rid, roots in roots_of_req.items() if n in roots]
+        rerun.append((n, reqs))
+    rerun.sort(key=lambda x: (-len(x[1]), -len(waiting.get(x[0], [])), x[0]))
+    return roots_of_req, waiting, rerun
+
+
+def _req_action_item(card: dict) -> dict:
+    return {"title": card["title"], "primary": card["primary"], "card": card["id"], "person_only": card["person_only"]}
+
+
+def _fail_card_title(q, res, thr: str, fails: list) -> str:
+    if fails:
+        return f"{q.title}: not met. {_list([f.label for f in fails], 2)} {'is' if len(fails) == 1 else 'are'} outside tolerance"
+    if thr:
+        return f"{q.title}: not met. {fmt_q(res.value, q.unit)} shown, {thr.split(' ', 1)[-1]} required"
+    return f"{q.title}: not met"
+
+
+# --------------------------------------------------------------------------- the work queue
+def actions(s: State, *, fl: dict[str, str] | None = None) -> list[dict]:
+    states, results = s.analysis_states, s.results
+    fl = fl if fl is not None else file_labels(s)
     cards: list[dict] = []
 
     # 1. requirements not met (or failing on their latest, out-of-date value)
@@ -355,10 +387,7 @@ def actions(s: State) -> list[dict]:
             why.append("Needs a decision: change the design, or change the requirement.")
         cards.append({
             "id": f"req-{rid}", "group": "fail", "tone": "err",
-            "title": (f"{q.title}: not met. {_list([f.label for f in fails], 2)} "
-                      f"{'is' if len(fails) == 1 else 'are'} outside tolerance") if fails
-                     else f"{q.title}: not met. {fmt_q(res.value, q.unit)} shown, {thr.split(' ', 1)[-1]} required"
-                     if thr else f"{q.title}: not met",
+            "title": _fail_card_title(q, res, thr, fails),
             "why": why, "owner": owner_txt or "not assigned", "person_only": False,
             "affects": [{"id": rid, "label": q.title, "link": f"/requirements/{rid}"}],
             "primary": {"label": "Open requirement", "href": f"/requirements/{rid}"},
@@ -367,30 +396,18 @@ def actions(s: State) -> list[dict]:
         })
 
     # 2. analyses that need a re-run, root causes first, widest reach first
-    roots_of_req = {rid: _req_roots(res, states) for rid, res in results.items() if res.status == "stale"}
-    waiting: dict[str, list[str]] = {}
-    for n, st in states.items():
-        if st.status == "upstream":
-            for r in _roots(n, states):
-                waiting.setdefault(r, []).append(n)
-    rerun = []
-    for n, st in states.items():
-        if st.status not in ("stale", "never_run"):
-            continue
-        reqs = [rid for rid, roots in roots_of_req.items() if n in roots]
-        rerun.append((n, reqs))
-    rerun.sort(key=lambda x: (-len(x[1]), -len(waiting.get(x[0], [])), x[0]))
+    _, waiting, rerun = _rerun_priority_groups(s)
     for n, reqs in rerun:
         a = s.analyses[n]
         st = states[n]
         lab = alabel(a)
-        changes = _changes(s, n)
+        chg = _changes(s, n, fl=fl)
         when = st.run.time if st.run else None
         why = []
         if st.status == "never_run":
             why.append("It has never been run, so nothing that depends on it has evidence yet.")
-        elif changes:
-            why.append(("Since its last run" + (f" ({_date(when)})" if when else "") + ": " + _list(changes, 3) + "."))
+        elif chg:
+            why.append(("Since its last run" + (f" ({_date(when)})" if when else "") + ": " + _list(chg, 3) + "."))
         if reqs:
             words = [results[r].req.title + (" (not met on the old value)" if _would_fail(results[r]) else "")
                      for r in reqs]
@@ -405,7 +422,7 @@ def actions(s: State) -> list[dict]:
             "title": f"Run {lower_first(lab)} for the first time" if st.status == "never_run"
                      else f"Re-run {lower_first(lab)}",
             "why": why, "owner": a.owner or "not assigned", "person_only": False, "analysis": n,
-            "changes": _changes(s, n, detail=True),
+            "changes": _changes(s, n, detail=True, fl=fl),
             "affects": [{"id": r, "label": results[r].req.title, "link": f"/requirements/{r}"} for r in reqs],
             "primary": {"label": "Plan re-run", "action": "plan"},
             "secondary": [{"label": "Record new result", "action": "record", "analysis": n},
@@ -479,14 +496,20 @@ def _date(iso: str | None) -> str:
     return f"{t.day} {t.strftime('%b')} {t.strftime('%H:%M')}"
 
 
-def status_sentence(s: State, cards: list[dict]) -> dict:
+def status_sentence(s: State, cards: list[dict], *, req_counts: dict[str, int] | None = None,
+                    n_runs: int | None = None) -> dict:
     res = s.results
-    n_fail = sum(1 for r in res.values() if _would_fail(r))
-    n_stale = sum(1 for r in res.values() if r.status == "stale" and not _would_fail(r))
-    n_unknown = sum(1 for r in res.values() if r.status == "unverified")
-    n_dec = sum(1 for d in s.decisions if d.status == "proposed")
-    n_prov = sum(1 for r in res.values() if r.req.provisional)
-    n_runs = sum(1 for a in s.analysis_states.values() if a.needs_run)
+    counts = req_counts if req_counts is not None else s.req_counts()
+    n_fail = sum(1 for c in cards if c.get("group") == "fail")
+    n_dec = sum(1 for c in cards if str(c.get("id", "")).startswith("dec-"))
+    n_prov = sum(len(c.get("requirements", [])) for c in cards if c.get("id") == "confirm-thresholds")
+    n_unknown = sum(1 for c in cards if str(c.get("id", "")).startswith("evid-"))
+    stale_fail = max(0, n_fail - counts.get("fail", 0))
+    n_stale = max(0, counts.get("stale", 0) - stale_fail)
+    if n_runs is None:
+        rerun_cards = sum(1 for c in cards if c.get("group") == "rerun")
+        upstream_runs = sum(1 for a in s.analysis_states.values() if a.status == "upstream")
+        n_runs = rerun_cards + upstream_runs if cards else sum(1 for a in s.analysis_states.values() if a.needs_run)
     last = s.issues[-1] if s.issues else None
     if last is not None and last.imported:
         target = last.name
@@ -623,22 +646,24 @@ def changes(s: State, limit: int = 40) -> dict:
             "earlier": _group(earlier)[:limit]}
 
 
-def pillar_summaries(s: State) -> list[dict]:
+def pillar_summaries(s: State, *, req_doms: dict[str, str] | None = None) -> list[dict]:
     """Compact per-pillar readiness summaries for the Home strip and Readiness banner."""
     from .. import engine as _eng
     from ..service import Datum
 
     specs = _eng.domain_specs(s.project, s.analyses, s.requirements, s.params)
     gs = s.gate_summary()
+    if req_doms is None:
+        req_doms = {rid: s.req_domain(rid) for rid in s.results}
     out: list[dict] = []
     for d in specs:
         c = dict(gs.get(d.id, {k: 0 for k in ("pass", "marginal", "fail", "stale", "unverified")}))
         c["total"] = sum(c.values())
         stale_an = [n for n, st in s.analysis_states.items() if st.needs_run and _eng.analysis_domain(s.analyses[n]) == d.id]
-        block_fail = [rid for rid, res in s.results.items() if s.req_domain(rid) == d.id and res.req.gate == "block" and res.status == "fail"]
-        block_stale = [rid for rid, res in s.results.items() if s.req_domain(rid) == d.id and res.req.gate == "block" and res.status == "stale"]
+        block_fail = [rid for rid, res in s.results.items() if req_doms[rid] == d.id and res.req.gate == "block" and res.status == "fail"]
+        block_stale = [rid for rid, res in s.results.items() if req_doms[rid] == d.id and res.req.gate == "block" and res.status == "stale"]
         block_unv = [rid for rid, res in s.results.items()
-                     if s.req_domain(rid) == d.id and res.req.gate == "block" and res.status == "unverified"
+                     if req_doms[rid] == d.id and res.req.gate == "block" and res.status == "unverified"
                      and Datum._blocks_unverified(res.req, s.project)]
         ok = not (stale_an or block_fail or block_stale or block_unv)
         non_block_fail = max(0, c["fail"] - len(block_fail))
@@ -663,10 +688,69 @@ def pillar_summaries(s: State) -> list[dict]:
 
 
 def home(s: State) -> dict:
-    cards = actions(s)
-    return {"sentence": status_sentence(s, cards), "actions": cards, "changes": changes(s),
-            "pillars": pillar_summaries(s),
-            "words": {"requirement": REQ_WORDS, "analysis": ANALYSIS_WORDS}}
+    fl = file_labels(s)
+    cards = actions(s, fl=fl)
+    req_doms = {rid: s.req_domain(rid) for rid in s.results}
+    counts = s.req_counts()
+    n_runs = sum(1 for a in s.analysis_states.values() if a.needs_run)
+    return {
+        "sentence": status_sentence(s, cards, req_counts=counts, n_runs=n_runs),
+        "actions": cards,
+        "changes": changes(s),
+        "pillars": pillar_summaries(s, req_doms=req_doms),
+        "words": {"requirement": REQ_WORDS, "analysis": ANALYSIS_WORDS},
+    }
+
+
+def _next_action_for_requirement(s: State, rid: str, res: ReqResult, thr: str, fails: list) -> dict | None:
+    """Resolve the highest-priority next action for a single requirement without full-queue construction."""
+    q = res.req
+    if res.status == "stale":
+        my_roots = set(_req_roots(res, s.analysis_states))
+        if my_roots:
+            _, _, rerun = _rerun_priority_groups(s)
+            for n, _ in rerun:
+                if n in my_roots:
+                    a = s.analyses[n]
+                    st = s.analysis_states[n]
+                    lab = alabel(a)
+                    return {
+                        "title": f"Run {lower_first(lab)} for the first time" if st.status == "never_run"
+                                 else f"Re-run {lower_first(lab)}",
+                        "primary": {"label": "Plan re-run", "action": "plan"},
+                        "card": f"run-{n}",
+                        "person_only": False,
+                    }
+    for d in s.decisions:
+        if d.status == "proposed" and rid in d.evidence:
+            return {
+                "title": f"Decision waiting on a person: {d.title}",
+                "primary": {"label": "Review decision", "href": f"/decisions/{d.id}"},
+                "card": f"dec-{d.id}",
+                "person_only": True,
+            }
+    if q.provisional:
+        return {
+            "title": "Confirm the threshold",
+            "primary": {"label": "Confirm", "action": "confirm"},
+            "card": "confirm-thresholds",
+            "person_only": True,
+        }
+    if res.status == "unverified":
+        return {
+            "title": f"No evidence yet for {lower_first(q.title)}",
+            "primary": {"label": "Open requirement", "href": f"/requirements/{rid}"},
+            "card": f"evid-{rid}",
+            "person_only": False,
+        }
+    if _would_fail(res):
+        return {
+            "title": _fail_card_title(q, res, thr, fails),
+            "primary": {"label": "Open requirement", "href": f"/requirements/{rid}"},
+            "card": f"req-{rid}",
+            "person_only": False,
+        }
+    return None
 
 
 # --------------------------------------------------------------------------- one requirement, in words
@@ -675,6 +759,7 @@ def requirement_story(s: State, rid: str) -> dict:
     q = res.req
     word = REQ_WORDS.get(res.status, res.status)
     thr = threshold_text(q, res, s)
+    fails: list = []
     if res.status == "unverified":
         why = res.detail[:1].upper() + res.detail[1:] + "." if res.detail else "No value or evidence yet."
     elif q.expression is None:
@@ -695,14 +780,6 @@ def requirement_story(s: State, rid: str) -> dict:
             why += " Not met."
         if res.detail and res.status != "stale":
             why += f" Note: {res.detail}."
-    nxt = None
-    for c in actions(s):
-        if any(a["id"] == rid for a in c.get("affects", [])) or c["id"] == f"req-{rid}":
-            nxt = {"title": c["title"], "primary": c["primary"], "card": c["id"], "person_only": c["person_only"]}
-            if c["group"] != "fail":
-                break
-    if q.provisional:
-        nxt = nxt or {"title": "Confirm the threshold", "primary": {"label": "Confirm", "action": "confirm"},
-                      "card": "confirm-thresholds", "person_only": True}
+    nxt = _next_action_for_requirement(s, rid, res, thr, fails)
     return {"word": word, "met": res.status in ("pass", "marginal"), "why": why, "next": nxt,
             "threshold_text": thr, "provisional": q.provisional}
