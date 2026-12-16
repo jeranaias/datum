@@ -4,8 +4,11 @@
 import { useMemo, useState } from "react";
 import { Link, enc } from "../router";
 import { date, fmt, plural } from "../format";
+import { buildGraphIndex, simulateRipple } from "../graphLogic";
 import type { Graph, Ripple, ReqRow } from "../types";
 import { aLabel, fLabel, fmtQ, pLabel, rLabel, useLabels, Word } from "../human";
+
+export { simulateRipple };
 
 const SHOW = 5;
 
@@ -19,55 +22,9 @@ function Col({ k, items, more, d }: { k: string; items: React.ReactNode[]; more:
   );
 }
 
-/** Breadth-first downstream reach from any origin node in the live graph. */
-export function simulateRipple(graph: Graph, originId: string): Ripple | null {
-  const origin = graph.nodes.find((n) => n.id === originId);
-  if (!origin) return null;
-  const outEdges: Record<string, string[]> = {};
-  for (const e of graph.edges) {
-    (outEdges[e.source] ??= []).push(e.target);
-  }
-  const depth: Record<string, number> = { [originId]: 0 };
-  let frontier = [originId];
-  while (frontier.length) {
-    const next: string[] = [];
-    for (const cur of frontier) {
-      for (const m of outEdges[cur] ?? []) {
-        if (!(m in depth)) {
-          depth[m] = depth[cur] + 1;
-          next.push(m);
-        }
-      }
-    }
-    frontier = next;
-  }
-  const byKind = (kind: string) =>
-    Object.keys(depth)
-      .filter((nid) => graph.nodes.find((n) => n.id === nid)?.kind === kind)
-      .map((nid) => nid.slice(nid.indexOf(":") + 1));
-  return {
-    state: "live",
-    node: originId,
-    kind: origin.kind === "file" ? "file" : "param",
-    id: origin.ref,
-    from: origin.sub,
-    to: "if modified",
-    unit: "",
-    time: null,
-    actor: null,
-    note: "",
-    detail: "",
-    depth,
-    analyses: byKind("analysis"),
-    outputs: byKind("output"),
-    requirements: byKind("requirement"),
-    others: [],
-  };
-}
-
 export function RipplePath({ r, reqs, preview = false }: { r: Ripple; reqs: ReqRow[]; preview?: boolean }) {
   const L = useLabels();
-  const status = Object.fromEntries(reqs.map((q) => [q.id, q.status]));
+  const status = useMemo(() => Object.fromEntries(reqs.map((q) => [q.id, q.status])), [reqs]);
   const an = [...r.analyses].sort((a, b) => (r.depth[`a:${a}`] ?? 0) - (r.depth[`a:${b}`] ?? 0));
   const rq = [...r.requirements].sort();
   return (
@@ -77,7 +34,7 @@ export function RipplePath({ r, reqs, preview = false }: { r: Ripple; reqs: ReqR
           <b>{r.kind === "param" ? pLabel(L, r.id) : fLabel(L, r.id)}</b>
           {preview
             ? <span className="small faint">{r.kind === "file" ? "tracked input file" : `now ${r.from || "–"}`}</span>
-            : r.kind === "param" && <span className="num">{fmtQ(r.from as number, r.unit)} → {fmtQ(r.to as number, r.unit)}</span>}
+            : r.kind === "param" && <span className="num">{fmtQ(r.from, r.unit)} → {fmtQ(r.to, r.unit)}</span>}
         </Link>,
       ]} />
       <div className="rp-arrow" aria-hidden="true" />
@@ -105,18 +62,22 @@ export function RippleHero({ r, reqs, graph, onDashboard = false }: {
 }) {
   const L = useLabels();
   const [simNode, setSimNode] = useState<string>("");
+  const graphIndex = useMemo(() => (graph ? buildGraphIndex(graph) : undefined), [graph]);
 
   const origins = useMemo(() => {
-    if (!graph) return [];
+    if (!graph || !graphIndex) return [];
     const list = graph.nodes.filter((n) => n.kind === "input" || n.kind === "file");
     // Sort by downstream reach descending so the most impactful inputs appear first
     return list
-      .map((n) => ({ node: n, sim: simulateRipple(graph, n.id) }))
+      .map((n) => ({ node: n, sim: simulateRipple(graph, n.id, graphIndex, "preview") }))
       .filter((x) => x.sim && x.sim.analyses.length > 0)
       .sort((a, b) => (b.sim!.requirements.length - a.sim!.requirements.length) || (b.sim!.analyses.length - a.sim!.analyses.length) || a.node.label.localeCompare(b.node.label));
-  }, [graph]);
+  }, [graph, graphIndex]);
 
-  const previewRipple = useMemo(() => (simNode && graph ? simulateRipple(graph, simNode) : null), [simNode, graph]);
+  const previewRipple = useMemo(
+    () => (simNode && graph ? simulateRipple(graph, simNode, graphIndex, "preview") : null),
+    [simNode, graph, graphIndex],
+  );
   const active = previewRipple ?? r ?? origins[0]?.sim ?? null;
   if (!active) return null;
 
@@ -155,7 +116,7 @@ export function RippleHero({ r, reqs, graph, onDashboard = false }: {
           ) : (
             <>
               {active.kind === "param"
-                ? <><b>{what}</b> changed from <b className="num">{fmtQ(active.from as number, active.unit)}</b> to <b className="num">{fmtQ(active.to as number, active.unit)}</b>. </>
+                ? <><b>{what}</b> changed from <b className="num">{fmtQ(active.from, active.unit)}</b> to <b className="num">{fmtQ(active.to, active.unit)}</b>. </>
                 : <>The <b>{what}</b> changed. </>}
               {live
                 ? <>{plural(active.analyses.length, "analysis", "analyses")} now need a re-run, so the evidence for {plural(active.requirements.length, "requirement")} is out of date until they do.</>
@@ -165,11 +126,11 @@ export function RippleHero({ r, reqs, graph, onDashboard = false }: {
         </p>
         {!isPreview && active.note && <p className="hero-note">“{active.note}”</p>}
         <div className="hero-actions">
-          {simNode && r && <button className="btn small" onClick={() => setSimNode("")}>Back to live state</button>}
+          {simNode && r && <button type="button" className="btn small" onClick={() => setSimNode("")}>Back to live state</button>}
           {live && !onDashboard && <Link to="/" className="btn primary small">See what to do next</Link>}
           {live && onDashboard && <a href="#group-rerun" className="btn small">Jump to re-run plan</a>}
           <Link to={`/graph?node=${enc(active.node)}`} className="btn small">Inspect in dependency graph</Link>
-          {!isPreview && active.others.length > 0 && (
+          {!isPreview && (active.others?.length ?? 0) > 0 && (
             <span className="faint small">also changed: {active.others.map((o) => (L?.params[o]?.label ?? fLabel(L, o))).join(", ")}</span>
           )}
         </div>

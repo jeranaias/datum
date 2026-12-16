@@ -34,12 +34,14 @@ python examples/delta_uav/demo.py
 ```
 
 The web app lives in `web/` (React 18, Vite, TypeScript, `@tanstack/react-table`, `@xyflow/react`
-with `@dagrejs/dagre`, zero external CDNs). You need Node 18 or later:
+with `@dagrejs/dagre`, zero external CDNs). You need Node 22.6 or later (`npm test` uses
+`--experimental-strip-types`):
 
 ```sh
 cd web
 npm install
 npm run build      # type-checks and writes web/dist/, which `datum serve` serves
+npm test           # logic unit tests
 npm run dev        # Vite dev server on :5173, proxying /api to `datum serve` on :8851
 ```
 

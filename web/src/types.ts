@@ -5,6 +5,10 @@ export type AnalysisStatus = "ok" | "stale" | "upstream" | "never_run" | "baseli
 export type ReqStatus = "pass" | "marginal" | "fail" | "stale" | "unverified";
 
 export interface Actor { kind: "person" | "agent"; name: string; model: string | null; label: string }
+/** Server-resolved identity from GET /me (authority is decided server-side, never from client labels). */
+export type VerifiedActor =
+  | { kind: "person"; human: true; actor: Actor }
+  | { kind: "agent"; human: false; actor: Actor };
 export interface Tol { abs: number | null; rel: number | null; text: string }
 
 export interface DomainSpec { id: string; label: string; order: number; description: string }
@@ -19,9 +23,11 @@ export interface Project {
   policy?: IssuePolicy;
 }
 
+export type ReqStatusCounts = Record<ReqStatus, number>;
+
 export interface Counts {
   analyses: Record<AnalysisStatus, number> & { total: number };
-  requirements: Record<ReqStatus, number>;
+  requirements: ReqStatusCounts;
   parameters: number; runs: number; decisions_pending: number;
 }
 
@@ -53,7 +59,7 @@ export interface FailureItem {
 }
 export interface ReqRow {
   id: string; title: string; expression: string | null; op: string; threshold: number | null; unit: string;
-  verification: string; margin: Tol & { band: number }; describe: string; status: ReqStatus;
+  verification: string; margin?: Tol & { band?: number }; describe: string; status: ReqStatus;
   value: number | null; slack: number | null; detail: string; notes: string; sources: Source[]; evidence: Evidence[];
   threshold_ref: string | null; provisional: string;
   domain?: string; gate?: "block" | "warn" | "info"; waivable?: boolean; block_unverified?: boolean | null;
@@ -69,7 +75,7 @@ export interface ChainLink {
 }
 export interface ReqStory {
   word: string; met: boolean; why: string; threshold_text: string; provisional: string;
-  next: { title: string; primary: { label: string; href?: string; action?: string }; card: string; person_only: boolean } | null;
+  next: { title: string; primary?: { label: string; href?: string; action?: string }; card: string; person_only: boolean } | null;
 }
 export interface ReqDetail extends ReqRow {
   story: ReqStory;
@@ -83,6 +89,7 @@ export interface ParamRow {
   owner: string; owner_status: string; tolerance: Tol; description: string; history: HistoryEntry[];
   consumers: string[]; stale_consumers: string[]; requirements: string[];
 }
+export type NumericParamRow = ParamRow & { value: number };
 export interface ParamDetail extends ParamRow {
   consumer_detail: {
     analysis: string; status: string; run: string | null; used: Value; current: Value; check: string; detail: string;
@@ -116,7 +123,7 @@ export interface RunDetail extends Omit<RunSummary, "outputs"> {
   inputs: { name: string; used: Value; current: Value; unit: string; status: string; tolerance: string; owner: string | null }[];
   files: { path: string; label?: string; used: string; current: string | null; status: string }[];
   outputs: { name: string; value: Value; unit: string; owned: boolean }[];
-  failures: { text: string; label: string; error: string; output: string | null }[];
+  failures: FailureItem[];
   artefacts: { path: string; sha256: string }[];
   command: string | null; exit_code: number | null; notes: string; log: string; source_sha256: string | null;
   previous: string | null; issues: string[];
@@ -159,9 +166,9 @@ export interface ImportedRecord {
 export interface IssueSummary {
   name: string; variant: string; time: string; actor: Actor; parent: string | null; waiver: string | null;
   waiver_id?: string | null; waiver_record?: WaiverRecord | null;
-  blocked_unverified?: string[]; gate_summary?: Record<string, Record<string, number>>;
+  blocked_unverified?: string[]; gate_summary?: Record<string, ReqStatusCounts>;
   imported?: ImportedRecord | null; signed_off?: boolean;
-  counts: Record<string, number>; n_runs: number; n_files: number; manifest: string; stale: string[]; failing: string[];
+  counts: Partial<ReqStatusCounts>; n_runs: number; n_files: number; manifest: string; stale: string[]; failing: string[];
 }
 export interface IssueDetail extends IssueSummary {
   requirements: { id: string; status: string; title: string; describe: string }[];
@@ -172,28 +179,29 @@ export interface IssueDetail extends IssueSummary {
 }
 export interface DomainPrecheck {
   id: string; label: string; order: number; ok: boolean;
-  counts: Record<ReqStatus, number>;
+  counts: ReqStatusCounts;
   stale: string[]; stale_requirements: string[]; failing: string[];
   blocked_unverified: string[]; non_waivable: string[];
 }
 export interface Precheck {
   variant: string; stale: string[]; stale_requirements: string[]; failing: string[]; marginal: string[];
   unverified: string[]; ok: boolean;
-  blocked_unverified?: string[]; non_waivable?: string[];
-  waivable_blockers?: WaivedBlocker[]; blockers?: WaivedBlocker[];
+  blocked_unverified?: string[];
+  non_waivable: string[];
+  waivable_blockers: WaivedBlocker[];
+  /** @deprecated Prefer `waivable_blockers` (kept only for backwards-compatible fixtures). */
+  blockers?: WaivedBlocker[];
   by_domain?: Record<string, DomainPrecheck>;
 }
-export interface PillarCounts {
-  pass: number; marginal: number; fail: number; stale: number; unverified: number; total: number;
-}
+export type PillarCounts = ReqStatusCounts & { total: number };
 export interface PillarSummary {
   id: string; label: string; order: number; status: string; ok: boolean; counts: PillarCounts; blockers: number;
 }
 export interface ReadinessPillar {
   id: string; label: string; order: number; description: string; status: string; ok: boolean;
   counts: PillarCounts;
-  blocking_fail?: number;
-  blockers?: number;
+  blocking_fail: number;
+  blockers: number;
   stale_analyses: { name: string; label: string; status: string; why: string[] }[];
   non_waivable: string[];
   requirements: ReqRow[];
@@ -202,21 +210,28 @@ export interface ReadinessData {
   project: Project;
   ready: boolean;
   headline: string;
-  counts: { pillars_green: number; pillars_total: number; blockers: number; non_waivable: number; requirements: Record<ReqStatus, number> };
+  counts: { pillars_green: number; pillars_total: number; blockers: number; non_waivable: number; requirements: ReqStatusCounts };
   pillars: ReadinessPillar[];
   waivers: WaiverRecord[];
   precheck: Precheck;
+}
+
+export interface Labels {
+  params: Record<string, { label: string; unit: string; owner: string }>;
+  analyses: Record<string, { label: string; owner: string; baseline: string | null }>;
+  requirements: Record<string, { label: string; provisional: string }>;
+  files?: Record<string, string>;
 }
 
 export interface Summary {
   project: Project; counts: Counts; feed: FeedItem[]; latest_runs: RunSummary[];
   pending_decisions: DecisionSummary[]; issues: IssueSummary[];
   stale: { name: string; status: string; causes: string[]; why: string[] }[];
-  requirements: ReqRow[]; graph: Graph; ripple: Ripple | null; labels: import("./human").Labels;
+  requirements: ReqRow[]; graph: Graph; ripple: Ripple | null; labels: Labels;
 }
 
 export interface Ripple {
-  state: "live" | "resolved"; node: string; kind: "param" | "file"; id: string; from: Value; to: Value; unit: string;
+  state: "live" | "resolved" | "preview"; node: string; kind: "param" | "file"; id: string; from: Value; to: Value; unit: string;
   time: string | null; actor: string | null; note: string; detail: string;
   depth: Record<string, number>; analyses: string[]; outputs: string[]; requirements: string[]; others: string[];
 }
@@ -226,6 +241,7 @@ export interface Trade {
   a: TradeSide; b: TradeSide;
   rows: {
     id: string; title: string; describe: string; unit: string; op: string; threshold: number | null;
+    margin?: Tol & { band?: number };
     a: { value: number | null; status: string }; b: { value: number | null; status: string };
     delta: number | null; better: "a" | "b" | null;
   }[];

@@ -4,11 +4,18 @@
   "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "packageManager": "npm@10",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.json && vite build",
-    "build:demo": "tsc -p tsconfig.json && vite build --mode demo",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "demo:data": "python3 scripts/export_demo_data.py",
+    "audit:licenses": "node scripts/check_licenses.mjs",
+    "build": "npm run typecheck && vite build",
+    "build:demo": "node scripts/check_demo_data.mjs prebuild && npm run typecheck && vite build --mode demo && node scripts/check_demo_data.mjs postbuild",
+    "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "test": "node --experimental-strip-types --test src/logic.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

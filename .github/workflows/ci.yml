@@ -88,6 +88,7 @@ jobs:
         working-directory: web
         run: |
           npm run typecheck
+          npm test
           npm run build:demo
           npm run build
       - uses: actions/setup-python@v7

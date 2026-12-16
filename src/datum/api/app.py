@@ -105,6 +105,17 @@ class RerunBody(BaseModel):
     yes: bool = False
     include_never_run: bool = True
     domain: str | None = None
+    # Ordered names of the non-manual analyses the caller reviewed in a dry run. With ``yes``,
+    # the server refuses (409) if the plan it would run now differs, so drift fails closed.
+    reviewed_plan: list[str] | None = None
+
+
+def _refuse_if_plan_drifted(state: Any, body: RerunBody) -> None:
+    """409 when the plan the server would run now is not the plan the caller reviewed."""
+    now = [p["name"] for p in views.rerun_plan(state, body.include_never_run, domain=body.domain) if not p["manual"]]
+    if now != body.reviewed_plan:
+        raise HTTPException(409, f"re-run plan changed since review: reviewed {body.reviewed_plan}, "
+                                 f"now {now}; dry-run again and review the new plan")
 
 
 class SetBody(BaseModel):
@@ -283,6 +294,8 @@ def create_app(root: str | os.PathLike | None = None, web_dist: Path | str | Non
     # ----------------------------------------------------------------- writes
     @r.post("/rerun")
     def rerun(body: RerunBody, a: Actor = Depends(who)):
+        if body.yes and body.reviewed_plan is not None:
+            _refuse_if_plan_drifted(svc.state(), body)
         if not body.yes:
             return {"dry_run": True, "plan": views.rerun_plan(svc.state(), body.include_never_run, domain=body.domain)}
         with _lock:

@@ -38,7 +38,7 @@ Pass `--out DIR` if you want to inspect the generated `.datum/` files and HTML r
 
 ## 3. Launch the local web app (demo dataset)
 
-You need Node 18+ once to build `web/dist/`:
+You need Node 22.6+ once to build `web/dist/`:
 
 ```sh
 uv pip install -e ".[web]"

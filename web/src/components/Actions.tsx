@@ -1,12 +1,15 @@
 // The work queue: action cards and the short guided panels behind their buttons
 // (plan a re-run, record a result, confirm or change a threshold). None is a dead end.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { changed, get, post, ApiError } from "../api";
+import { changed, executeVerifiedRerun, get, post, ApiError } from "../api";
+import { isAbortError } from "../fetchState";
 import { Link, enc, navigate } from "../router";
-import { plural } from "../format";
+import { isNonFiniteLiteral, parseInputValue, plural } from "../format";
 import type { PlanItem, RunSummary, Value } from "../types";
 import { Dialog, HumanOnlyNote, useActing, useToast } from "./ui";
 import { aLabel, fmtQ, pLabel, rLabel, useLabels } from "../human";
+
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 export interface ActionBtn { label: string; href?: string; action?: "plan" | "record" | "confirm" | "change" | "changes"; analysis?: string }
 export interface ActionCardData {
@@ -36,7 +39,7 @@ export function ActionCard({ c, n, primaryCta = true }: { c: ActionCardData; n: 
       <div className="act-n num" aria-hidden="true">{n}</div>
       <div className="act-body">
         <h3 className="act-title">{c.title}</h3>
-        <ul className="act-why">{c.why.map((w, i) => <li key={i}>{w}</li>)}</ul>
+        <ul className="act-why">{(c.why ?? []).map((w, i) => <li key={i}>{w}</li>)}</ul>
         {showChanges && c.changes && c.changes.length > 0 && (
           <div className="act-changes">
             <b>Everything that changed since its last run, with file names</b>
@@ -46,7 +49,7 @@ export function ActionCard({ c, n, primaryCta = true }: { c: ActionCardData; n: 
         )}
         <div className="act-meta">
           <span><span className="faint">Who:</span> {c.owner}{c.person_only && <span className="tag accent person-only" title="Agents can't do this">person only</span>}</span>
-          {c.affects.length > 0 && (
+          {(c.affects?.length ?? 0) > 0 && (
             <span className="act-affects"><span className="faint">Affects:</span> {c.affects.slice(0, 6).map((a, i) => (
               <span key={a.id}>{i > 0 && ", "}<Link to={a.link}>{a.label}</Link></span>
             ))}{c.affects.length > 6 && ` and ${c.affects.length - 6} more`}</span>
@@ -54,9 +57,9 @@ export function ActionCard({ c, n, primaryCta = true }: { c: ActionCardData; n: 
         </div>
       </div>
       <div className="act-btns">
-        <button className={`btn ${primaryCta ? "primary" : "accent-outline"}`} onClick={() => click(c.primary)}>{c.primary.label}</button>
-        {c.secondary.map((b) => (
-          <button key={b.label} className="btn" onClick={() => click(b)}>{b.action === "changes" && showChanges ? "Hide changes" : b.label}</button>
+        <button type="button" className={`btn ${primaryCta ? "primary" : "accent-outline"}`} onClick={() => click(c.primary)}>{c.primary.label}</button>
+        {(c.secondary ?? []).map((b) => (
+          <button type="button" key={b.label} className="btn" onClick={() => click(b)}>{b.action === "changes" && showChanges ? "Hide changes" : b.label}</button>
         ))}
       </div>
       {open === "plan" && <PlanDialog focus={c.analysis} onClose={() => setOpen(null)} />}
@@ -73,27 +76,60 @@ export function PlanDialog({ focus, onClose }: { focus?: string; onClose: () => 
   const toast = useToast();
   const acting = useActing();
   const [plan, setPlan] = useState<PlanItem[] | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   const [done, setDone] = useState<RunSummary[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [record, setRecord] = useState<string | null>(null);
-  useEffect(() => { post<{ plan: PlanItem[] }>("/rerun", { yes: false }).then((r) => setPlan(r.plan), (e: Error) => toast(e.message, true)); }, [toast]);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setLoadErr(null);
+    post<{ plan: PlanItem[] }>("/rerun", { yes: false }, { signal: ctrl.signal }).then(
+      (r) => { if (!ctrl.signal.aborted) setPlan(r.plan ?? []); },
+      (e: unknown) => {
+        if (!ctrl.signal.aborted && !isAbortError(e)) {
+          const msg = e instanceof Error ? e.message : String(e);
+          setLoadErr(msg);
+          toast(msg, true);
+        }
+      },
+    );
+    return () => ctrl.abort();
+  }, [toast]);
+
   const auto = (plan ?? []).filter((p) => !p.manual);
   const runAll = async () => {
+    const reviewed = auto.map((p) => p.name);
+    if (reviewed.length === 0) return;
     setBusy(true);
-    try { const r = await post<{ runs: RunSummary[] }>("/rerun", { yes: true }); setDone(r.runs); toast(`Re-ran ${plural(r.runs.length, "analysis", "analyses")}`); changed(); }
-    catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
+    try {
+      const res = await executeVerifiedRerun(reviewed);
+      if (res.drifted) {
+        setPlan(res.plan);
+        toast("Re-run plan changed since preview; review the updated plan before confirming.", true);
+        return;
+      }
+      setDone(res.runs);
+      toast(`Re-ran ${plural(res.runs.length, "analysis", "analyses")}`);
+      changed();
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
   };
   if (record) return <RecordDialog analysis={record} onClose={() => setRecord(null)} />;
   return (
     <Dialog title={done ? "Re-run finished" : "Plan the re-run"} onClose={onClose} wide
-      footer={done ? <button className="btn primary" onClick={onClose}>Close</button> : (
+      footer={done ? <button type="button" className="btn primary" onClick={onClose}>Close</button> : (
         <>
           <span className="faint small foot-note">{auto.length ? <>Runs as <b>{acting.label}</b> at low CPU priority.</> : "Every step here is run outside Datum."}</span>
-          <button className="btn" onClick={onClose}>Close</button>
-          {auto.length > 0 && <button className="btn primary" disabled={busy} onClick={runAll}>{busy ? "Running…" : `Run the ${plural(auto.length, "automatic step")}`}</button>}
+          <button type="button" className="btn" onClick={onClose}>Close</button>
+          {auto.length > 0 && <button type="button" className="btn primary" disabled={busy || !!acting.problem} onClick={runAll}>{busy ? "Running…" : `Run the ${plural(auto.length, "automatic step")}`}</button>}
         </>
       )}>
-      {plan === null ? <p className="muted">Working out the order…</p> : done ? (
+      {loadErr ? <div className="banner err" role="alert">{loadErr}</div>
+        : plan === null ? <p className="muted">Working out the order…</p> : done ? (
         <ol className="plan-list">{done.map((r) => <li key={r.id}><b>{aLabel(L, r.analysis)}</b> recorded a new result. <Link to={`/runs/${enc(r.id)}`} className="small">details</Link></li>)}</ol>
       ) : plan.length === 0 ? <p>Nothing needs a re-run.</p> : (
         <>
@@ -104,9 +140,9 @@ export function PlanDialog({ focus, onClose }: { focus?: string; onClose: () => 
                 <div className="pl-row">
                   <b>{aLabel(L, p.name)}</b>
                   <span className={`tag ${p.manual ? "neutral" : "accent"}`}>{p.manual ? "run outside Datum" : "runs here"}</span>
-                  {p.manual && <button className="btn small" onClick={() => setRecord(p.name)}>Record its result</button>}
+                  {p.manual && <button type="button" className="btn small" onClick={() => setRecord(p.name)}>Record its result</button>}
                 </div>
-                {p.why.length > 0 && <div className="faint small">{p.status === "upstream" ? "Waiting on an earlier step." : p.why.slice(0, 2).join("; ")}</div>}
+                {(p.why?.length ?? 0) > 0 && <div className="faint small">{p.status === "upstream" ? "Waiting on an earlier step." : p.why.slice(0, 2).join("; ")}</div>}
               </li>
             ))}
           </ol>
@@ -129,6 +165,7 @@ function toB64(buf: ArrayBuffer): string {
 export function RecordDialog({ analysis: initial, onClose }: { analysis: string; onClose: () => void }) {
   const L = useLabels();
   const toast = useToast();
+  const acting = useActing();
   const [name, setName] = useState(initial || Object.keys(L?.analyses ?? {})[0] || "");
   const [info, setInfo] = useState<AnalysisInfo | null>(null);
   const [vals, setVals] = useState<Record<string, string>>({});
@@ -139,31 +176,73 @@ export function RecordDialog({ analysis: initial, onClose }: { analysis: string;
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ run: RunSummary; warnings: string[]; status: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
   useEffect(() => {
     if (!name) return;
-    setInfo(null); setVals({});
-    get<AnalysisInfo>(`/analyses/${enc(name)}`).then(setInfo, (e: Error) => toast(e.message, true));
-  }, [name, toast]);
-  const last = useMemo(() => Object.fromEntries((info?.latest_outputs ?? []).map((o) => [o.name, o.value])), [info]);
-  const take = async (f: File) => {
-    const buf = await f.arrayBuffer();
-    let stanza = false;
-    if (f.name.toLowerCase().endsWith(".json")) {
-      try {
-        const j = JSON.parse(new TextDecoder().decode(buf));
-        if (j && typeof j === "object" && j.outputs) {
-          stanza = true;
-          const v: Record<string, string> = {};
-          for (const [k, x] of Object.entries(j.outputs as Record<string, Value>)) v[k] = String(x);
-          setVals((o) => ({ ...o, ...v }));
+    const ctrl = new AbortController();
+    setInfo(null);
+    setVals({});
+    get<AnalysisInfo>(`/analyses/${enc(name)}`, { signal: ctrl.signal }).then(
+      (d) => { if (!ctrl.signal.aborted) setInfo(d); },
+      (e: unknown) => {
+        if (!ctrl.signal.aborted && !isAbortError(e)) {
+          toast(e instanceof Error ? e.message : String(e), true);
         }
-      } catch { /* not JSON: kept as an attachment */ }
+      },
+    );
+    return () => ctrl.abort();
+  }, [name, toast]);
+
+  const last = useMemo(() => Object.fromEntries((info?.latest_outputs ?? []).map((o) => [o.name, o.value])), [info]);
+
+  const take = async (f: File) => {
+    if (f.size > MAX_UPLOAD_BYTES) {
+      toast("File exceeds the 25 MB limit; record via `datum record` instead.", true);
+      return;
     }
-    setFile({ name: f.name, b64: toB64(buf), size: f.size, stanza });
+    try {
+      const buf = await f.arrayBuffer();
+      if (!mountedRef.current) return;
+      const safeName = (f.name.split(/[\\/]/).pop() || "upload").slice(0, 200);
+      let stanza = false;
+      if (safeName.toLowerCase().endsWith(".json")) {
+        try {
+          const j = JSON.parse(new TextDecoder().decode(buf));
+          if (j && typeof j === "object" && j.outputs) {
+            if (typeof j.analysis === "string" && j.analysis && j.analysis !== name) {
+              toast(`This datum.run.json belongs to "${j.analysis}", not "${name}".`, true);
+              return;
+            }
+            stanza = true;
+            const v: Record<string, string> = {};
+            for (const [k, x] of Object.entries(j.outputs as Record<string, Value>)) v[k] = String(x);
+            setVals((o) => ({ ...o, ...v }));
+          }
+        } catch { /* not JSON: kept as an attachment */ }
+      }
+      setFile({ name: safeName, b64: toB64(buf), size: f.size, stanza });
+    } catch (e) {
+      if (mountedRef.current) {
+        toast(`Could not read file: ${e instanceof Error ? e.message : String(e)}`, true);
+      }
+    }
   };
+
+  const invalidFields = Object.entries(vals).filter(([, v]) => isNonFiniteLiteral(v)).map(([k]) => k);
   const outputs: Record<string, Value> = {};
-  for (const [k, v] of Object.entries(vals)) if (v.trim() !== "") outputs[k] = Number.isNaN(Number(v)) ? v : Number(v);
-  const canSave = !!info && (Object.keys(outputs).length > 0 || file?.stanza);
+  for (const [k, v] of Object.entries(vals)) {
+    if (v.trim() !== "" && !isNonFiniteLiteral(v)) {
+      outputs[k] = parseInputValue(v);
+    }
+  }
+  const canSave = !!info && !acting.problem && invalidFields.length === 0 && (Object.keys(outputs).length > 0 || !!file?.stanza);
+
   const save = async () => {
     setBusy(true);
     try {
@@ -176,21 +255,21 @@ export function RecordDialog({ analysis: initial, onClose }: { analysis: string;
     return (
       <Dialog title="Result recorded" onClose={onClose} footer={<>
         <Link to={`/runs/${enc(result.run.id)}`} className="btn" onClick={onClose}>See the run</Link>
-        <button className="btn primary" onClick={() => { onClose(); navigate("/"); }}>Back to what to do next</button></>}>
+        <button type="button" className="btn primary" onClick={() => { onClose(); navigate("/"); }}>Back to what to do next</button></>}>
         <p><b>{aLabel(L, name)}</b> is now <b>{result.status === "ok" ? "up to date" : result.status === "upstream" ? "waiting on an earlier re-run" : result.status.replace("_", " ")}</b>.</p>
-        <ul className="act-why">{Object.entries(result.run.outputs).slice(0, 8).map(([k, v]) => <li key={k}>{pLabel(L, k)}: <b>{fmtQ(v, L?.params[k]?.unit)}</b></li>)}</ul>
-        {result.warnings.length > 0 && <div className="note warn small">{result.warnings.map((w) => <div key={w}>{w}</div>)}</div>}
+        <ul className="act-why">{Object.entries(result.run.outputs ?? {}).slice(0, 8).map(([k, v]) => <li key={k}>{pLabel(L, k)}: <b>{fmtQ(v, L?.params[k]?.unit)}</b></li>)}</ul>
+        {(result.warnings?.length ?? 0) > 0 && <div className="note warn small">{result.warnings.map((w, i) => <div key={`${w}:${i}`}>{w}</div>)}</div>}
       </Dialog>
     );
   }
   return (
     <Dialog title="Record a new result" onClose={onClose} wide footer={<>
       <span className="faint small foot-note">Nothing is overwritten: this adds a run with today's date.</span>
-      <button className="btn" onClick={onClose}>Cancel</button>
-      <button className="btn primary" disabled={!canSave || busy} onClick={save}>{busy ? "Saving…" : "Record result"}</button></>}>
+      <button type="button" className="btn" onClick={onClose}>Cancel</button>
+      <button type="button" className="btn primary" disabled={!canSave || busy} onClick={save}>{busy ? "Saving…" : "Record result"}</button></>}>
       <div className="form">
         <label className="field"><span>Which analysis</span>
-          <select value={name} onChange={(e) => setName(e.target.value)}>
+          <select className="select" value={name} onChange={(e) => { setName(e.target.value); setFile(null); }}>
             {Object.entries(L?.analyses ?? {}).map(([id, a]) => <option key={id} value={id}>{a.label}</option>)}
           </select>
         </label>
@@ -200,7 +279,7 @@ export function RecordDialog({ analysis: initial, onClose }: { analysis: string;
           onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.current?.click(); } }}
           role="button" tabIndex={0} aria-label="Drop result file or choose file">
           <input ref={input} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void take(f); }} />
-          {file ? <><b>{file.name}</b> <span className="faint">({Math.round(file.size / 1024)} kB)</span>
+          {file ? <><b>{file.name}</b> <span className="faint num">({Math.round(file.size / 1024)} kB)</span>
             <div className="small">{file.stanza ? "Datum run file: its values and inputs will be recorded as written." : "Kept with the run as its result file, with its hash."}</div></>
             : <><b>Drop the result file here</b> <span className="faint">or click to choose (optional)</span>
               <div className="small faint">A <span className="num">datum.run.json</span> fills in everything; any other file (report, CSV, log) is attached as proof.</div></>}
@@ -210,14 +289,30 @@ export function RecordDialog({ analysis: initial, onClose }: { analysis: string;
             <div className="field"><span>The results</span>
               <table className="mini-form">
                 <thead><tr><th>Value</th><th>New result</th><th className="faint">Last time</th></tr></thead>
-                <tbody>{info.produces.map((p) => (
-                  <tr key={p}>
-                    <td>{pLabel(L, p)}</td>
-                    <td><input inputMode="decimal" value={vals[p] ?? ""} placeholder="—" onChange={(e) => setVals((o) => ({ ...o, [p]: e.target.value }))} /> <span className="faint small">{L?.params[p]?.unit}</span></td>
-                    <td className="faint small">{p in last ? fmtQ(last[p], L?.params[p]?.unit) : "–"}</td>
-                  </tr>
-                ))}</tbody>
+                <tbody>{info.produces.map((p) => {
+                  const raw = vals[p] ?? "";
+                  const bad = isNonFiniteLiteral(raw);
+                  return (
+                    <tr key={p}>
+                      <td>{pLabel(L, p)}</td>
+                      <td>
+                        <input
+                          className="input num"
+                          inputMode="decimal"
+                          value={raw}
+                          aria-invalid={bad}
+                          aria-label={`New result for ${pLabel(L, p)}`}
+                          placeholder="—"
+                          onChange={(e) => setVals((o) => ({ ...o, [p]: e.target.value }))}
+                        />{" "}
+                        <span className="faint small">{L?.params[p]?.unit}</span>
+                      </td>
+                      <td className="faint small num">{p in last ? fmtQ(last[p], L?.params[p]?.unit) : "–"}</td>
+                    </tr>
+                  );
+                })}</tbody>
               </table>
+              {invalidFields.length > 0 && <span className="err-text small">Enter finite numbers (not Infinity or NaN) for: {invalidFields.join(", ")}.</span>}
               <span className="faint small">Leave a box empty if this run did not produce it.</span>
             </div>
             <label className="check"><input type="checkbox" checked={current} onChange={(e) => setCurrent(e.target.checked)} />
@@ -227,7 +322,7 @@ export function RecordDialog({ analysis: initial, onClose }: { analysis: string;
           </>
         )}
         <label className="field"><span>Note (optional)</span>
-          <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. re-run after the battery mass update" />
+          <input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. re-run after the battery mass update" />
         </label>
       </div>
     </Dialog>
@@ -243,17 +338,34 @@ export function ConfirmDialog({ ids, onClose }: { ids: string[]; onClose: () => 
   const [busy, setBusy] = useState(false);
   const go = async () => {
     setBusy(true);
-    try { for (const id of ids) await post(`/requirements/${enc(id)}/confirm`, { note }); toast(`Confirmed ${plural(ids.length, "threshold")}`); changed(); onClose(); }
-    catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
+    const done: string[] = [];
+    try {
+      for (const id of ids) {
+        await post(`/requirements/${enc(id)}/confirm`, { note });
+        done.push(id);
+      }
+      toast(`Confirmed ${plural(ids.length, "threshold")}`);
+      changed();
+      onClose();
+    } catch (e) {
+      if (done.length > 0) {
+        changed();
+        toast(`Confirmed ${done.join(", ")} before failing: ${(e as Error).message}`, true);
+      } else {
+        toast((e as Error).message, true);
+      }
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Dialog title="Confirm the assumed thresholds" onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancel</button>
-      <button className="btn primary" disabled={busy || !acting.human} onClick={go}>Confirm {plural(ids.length, "threshold")}</button></>}>
+      <button type="button" className="btn" onClick={onClose}>Cancel</button>
+      <button type="button" className="btn primary" disabled={busy || ids.length === 0 || !acting.human || !!acting.problem} onClick={go}>Confirm {plural(ids.length, "threshold")}</button></>}>
       <p>You are confirming these as the agreed thresholds. This is recorded with your name and today's date.</p>
       <ul className="act-why">{ids.map((id) => <li key={id}><b>{rLabel(L, id)}</b> <span className="faint">({L?.requirements[id]?.provisional})</span></li>)}</ul>
-      <label className="field"><span>Note (optional)</span><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. agreed with the customer on the 3 Dec call" /></label>
-      {!acting.human && <HumanOnlyNote action="Confirming a threshold" />}
+      <label className="field"><span>Note (optional)</span><input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. agreed with the customer on the 3 Dec call" /></label>
+      {(!acting.human || !!acting.problem) && <HumanOnlyNote action="Confirming a threshold" />}
     </Dialog>
   );
 }
@@ -266,25 +378,38 @@ export function ChangeDialog({ ids, onClose }: { ids: string[]; onClose: () => v
   const [value, setValue] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const nonFinite = isNonFiniteLiteral(value);
   const go = async () => {
+    const trimmed = value.trim();
+    if (!id || !trimmed || isNonFiniteLiteral(trimmed)) return;
     setBusy(true);
     try {
-      const t = value.trim().startsWith("param:") || Number.isNaN(Number(value)) ? value.trim() : Number(value);
-      await post(`/requirements/${enc(id)}/threshold`, { threshold: t, note }); toast("Threshold changed"); changed(); onClose();
-    } catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
+      const t = trimmed.startsWith("param:") ? trimmed : parseInputValue(trimmed);
+      await post(`/requirements/${enc(id)}/threshold`, { threshold: t, note });
+      toast("Threshold changed");
+      changed();
+      onClose();
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Dialog title="Change a threshold" onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancel</button>
-      <button className="btn primary" disabled={busy || !value.trim() || !acting.human} onClick={go}>Change threshold</button></>}>
+      <button type="button" className="btn" onClick={onClose}>Cancel</button>
+      <button type="button" className="btn primary" disabled={busy || !id || !value.trim() || nonFinite || !acting.human || !!acting.problem} onClick={go}>Change threshold</button></>}>
       <div className="form">
         <label className="field"><span>Requirement</span>
-          <select value={id} onChange={(e) => setId(e.target.value)}>{ids.map((x) => <option key={x} value={x}>{rLabel(L, x)}</option>)}</select>
+          <select className="select" value={id} onChange={(e) => setId(e.target.value)}>{ids.map((x) => <option key={x} value={x}>{rLabel(L, x)}</option>)}</select>
         </label>
-        <label className="field"><span>New threshold</span><input value={value} onChange={(e) => setValue(e.target.value)} placeholder="a number, or param:<id> to compare with another value" /></label>
-        <label className="field"><span>Why (recorded with the requirement)</span><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
+        <label className="field"><span>New threshold</span>
+          <input className="input num" value={value} aria-invalid={nonFinite} onChange={(e) => setValue(e.target.value)} placeholder="a number, or param:<id> to compare with another value" />
+          {nonFinite && <span className="err-text small">Enter a finite number or param:&lt;id&gt;.</span>}
+        </label>
+        <label className="field"><span>Why (recorded with the requirement)</span><input className="input" value={note} onChange={(e) => setNote(e.target.value)} /></label>
       </div>
-      {!acting.human && <HumanOnlyNote action="Changing a threshold" />}
+      {(!acting.human || !!acting.problem) && <HumanOnlyNote action="Changing a threshold" />}
     </Dialog>
   );
 }

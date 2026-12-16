@@ -1,11 +1,12 @@
 // Progressive-disclosure slide-over drawer with keyboard focus trap and Escape / backdrop dismiss.
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { Link, enc } from "../router";
+import { isNum } from "../format";
 import type { ReqRow } from "../types";
 import { fmtQ, Word } from "../human";
 import { MarginBar } from "./charts";
 import { EvidenceChain } from "./EvidenceChain";
-import { Hash, Tag } from "./ui";
+import { Hash, Tag, useActing, useModalFocusTrap } from "./ui";
 
 interface Props {
   req: ReqRow | null;
@@ -13,53 +14,27 @@ interface Props {
   onClose: () => void;
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
 export function EvidenceDrawer({ req, pillarLabel, onClose }: Props) {
-  const panelRef = useRef<HTMLDivElement>(null);
-  const prevFocus = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    if (!req) return;
-    prevFocus.current = document.activeElement as HTMLElement | null;
-    const panel = panelRef.current;
-    const first = panel?.querySelector<HTMLElement>(FOCUSABLE);
-    first?.focus();
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-        return;
-      }
-      if (e.key === "Tab" && panel) {
-        const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
-        if (items.length === 0) return;
-        const firstEl = items[0];
-        const lastEl = items[items.length - 1];
-        if (e.shiftKey && document.activeElement === firstEl) {
-          e.preventDefault();
-          lastEl.focus();
-        } else if (!e.shiftKey && document.activeElement === lastEl) {
-          e.preventDefault();
-          firstEl.focus();
-        }
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      prevFocus.current?.focus();
-    };
-  }, [req, onClose]);
+  const panelRef = useRef<HTMLElement>(null);
+  const acting = useActing();
+  useModalFocusTrap(Boolean(req), panelRef, onClose);
 
   if (!req) return null;
 
   const fails = req.failures ?? [];
+  const evidence = req.evidence ?? [];
   const runId = req.chain?.[0]?.run?.id ?? null;
-  const multiFiles = req.evidence.flatMap((ev) =>
-    Object.entries(ev.files ?? {}).map(([path, sha]) => ({ id: ev.id, path, sha }))
+  const multiFiles = evidence.flatMap((ev) =>
+    Object.entries(ev.files ?? {}).map(([path, sha]) => ({ id: ev.id, path, sha })),
   );
+  const greenFallback = req.status === "pass"
+    ? "Up to date"
+    : req.status === "stale"
+      ? "Evidence is out of date — re-run required."
+      : req.status === "fail"
+        ? "Requirement not met on current evidence."
+        : "No verified result recorded yet.";
+  const canWaive = req.waivable !== false && acting.human && !acting.problem;
 
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
@@ -69,6 +44,7 @@ export function EvidenceDrawer({ req, pillarLabel, onClose }: Props) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="drawer-req-title"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="drawer-head">
@@ -94,23 +70,39 @@ export function EvidenceDrawer({ req, pillarLabel, onClose }: Props) {
         <div className="drawer-body">
           <section className={`drawer-green s-${req.status}`}>
             <span className="drawer-k">{req.status === "pass" ? "Margin status" : "What turns it green"}</span>
-            <p className="drawer-green-txt">{req.what_turns_green || req.detail || "Up to date"}</p>
+            <p className="drawer-green-txt">{req.what_turns_green || req.detail || greenFallback}</p>
           </section>
 
           <section className="drawer-metric">
             <div className="drawer-vals">
               <div>
                 <span className="drawer-k">Measured</span>
-                <div className="drawer-big num">{req.value !== null ? fmtQ(req.value, req.unit) : "–"}</div>
+                <div className="drawer-big num">{isNum(req.value) ? fmtQ(req.value, req.unit, { threshold: req.threshold, band: req.margin?.band }) : "–"}</div>
               </div>
               <div className="r">
                 <span className="drawer-k">Requirement</span>
                 <div className="drawer-thr num">
-                  {req.expression ? `${req.op} ${req.threshold_ref ? req.threshold_ref : fmtQ(req.threshold, req.unit)}` : `by ${req.verification}`}
+                  {req.expression
+                    ? `${req.op} ${
+                        req.threshold_ref
+                          ? `${req.threshold_ref}${
+                              isNum(req.threshold)
+                                ? ` (${fmtQ(req.threshold, req.unit, { threshold: req.threshold, band: req.margin?.band })})`
+                                : req.unit
+                                  ? ` (${req.unit})`
+                                  : ""
+                            }`
+                          : fmtQ(req.threshold, req.unit, { threshold: req.threshold, band: req.margin?.band })
+                      }`
+                    : `by ${req.verification}`}
                 </div>
               </div>
             </div>
-            <MarginBar value={req.value} threshold={req.threshold} band={req.margin.band} op={req.op} status={req.status} />
+            {req.expression && isNum(req.value) && isNum(req.threshold) ? (
+              <MarginBar value={req.value} threshold={req.threshold} band={req.margin?.band ?? 0} op={req.op} status={req.status} />
+            ) : (
+              <div className="mbar empty"><div className="mbar-track" /></div>
+            )}
             {req.detail && <p className="faint small drawer-detail">{req.detail}</p>}
           </section>
 
@@ -121,9 +113,9 @@ export function EvidenceDrawer({ req, pillarLabel, onClose }: Props) {
               </div>
               <ul className="drawer-fails">
                 {fails.slice(0, 15).map((f, idx) => (
-                  <li key={idx}>{f.text}</li>
+                  <li key={`${f.label}:${idx}`}>{f.text}</li>
                 ))}
-                {fails.length > 15 && <li className="faint">+{fails.length - 15} more on the backing run</li>}
+                {fails.length > 15 && <li className="faint">+{fails.length - 15} more{runId ? " on the backing run" : ""}</li>}
               </ul>
             </section>
           )}
@@ -132,7 +124,7 @@ export function EvidenceDrawer({ req, pillarLabel, onClose }: Props) {
             <div className="drawer-sec-h">
               <span className="drawer-k">Evidence chain</span>
             </div>
-            <EvidenceChain req={req} chain={req.chain ?? []} evidence={req.evidence} compact />
+            <EvidenceChain req={req} chain={req.chain ?? []} evidence={evidence} compact />
           </section>
 
           {multiFiles.length > 0 && (
@@ -156,7 +148,13 @@ export function EvidenceDrawer({ req, pillarLabel, onClose }: Props) {
           <Link to={`/requirements/${enc(req.id)}`} className="btn" onClick={onClose}>Full requirement</Link>
           {runId && <Link to={`/runs/${enc(runId)}`} className="btn" onClick={onClose}>Backing run ({runId})</Link>}
           <span className="spacer" />
-          <Link to="/issues/freeze" className="btn accent-outline" onClick={onClose}>Freeze &amp; waive</Link>
+          {canWaive ? (
+            <Link to="/issues/freeze" className="btn accent-outline" onClick={onClose}>Freeze &amp; waive</Link>
+          ) : (
+            <span className="faint small">
+              {req.waivable === false ? "Non-waivable hard gate" : "Switch Name box to Person to freeze/waive"}
+            </span>
+          )}
         </div>
       </aside>
     </div>

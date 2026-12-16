@@ -3,15 +3,18 @@ import { Link, enc } from "../router";
 import { date, duration, fmt, plural } from "../format";
 import type { AnalysisDetail, AnalysisRow } from "../types";
 import { ActorTag, Chip, Empty, ErrorBox, Hash, KV, PageHead, Panel, Skeleton, Stats, Tag } from "../components/ui";
+import { fLabel, useLabels } from "../human";
 import { RerunButton } from "./Stale";
 
 export function Analyses() {
   const { data, error } = useApi<AnalysisRow[]>("/analyses");
+  const L = useLabels();
   if (error && !data) return <div className="page"><ErrorBox error={error} /></div>;
   if (!data) return <div className="page"><Skeleton /></div>;
   const n = (s: string) => data.filter((a) => a.status === s).length;
   return (
     <div className="page">
+      {error && <ErrorBox error={`Refresh failed (${error}) — showing cached analyses.`} />}
       <PageHead title="Analyses" sub="Everything that turns inputs into outputs, in dependency order: scripts, solver runs, spreadsheets and manual checks."
         right={<Stats items={[{ v: n("ok"), l: "Current", tone: "ok" }, { v: n("stale") + n("upstream"), l: "Stale", tone: n("stale") + n("upstream") ? "warn" : "" }, { v: n("never_run"), l: "Never run" }, { v: data.reduce((a, x) => a + x.n_runs, 0), l: "Runs" }]} />} />
       <div className="acards">
@@ -23,7 +26,17 @@ export function Analyses() {
               <Chip status={a.status} />
             </div>
             <div className="ac-flow">
-              <div className="ac-io"><span className="l">consumes</span><span className="ac-list">{[...a.consumes, ...a.files.map((f) => f.split("/").pop()!)].map((x) => <span key={x} className={`pill${a.stale_inputs.includes(x) || a.stale_inputs.some((s) => s.endsWith(x)) ? " stale" : ""}`}>{x}</span>)}</span></div>
+              <div className="ac-io">
+                <span className="l">consumes</span>
+                <span className="ac-list">
+                  {a.consumes.map((x) => (
+                    <span key={`p:${x}`} className={`pill${a.stale_inputs.includes(x) ? " stale" : ""}`}>{x}</span>
+                  ))}
+                  {a.files.map((f) => (
+                    <span key={`f:${f}`} className={`pill${a.stale_inputs.includes(f) ? " stale" : ""}`} title={f}>{fLabel(L, f)}</span>
+                  ))}
+                </span>
+              </div>
               <svg className="ac-arrow" width="22" height="14" viewBox="0 0 22 14" aria-hidden="true"><path d="M1 7h18M14 2l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
               <div className="ac-io"><span className="l">produces</span><span className="ac-list">{a.produces.map((x) => <span key={x} className="pill out">{x}</span>)}</span></div>
             </div>
@@ -48,10 +61,19 @@ export function AnalysisDetail({ name }: { name: string }) {
   if (!data) return <div className="page"><Skeleton /></div>;
   const a = data;
   const checks = a.checks.filter((c) => c.kind !== "upstream");
-  const times = a.runs.map((r) => new Date(r.time).getTime());
-  const t0 = Math.min(...times), t1 = Math.max(...times);
+  const validTimes = a.runs.map((r) => new Date(r.time).getTime()).filter(Number.isFinite);
+  let t0 = 0, t1 = 0;
+  if (validTimes.length > 0) {
+    t0 = validTimes[0];
+    t1 = validTimes[0];
+    for (const t of validTimes) {
+      if (t < t0) t0 = t;
+      if (t > t1) t1 = t;
+    }
+  }
   return (
     <div className="page">
+      {error && <ErrorBox error={`Refresh failed (${error}) — showing cached analysis state.`} />}
       <PageHead crumbs={[{ label: "Analyses", to: "/analyses" }]} title={<span className="num">{a.name}</span>} sub={a.title || a.description}
         right={<Stats items={[{ v: a.n_runs, l: "Runs" }, { v: a.consumes.length + a.files.length, l: "Inputs" }, { v: a.produces.length, l: "Outputs" }, { v: a.requirements.length, l: "Requirements" }]} />}>
         <div className="ph-meta"><Chip status={a.status} />{a.causes.length > 0 && <span className="warn-text">upstream stale: {a.causes.map((c) => <Link key={c} to={`/analyses/${enc(c)}`} className="num"> {c}</Link>)}</span>}</div>
@@ -91,15 +113,20 @@ export function AnalysisDetail({ name }: { name: string }) {
         <Panel title="Latest outputs" right={a.run && <Link to={`/runs/${enc(a.run.id)}`} className="num small">{a.run.id}</Link>}>
           {a.latest_outputs.length === 0 ? <Empty title="Never run" /> : (
             <div className="outs-grid">
-              {a.latest_outputs.map((o) => (
+              {a.latest_outputs.map((o) => o.owned ? (
                 <Link key={o.name} to={`/parameters/${enc(o.name)}`} className="out-tile">
                   <span className="l num">{o.name}</span>
                   <span className="v num">{fmt(o.value)}<span className="unit"> {o.unit}</span></span>
                 </Link>
+              ) : (
+                <div key={o.name} className="out-tile extra">
+                  <span className="l num">{o.name}</span>
+                  <span className="v num">{fmt(o.value)}<span className="unit"> {o.unit}</span></span>
+                </div>
               ))}
             </div>
           )}
-          <div className="rerun-box"><RerunButton analysis={a.name} label="Plan re-run" /></div>
+          <div className="rerun-box"><RerunButton analysis={a.name} manual={a.manual} label="Plan re-run" /></div>
         </Panel>
       </div>
       <Panel title="Input checks for the latest run" pad={false}>
@@ -108,11 +135,11 @@ export function AnalysisDetail({ name }: { name: string }) {
             <thead><tr><th>Input</th><th>Kind</th><th className="r">Used</th><th className="r">Now</th><th>Tolerance</th><th>Check</th></tr></thead>
             <tbody>
               {checks.map((c) => (
-                <tr key={c.kind + c.name} className={c.status === "stale" ? "flagged" : ""}>
+                <tr key={`${c.kind}:${c.name}`} className={c.status === "stale" ? "flagged" : ""}>
                   <td className="num strong">{c.kind === "file" ? c.name : <Link to={`/parameters/${enc(c.name)}`}>{c.name}</Link>}</td>
                   <td><Tag>{c.kind}</Tag></td>
-                  <td className="r num">{c.kind === "file" ? <Hash value={c.used as string} n={8} /> : fmt(c.used)}</td>
-                  <td className={`r num${c.status === "stale" ? " warn-text strong" : ""}`}>{c.kind === "file" ? <Hash value={c.current as string} n={8} /> : fmt(c.current)}</td>
+                  <td className="r num">{c.kind === "file" ? (typeof c.used === "string" ? <Hash value={c.used} n={8} /> : <span className="faint">–</span>) : fmt(c.used)}</td>
+                  <td className={`r num${c.status === "stale" ? " warn-text strong" : ""}`}>{c.kind === "file" ? (typeof c.current === "string" ? <Hash value={c.current} n={8} /> : <span className="faint">–</span>) : fmt(c.current)}</td>
                   <td className="num faint">{c.tolerance || "–"}</td>
                   <td><Chip status={c.status} small label={c.status === "ok" ? "Matches" : undefined} title={c.detail} /></td>
                 </tr>
@@ -124,29 +151,39 @@ export function AnalysisDetail({ name }: { name: string }) {
       <Panel title={`Runs (${a.runs.length})`} right={<span className="faint small">newest first</span>}>
         {a.runs.length === 0 ? <Empty title="No runs yet" /> : (
           <>
-            <div className="timeline">
-              <div className="tl-axis" />
-              {a.runs.map((r) => {
-                const x = t1 > t0 ? ((new Date(r.time).getTime() - t0) / (t1 - t0)) * 100 : 50;
-                return <Link key={r.id} to={`/runs/${enc(r.id)}`} className={`tl-dot s-${r.status}${r.variant && r.variant !== "baseline" ? " variant" : ""}`} style={{ left: `${x}%` }} title={`${r.id} · ${date(r.time)} · ${r.actor.label}`} />;
-              })}
-              <span className="tl-l left faint">{date(new Date(t0).toISOString(), false)}</span>
-              <span className="tl-l right faint">{date(new Date(t1).toISOString(), false)}</span>
-            </div>
+            {validTimes.length > 0 && (
+              <div className="timeline">
+                <div className="tl-axis" />
+                {a.runs.map((r) => {
+                  const t = new Date(r.time).getTime();
+                  if (!Number.isFinite(t)) return null;
+                  const x = t1 > t0 ? ((t - t0) / (t1 - t0)) * 100 : 50;
+                  return <Link key={r.id} to={`/runs/${enc(r.id)}`} className={`tl-dot s-${r.status}${r.variant && r.variant !== "baseline" ? " variant" : ""}`} style={{ left: `${x}%` }} title={`${r.id} · ${date(r.time)} · ${r.actor.label}`} />;
+                })}
+                <span className="tl-l left faint">{date(new Date(t0).toISOString(), false)}</span>
+                <span className="tl-l right faint">{date(new Date(t1).toISOString(), false)}</span>
+              </div>
+            )}
             <div className="run-list">
-              {a.runs.map((r) => (
-                <Link key={r.id} to={`/runs/${enc(r.id)}`} className={`run-row${r.latest ? " latest" : ""}`}>
-                  <span className={`rr-dot s-${r.status}`} />
-                  <span className="num strong">{r.id}</span>
-                  {r.variant && r.variant !== "baseline" && <Tag tone="accent">{r.variant}</Tag>}
-                  {r.latest && <Tag tone="ok">latest</Tag>}
-                  <span className="rr-outs">{Object.entries(r.outputs).slice(0, 4).map(([k, v]) => <span key={k}><span className="faint">{k}</span> <span className="num">{fmt(v)}</span></span>)}</span>
-                  <span className="spacer" />
-                  <ActorTag actor={r.actor} compact />
-                  <span className="faint num">{duration(r.duration_s)}</span>
-                  <span className="faint">{date(r.time)}</span>
-                </Link>
-              ))}
+              {a.runs.map((r) => {
+                const outs = Object.entries(r.outputs ?? {});
+                return (
+                  <Link key={r.id} to={`/runs/${enc(r.id)}`} className={`run-row${r.latest ? " latest" : ""}`}>
+                    <span className={`rr-dot s-${r.status}`} />
+                    <span className="num strong">{r.id}</span>
+                    {r.variant && r.variant !== "baseline" && <Tag tone="accent">{r.variant}</Tag>}
+                    {r.latest && <Tag tone="ok">latest</Tag>}
+                    <span className="rr-outs">
+                      {outs.slice(0, 4).map(([k, v]) => <span key={k}><span className="faint">{k}</span> <span className="num">{fmt(v)}</span></span>)}
+                      {outs.length > 4 && <span className="faint small">+{outs.length - 4} more</span>}
+                    </span>
+                    <span className="spacer" />
+                    <ActorTag actor={r.actor} compact />
+                    <span className="faint num">{duration(r.duration_s)}</span>
+                    <span className="faint">{date(r.time)}</span>
+                  </Link>
+                );
+              })}
             </div>
             <p className="faint small">{plural(a.runs.filter((r) => r.status === "superseded").length, "earlier run")} kept for the audit trail.</p>
           </>
