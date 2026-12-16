@@ -14,4 +14,4 @@ domains:
   - {id: build, label: Build & manufacturing, order: 4}
 policy:
   block_unverified_requirements: true
-  min_waiver_chars: 1
+  min_waiver_chars: 20

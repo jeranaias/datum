@@ -1,5 +1,9 @@
 {
   "assembly": "DUAV-AIRFRAME",
+  "revision": "A",
+  "provenance": "synthetic-demo",
+  "units": {"mass": "kg", "length": "m"},
+  "frame": "x_aft_apex_z_up",
   "checks": [
     {"id": "ASM-01", "name": "Every MBOM child consumed by one op", "ok": true, "severity": "critical", "findings": [], "mode": "block", "waived": false},
     {"id": "ASM-02", "name": "Quantities balance", "ok": true, "severity": "critical", "findings": [], "mode": "block", "waived": false},

@@ -3,7 +3,7 @@
 - {id: R3, domain: aircraft, title: Positive static margin, expression: static_margin, op: '>=', threshold: 0.05, unit: MAC, margin: {abs: 0.02}}
 - {id: R4, domain: aircraft, title: Take-off mass limit, expression: mtow_kg, op: '<=', threshold: 15, unit: kg, margin: {rel: 0.05}}
 - {id: R5, domain: aircraft, title: Unit cost target, expression: unit_cost_usd, op: '<=', threshold: 4000, unit: USD, margin: {rel: 0.05}}
-- {id: R6, domain: aircraft, title: Wing proof-load test passed, verification: test, notes: Verified by a test report attached as evidence.}
+- {id: R6, domain: aircraft, title: Wing proof-load test passed, verification: test, waivable: false, notes: Verified by a test report attached as evidence.}
 - {id: M1, domain: model, title: Flight-model inertia sign matches CAD, expression: sim_ixz_sign_failures, op: '<=', threshold: 0, verification: test}
 - {id: M2, domain: model, title: Ground-effect h/b scaling valid, expression: sim_ge_hb_failures, op: '<=', threshold: 0, verification: test}
 - {id: D1, domain: drawings, title: Zero critical defects on issued drawings, expression: dwg_qa_issued_critical, op: '<=', threshold: 0, verification: inspection}

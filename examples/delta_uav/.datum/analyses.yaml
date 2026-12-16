@@ -51,6 +51,7 @@
     adapter: csv
     file: out/cost.csv
     map: {unit_cost_usd: unit_cost_usd}
+    options: {row: 0}
 - name: model_physics
   domain: model
   kind: check

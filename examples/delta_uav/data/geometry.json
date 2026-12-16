@@ -1,5 +1,8 @@
 {
   "about": "Fictional delta planform and toy aero factors.",
+  "provenance": "synthetic-demo",
+  "units": {"length": "m"},
+  "frame": "x_aft_apex",
   "apex_x_m": 0.0,
   "oswald_e": 0.80,
   "skin_friction_cf": 0.008,
