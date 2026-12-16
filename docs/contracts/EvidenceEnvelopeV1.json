@@ -1,0 +1,543 @@
+{
+  "$defs": {
+    "AgentActor": {
+      "additionalProperties": false,
+      "description": "Autonomous or sandboxed agent actor (cannot authenticate as proxy human).",
+      "properties": {
+        "kind": {
+          "const": "agent",
+          "default": "agent",
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "model": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "verified_via": {
+          "enum": [
+            "explicit_api_token",
+            "stdio_sandbox"
+          ],
+          "title": "Verified Via",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "model",
+        "verified_via"
+      ],
+      "title": "AgentActor",
+      "type": "object"
+    },
+    "ArtifactDigest": {
+      "additionalProperties": false,
+      "description": "Provenance-bound file digest (`exists_verified` pinned to True in JSON Schema).",
+      "properties": {
+        "rel_path": {
+          "maxLength": 240,
+          "minLength": 1,
+          "pattern": "^(?:\\.[A-Za-z0-9_-]|[A-Za-z0-9_-])(?:[A-Za-z0-9_-]|\\.[A-Za-z0-9_-])*(?:/(?:\\.[A-Za-z0-9_-]|[A-Za-z0-9_-])(?:[A-Za-z0-9_-]|\\.[A-Za-z0-9_-])*)*$",
+          "title": "Rel Path",
+          "type": "string"
+        },
+        "sha256": {
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size_bytes": {
+          "minimum": 0,
+          "title": "Size Bytes",
+          "type": "integer"
+        },
+        "role": {
+          "enum": [
+            "input",
+            "output",
+            "drawing",
+            "step",
+            "3mf",
+            "sqlite_db",
+            "sqlite_wal",
+            "sqlite_shm",
+            "report"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "exists_verified": {
+          "const": true,
+          "title": "Exists Verified",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "rel_path",
+        "sha256",
+        "size_bytes",
+        "role",
+        "exists_verified"
+      ],
+      "title": "ArtifactDigest",
+      "type": "object"
+    },
+    "BilateralTolerance": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "bilateral",
+          "default": "bilateral",
+          "title": "Mode",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "mm",
+            "in",
+            "deg",
+            "kg",
+            "g",
+            "N",
+            "W",
+            "min",
+            "s",
+            "ea",
+            "dimensionless"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "plus": {
+          "minimum": 0.0,
+          "title": "Plus",
+          "type": "number"
+        },
+        "minus": {
+          "minimum": 0.0,
+          "title": "Minus",
+          "type": "number"
+        }
+      },
+      "required": [
+        "unit",
+        "plus",
+        "minus"
+      ],
+      "title": "BilateralTolerance",
+      "type": "object"
+    },
+    "EnvelopeFailure": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "title": "Code",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "major",
+            "minor"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "detail": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Detail",
+          "type": "string"
+        },
+        "metric_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metric Name"
+        },
+        "observed": {
+          "default": null,
+          "title": "Observed"
+        },
+        "expected": {
+          "default": null,
+          "title": "Expected"
+        }
+      },
+      "required": [
+        "code",
+        "severity",
+        "detail"
+      ],
+      "title": "EnvelopeFailure",
+      "type": "object"
+    },
+    "PersonActor": {
+      "additionalProperties": false,
+      "description": "Human actor verified via authenticated middleware/SSO or interactive CLI TTY.",
+      "properties": {
+        "kind": {
+          "const": "person",
+          "default": "person",
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "verified_via": {
+          "enum": [
+            "proxy_header",
+            "cli_os_user",
+            "explicit_api_token"
+          ],
+          "title": "Verified Via",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "verified_via"
+      ],
+      "title": "PersonActor",
+      "type": "object"
+    },
+    "SymmetricTolerance": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "symmetric",
+          "default": "symmetric",
+          "title": "Mode",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "mm",
+            "in",
+            "deg",
+            "kg",
+            "g",
+            "N",
+            "W",
+            "min",
+            "s",
+            "ea",
+            "dimensionless"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "abs": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Abs"
+        },
+        "rel": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rel"
+        }
+      },
+      "required": [
+        "unit"
+      ],
+      "title": "SymmetricTolerance",
+      "type": "object"
+    },
+    "TextTolerance": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "text",
+          "default": "text",
+          "title": "Mode",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "mm",
+            "in",
+            "deg",
+            "kg",
+            "g",
+            "N",
+            "W",
+            "min",
+            "s",
+            "ea",
+            "dimensionless"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 240,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "unit",
+        "text"
+      ],
+      "title": "TextTolerance",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "EvidenceEnvelope v1: Datum, OpenTraveler and x- plugin producers -> Datum verification DAG.",
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "envelope_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]{1,64}$",
+      "title": "Envelope Id",
+      "type": "string"
+    },
+    "producer_system": {
+      "pattern": "^(datum|opentraveler|x-[a-z0-9][a-z0-9_-]{0,62})$",
+      "title": "Producer System",
+      "type": "string"
+    },
+    "producer_version": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]{1,64}$",
+      "title": "Producer Version",
+      "type": "string"
+    },
+    "domain": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]{1,64}$",
+      "title": "Domain",
+      "type": "string"
+    },
+    "requirement_id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Requirement Id"
+    },
+    "analysis_name": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]{1,64}$",
+      "title": "Analysis Name",
+      "type": "string"
+    },
+    "actor": {
+      "discriminator": {
+        "mapping": {
+          "agent": "#/$defs/AgentActor",
+          "person": "#/$defs/PersonActor"
+        },
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PersonActor"
+        },
+        {
+          "$ref": "#/$defs/AgentActor"
+        }
+      ],
+      "title": "Actor"
+    },
+    "measurement_basis": {
+      "enum": [
+        "MEAS_PHYSICAL",
+        "SIM_SOLVER_CONVERGED",
+        "SIM_DES_HOLDOUT",
+        "CALCULATED_EQUIVALENCE",
+        "PREDICTION_ONLY"
+      ],
+      "title": "Measurement Basis",
+      "type": "string"
+    },
+    "evidence_grade": {
+      "enum": [
+        "verified",
+        "unvalidated_extrapolation",
+        "prediction_non_evidentiary"
+      ],
+      "title": "Evidence Grade",
+      "type": "string"
+    },
+    "result": {
+      "enum": [
+        "pass",
+        "fail",
+        "marginal",
+        "unverified"
+      ],
+      "title": "Result",
+      "type": "string"
+    },
+    "n_fail": {
+      "minimum": 0,
+      "title": "N Fail",
+      "type": "integer"
+    },
+    "metrics": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "title": "Metrics",
+      "type": "object"
+    },
+    "metadata": {
+      "additionalProperties": true,
+      "title": "Metadata",
+      "type": "object"
+    },
+    "tolerances": {
+      "additionalProperties": {
+        "discriminator": {
+          "mapping": {
+            "bilateral": "#/$defs/BilateralTolerance",
+            "symmetric": "#/$defs/SymmetricTolerance",
+            "text": "#/$defs/TextTolerance"
+          },
+          "propertyName": "mode"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/BilateralTolerance"
+          },
+          {
+            "$ref": "#/$defs/SymmetricTolerance"
+          },
+          {
+            "$ref": "#/$defs/TextTolerance"
+          }
+        ]
+      },
+      "title": "Tolerances",
+      "type": "object"
+    },
+    "failures": {
+      "items": {
+        "$ref": "#/$defs/EnvelopeFailure"
+      },
+      "title": "Failures",
+      "type": "array"
+    },
+    "artifacts": {
+      "items": {
+        "$ref": "#/$defs/ArtifactDigest"
+      },
+      "title": "Artifacts",
+      "type": "array"
+    },
+    "sqlite_sidecar_policy": {
+      "enum": [
+        "not_applicable",
+        "hashed_or_absent_verified"
+      ],
+      "title": "Sqlite Sidecar Policy",
+      "type": "string"
+    },
+    "verified_absent_sidecars": {
+      "items": {
+        "maxLength": 240,
+        "minLength": 1,
+        "pattern": "^(?:\\.[A-Za-z0-9_-]|[A-Za-z0-9_-])(?:[A-Za-z0-9_-]|\\.[A-Za-z0-9_-])*(?:/(?:\\.[A-Za-z0-9_-]|[A-Za-z0-9_-])(?:[A-Za-z0-9_-]|\\.[A-Za-z0-9_-])*)*$",
+        "type": "string"
+      },
+      "title": "Verified Absent Sidecars",
+      "type": "array"
+    },
+    "timestamp_utc": {
+      "format": "date-time",
+      "title": "Timestamp Utc",
+      "type": "string"
+    }
+  },
+  "required": [
+    "envelope_id",
+    "producer_system",
+    "producer_version",
+    "domain",
+    "analysis_name",
+    "actor",
+    "measurement_basis",
+    "evidence_grade",
+    "result",
+    "n_fail",
+    "metrics",
+    "sqlite_sidecar_policy",
+    "timestamp_utc"
+  ],
+  "title": "EvidenceEnvelopeV1",
+  "type": "object"
+}
