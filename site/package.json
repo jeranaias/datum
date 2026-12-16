@@ -7,9 +7,9 @@
     "sync": "node scripts/sync-docs.mjs && node scripts/sync-data.mjs",
     "demo": "node scripts/build-demo.mjs",
     "og": "node scripts/og.mjs",
-    "build": "node scripts/sync-docs.mjs && node scripts/sync-data.mjs && node scripts/build-demo.mjs && node scripts/og.mjs && astro build",
-    "dev": "node scripts/sync-docs.mjs && node scripts/sync-data.mjs && astro dev",
-    "preview": "astro preview"
+    "build": "npm run sync && npm run demo && npm run og && astro build",
+    "dev": "npm run sync && npm run demo && astro dev",
+    "preview": "astro preview --host 127.0.0.1"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.1.0",

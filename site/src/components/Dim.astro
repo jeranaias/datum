@@ -1,12 +1,22 @@
 ---
-// Section header drawn as a dimension line: extension lines, arrowheads, label.
-interface Props { n?: string; id?: string }
-const { n, id } = Astro.props;
+// Section header drawn as a drafting dimension line: extension lines, arrowheads, label.
+// `n` is a required sheet index (e.g. "01") or pre-formatted dimension callout; optional `unit`
+// preserves explicit physical unit provenance when rendering dimensional headers.
+interface Props {
+  n: string;
+  id?: string;
+  unit?: 'mm' | 'in' | string;
+}
+const { n, id, unit } = Astro.props;
+const safeN = typeof n === 'string' ? n.trim() : String(n ?? '').trim();
+if (!safeN) {
+  throw new Error('Dim.astro requires a non-empty `n` prop');
+}
 ---
 <div class="dim" id={id}>
   <span class="ext"></span>
   <span class="line l"></span>
-  <h2>{n && <span class="n">{n}</span>}<slot /></h2>
+  <h2><span class="n">{safeN}{unit ? ` ${unit}` : ''}</span><slot /></h2>
   <span class="line r"></span>
   <span class="ext"></span>
 </div>

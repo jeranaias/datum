@@ -1,4 +1,4 @@
-/* Drafting palette shared with OpenTraveler: warm paper, dark blueprint, thin rules, Datum cobalt accent. */
+/* Drafting palette (clean-room token alignment with OpenTraveler; zero runtime coupling): warm paper, dark blueprint, thin rules, Datum cobalt accent. */
 :root {
   --paper: #f5f4ef;
   --paper-2: #ecebe4;
@@ -18,7 +18,14 @@
   --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
   --hair: 1px;
+}
+:root[data-theme='light'] {
   color-scheme: light;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    color-scheme: light;
+  }
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {

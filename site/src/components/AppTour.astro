@@ -2,7 +2,10 @@
 // Current UI feature tour: exact 6-tab visual twin of OpenTraveler's AppTour.astro.
 // Pairs 1440x900 light/dark WebP captures with an on-demand 10-screen walkthrough GIF
 // (0 GIF bytes on initial load) and direct deep-links into /demo/#<preset>.
+import { DEMO_ROUTE } from '../site-config.mjs';
+
 const base = import.meta.env.BASE_URL;
+const tourId = `tour-${Math.random().toString(36).slice(2, 8)}`;
 
 interface TourItem {
   id: string;
@@ -166,15 +169,15 @@ const items: TourItem[] = [
 ];
 ---
 
-<div class="tour" id="app-tour">
+<div class="tour" data-tour-root={tourId}>
   <div class="tour-tabs" role="tablist" aria-label="Datum application views">
     {items.map((it, idx) => (
       <button
         type="button"
         role="tab"
-        id={`tour-tab-${it.id}`}
+        id={`${tourId}-tab-${it.id}`}
         aria-selected={idx === 0 ? 'true' : 'false'}
-        aria-controls={`tour-panel-${it.id}`}
+        aria-controls={`${tourId}-panel-${it.id}`}
         tabindex={idx === 0 ? 0 : -1}
         data-tour-tab={it.id}
       >
@@ -189,8 +192,8 @@ const items: TourItem[] = [
       <div
         class="tour-panel"
         role="tabpanel"
-        id={`tour-panel-${it.id}`}
-        aria-labelledby={`tour-tab-${it.id}`}
+        id={`${tourId}-panel-${it.id}`}
+        aria-labelledby={`${tourId}-tab-${it.id}`}
         hidden={idx !== 0}
         data-tour-panel={it.id}
       >
@@ -202,13 +205,13 @@ const items: TourItem[] = [
             {it.bullets.map((b) => <li>{b}</li>)}
           </ul>
           <div class="tp-actions">
-            <a class="btn primary" href={`${base}demo/#${it.demoPreset}`}>{it.demoLabel}</a>
+            <a class="btn primary" href={`${base}${DEMO_ROUTE}#${it.demoPreset}`}>{it.demoLabel}</a>
             {it.gif && (
               <button
                 type="button"
                 class="btn tour-gif-btn"
                 data-gif={it.gif}
-                data-gif-alt={it.gifAlt}
+                data-gif-alt={it.gifAlt ?? it.alt}
                 aria-pressed="false"
               >
                 Play 10-screen tour (GIF)
@@ -241,7 +244,7 @@ const items: TourItem[] = [
               alt={it.alt}
               width="1440"
               height="900"
-              loading="lazy"
+              loading={idx === 0 ? 'eager' : 'lazy'}
               decoding="async"
             />
             <img
@@ -338,8 +341,9 @@ const items: TourItem[] = [
 </style>
 
 <script>
-  const root = document.getElementById('app-tour');
-  if (root) {
+  document.querySelectorAll<HTMLElement>('[data-tour-root]').forEach((root) => {
+    if (root.dataset.tourBound === '1') return;
+    root.dataset.tourBound = '1';
     const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-tour-tab]'));
     const panels = Array.from(root.querySelectorAll<HTMLElement>('[data-tour-panel]'));
 
@@ -354,60 +358,101 @@ const items: TourItem[] = [
     };
 
     tabs.forEach((t, idx) => {
-      t.addEventListener('click', () => activate(t.dataset.tourTab!));
+      t.addEventListener('click', () => {
+        if (t.dataset.tourTab) activate(t.dataset.tourTab);
+      });
       t.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowRight') { e.preventDefault(); activate(tabs[(idx + 1) % tabs.length].dataset.tourTab!, true); }
-        else if (e.key === 'ArrowLeft') { e.preventDefault(); activate(tabs[(idx - 1 + tabs.length) % tabs.length].dataset.tourTab!, true); }
-        else if (e.key === 'Home') { e.preventDefault(); activate(tabs[0].dataset.tourTab!, true); }
-        else if (e.key === 'End') { e.preventDefault(); activate(tabs[tabs.length - 1].dataset.tourTab!, true); }
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          const id = tabs[(idx + 1) % tabs.length]?.dataset.tourTab;
+          if (id) activate(id, true);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const id = tabs[(idx - 1 + tabs.length) % tabs.length]?.dataset.tourTab;
+          if (id) activate(id, true);
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          const id = tabs[0]?.dataset.tourTab;
+          if (id) activate(id, true);
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          const id = tabs[tabs.length - 1]?.dataset.tourTab;
+          if (id) activate(id, true);
+        }
       });
     });
 
-    root.querySelectorAll<HTMLButtonElement>('.tour-gif-btn').forEach((btn) => {
-      const panel = btn.closest('.tour-panel')!;
-      const frame = panel.querySelector('.tp-frame')!;
-      const imgL = frame.querySelector<HTMLImageElement>('img.shot.l')!;
-      const origSrc = imgL.src;
-      const origAlt = imgL.alt;
-      btn.addEventListener('click', () => {
-        const playing = btn.getAttribute('aria-pressed') === 'true';
-        if (playing) {
-          frame.classList.remove('playing-gif');
-          imgL.src = origSrc;
+    panels.forEach((panel) => {
+      const frame = panel.querySelector<HTMLElement>('.tp-frame');
+      const imgL = frame?.querySelector<HTMLImageElement>('img.shot.l');
+      const imgD = frame?.querySelector<HTMLImageElement>('img.shot.d');
+      const gifBtn = panel.querySelector<HTMLButtonElement>('.tour-gif-btn');
+      const altBtn = panel.querySelector<HTMLButtonElement>('.tour-alt-btn');
+      if (!frame || !imgL || !imgD) return;
+
+      const origLight = altBtn?.dataset.origLight ?? imgL.src;
+      const origDark = altBtn?.dataset.origDark ?? imgD.src;
+      const origAlt = altBtn?.dataset.origText ?? imgL.alt;
+      const state = { gifPlaying: false, altShowing: false };
+
+      const resetGif = () => {
+        if (!state.gifPlaying) return;
+        state.gifPlaying = false;
+        frame.classList.remove('playing-gif');
+        if (gifBtn) {
+          gifBtn.setAttribute('aria-pressed', 'false');
+          gifBtn.textContent = 'Play 10-screen tour (GIF)';
+        }
+      };
+
+      const resetAlt = () => {
+        if (!state.altShowing) return;
+        state.altShowing = false;
+        if (altBtn) {
+          altBtn.setAttribute('aria-pressed', 'false');
+          altBtn.textContent = `Show: ${altBtn.dataset.altLabel ?? 'alternate view'}`;
+        }
+      };
+
+      gifBtn?.addEventListener('click', () => {
+        if (state.gifPlaying) {
+          resetGif();
+          imgL.src = origLight;
+          imgD.src = origDark;
           imgL.alt = origAlt;
-          btn.setAttribute('aria-pressed', 'false');
-          btn.textContent = 'Play 10-screen tour (GIF)';
         } else {
+          resetAlt();
+          const gifSrc = gifBtn.dataset.gif;
+          if (!gifSrc) return;
+          state.gifPlaying = true;
           frame.classList.add('playing-gif');
-          imgL.src = btn.dataset.gif!;
-          imgL.alt = btn.dataset.gifAlt!;
-          btn.setAttribute('aria-pressed', 'true');
-          btn.textContent = 'Show static frame';
+          imgL.src = gifSrc;
+          imgD.src = origDark;
+          imgL.alt = gifBtn.dataset.gifAlt || origAlt;
+          gifBtn.setAttribute('aria-pressed', 'true');
+          gifBtn.textContent = 'Show static frame';
         }
       });
-    });
 
-    root.querySelectorAll<HTMLButtonElement>('.tour-alt-btn').forEach((btn) => {
-      const panel = btn.closest('.tour-panel')!;
-      const frame = panel.querySelector('.tp-frame')!;
-      const imgL = frame.querySelector<HTMLImageElement>('img.shot.l')!;
-      const imgD = frame.querySelector<HTMLImageElement>('img.shot.d')!;
-      btn.addEventListener('click', () => {
-        const showingAlt = btn.getAttribute('aria-pressed') === 'true';
-        if (showingAlt) {
-          imgL.src = btn.dataset.origLight!;
-          imgD.src = btn.dataset.origDark!;
-          imgL.alt = btn.dataset.origText!;
-          btn.setAttribute('aria-pressed', 'false');
-          btn.textContent = `Show: ${btn.dataset.altLabel}`;
+      altBtn?.addEventListener('click', () => {
+        if (state.altShowing) {
+          resetAlt();
+          imgL.src = origLight;
+          imgD.src = origDark;
+          imgL.alt = origAlt;
         } else {
-          imgL.src = btn.dataset.altLight!;
-          imgD.src = btn.dataset.altDark!;
-          imgL.alt = btn.dataset.altText!;
-          btn.setAttribute('aria-pressed', 'true');
-          btn.textContent = 'Show primary view';
+          resetGif();
+          const altLight = altBtn.dataset.altLight;
+          const altDark = altBtn.dataset.altDark;
+          if (!altLight || !altDark) return;
+          state.altShowing = true;
+          imgL.src = altLight;
+          imgD.src = altDark;
+          imgL.alt = altBtn.dataset.altText || origAlt;
+          altBtn.setAttribute('aria-pressed', 'true');
+          altBtn.textContent = 'Show primary view';
         }
       });
     });
-  }
+  });
 </script>

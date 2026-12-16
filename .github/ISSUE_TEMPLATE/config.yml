@@ -1,8 +1,8 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
   - name: Questions and ideas
     url: https://github.com/jeranaias/datum/discussions
     about: Ask and discuss in GitHub Discussions.
   - name: Security vulnerability
     url: https://github.com/jeranaias/datum/security/advisories/new
-    about: Report privately, not in a public issue.
+    about: Report privately via the Security tab ("Report a vulnerability"), not in a public issue.

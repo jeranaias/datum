@@ -5,6 +5,7 @@ import '../styles/sheet.css';
 import build from '../data/build.json';
 import plexSans500 from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2?url';
 import plexSans400 from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2?url';
+import { NAV_ITEMS, REPO_URL, SHEETS } from '../site-config.mjs';
 
 interface Props {
   title: string;
@@ -12,18 +13,19 @@ interface Props {
   sheet: number;
   og?: string;
 }
-const SHEETS = 5;
+
 const { title, description, sheet, og } = Astro.props;
+const safeSheet = Math.min(Math.max(Math.trunc(Number(sheet) || 1), 1), SHEETS);
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const path = Astro.url.pathname;
-const nav = [
-  ['Overview', '/'],
-  ['Pillars', '/pillars/'],
-  ['Demo', '/demo/'],
-  ['Docs', '/docs/quickstart/'],
-  ['Status', '/status/'],
-];
-const ogImage = new URL(`${base}/og/${og ?? 'index'}.png`, Astro.site).href;
+const safeOg = og && /^[a-z0-9-]+$/.test(og) ? og : 'index';
+const siteOrigin = Astro.site ?? new URL(`${base}/`, Astro.url.origin);
+const ogImage = new URL(`${base}/og/${safeOg}.png`, siteOrigin).href;
+
+const buildRecord = build && typeof build === 'object' ? (build as { commit?: unknown; date?: unknown }) : {};
+const commit = typeof buildRecord.commit === 'string' && buildRecord.commit ? buildRecord.commit : 'dev';
+const buildDate = typeof buildRecord.date === 'string' && buildRecord.date ? buildRecord.date : 'undated';
+
 const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
 const numbers = [1, 2, 3, 4, 5, 6, 7, 8];
 ---
@@ -81,18 +83,20 @@ const numbers = [1, 2, 3, 4, 5, 6, 7, 8];
             Datum
           </a>
           <nav aria-label="Site">
-            {nav.map(([label, href]) => {
+            {NAV_ITEMS.map(({ label, href }) => {
               const full = `${base}${href}`;
               const current = href === '/'
                 ? path === `${base}/`
-                : path.startsWith(full) || (href === '/docs/quickstart/' && path.startsWith(`${base}/docs/`));
+                : href.startsWith('/docs/')
+                  ? path.startsWith(`${base}/docs/`)
+                  : path.startsWith(full);
               return <a href={full} aria-current={current ? 'page' : undefined}>{label}</a>;
             })}
           </nav>
           <div class="tools">
             <button type="button" id="theme-toggle" aria-label="Switch light or dark theme">Theme</button>
-            <a class="tool-companion" href="https://jeranaias.github.io/opentraveler/">OpenTraveler</a>
-            <a href="https://github.com/jeranaias/datum">GitHub</a>
+            <a class="tool-companion" href="https://jeranaias.github.io/opentraveler/" rel="noopener noreferrer">OpenTraveler</a>
+            <a href={REPO_URL} rel="noopener noreferrer">GitHub</a>
           </div>
         </header>
         <main id="main">
@@ -101,26 +105,59 @@ const numbers = [1, 2, 3, 4, 5, 6, 7, 8];
         <footer class="titleblock" aria-label="Title block">
           <div style="--k:0"><span class="k">Project</span><span class="v">Datum</span></div>
           <div style="--k:1"><span class="k">Title</span><span class="v">{title}</span></div>
-          <div style="--k:2"><span class="k">Rev</span><span class="v">{build.commit}</span></div>
-          <div style="--k:3"><span class="k">Sheet</span><span class="v">{sheet} of {SHEETS}</span></div>
-          <div style="--k:4"><span class="k">Date</span><span class="v">{build.date}</span></div>
+          <div style="--k:2"><span class="k">Rev</span><span class="v">{commit}</span></div>
+          <div style="--k:3"><span class="k">Sheet</span><span class="v">{safeSheet} of {SHEETS}</span></div>
+          <div style="--k:4"><span class="k">Date</span><span class="v">{buildDate}</span></div>
           <div style="--k:5"><span class="k">License</span><span class="v">Apache-2.0</span></div>
-          <span class="revstamp mono" aria-hidden="true">Datum<br />rev {build.commit}</span>
-          <div class="wide">Apache-2.0 open source. Companion tool: <a href="https://jeranaias.github.io/opentraveler/">OpenTraveler</a> (issue to shop floor). All Example delta UAV parameters, runs, requirements, and issues shown on this site are fictional.</div>
+          <span class="revstamp mono" aria-hidden="true">Datum<br />rev {commit}</span>
+          <div class="wide">Apache-2.0 open source. Companion tool: <a href="https://jeranaias.github.io/opentraveler/" rel="noopener noreferrer">OpenTraveler</a> (issue to shop floor). All Example delta UAV parameters, runs, requirements, and issues shown on this site are fictional.</div>
         </footer>
       </div>
     </div>
     <script is:inline>
       (() => {
-        if (!document.documentElement.classList.contains('reveal-on')) return;
-        const io = new IntersectionObserver((es) => {
-          for (const e of es) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
-        }, { rootMargin: '0px 0px -4% 0px' });
-        document.querySelectorAll('.dim, .reveal, .titleblock').forEach((el) => {
-          const r = el.getBoundingClientRect();
-          if (r.top < window.innerHeight * 0.96) el.classList.add('in');
-          else io.observe(el);
+        document.querySelectorAll('.prose table').forEach((tbl) => {
+          if (tbl.parentElement && !tbl.parentElement.classList.contains('table-scroll')) {
+            const wrap = document.createElement('div');
+            wrap.className = 'table-scroll';
+            tbl.parentNode.insertBefore(wrap, tbl);
+            wrap.appendChild(tbl);
+          }
         });
+        if (!document.documentElement.classList.contains('reveal-on')) return;
+        let pending = 0;
+        const io = new IntersectionObserver((es) => {
+          for (const e of es) {
+            if (e.isIntersecting) {
+              e.target.classList.add('in');
+              io.unobserve(e.target);
+              pending = Math.max(0, pending - 1);
+            }
+          }
+          if (pending <= 0) io.disconnect();
+        }, { rootMargin: '0px 0px -4% 0px' });
+        const observeReveals = (scope = document) => {
+          scope.querySelectorAll('.dim, .reveal, .titleblock').forEach((el) => {
+            if (el.classList.contains('in')) return;
+            const r = el.getBoundingClientRect();
+            if (r.top < window.innerHeight * 0.96) el.classList.add('in');
+            else {
+              pending += 1;
+              io.observe(el);
+            }
+          });
+          if (pending <= 0) io.disconnect();
+        };
+        observeReveals(document);
+        window.__datumObserveReveals = observeReveals;
+        setTimeout(() => {
+          document.querySelectorAll('.dim:not(.in), .reveal:not(.in), .titleblock:not(.in)').forEach((el) => {
+            el.classList.add('in');
+            io.unobserve(el);
+          });
+          pending = 0;
+          io.disconnect();
+        }, 2000);
       })();
       document.getElementById('theme-toggle')?.addEventListener('click', () => {
         const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';

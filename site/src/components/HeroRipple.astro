@@ -1,8 +1,46 @@
 ---
+import siteData from '../data/site.json';
+import { DEMO_ROUTE } from '../site-config.mjs';
+import { asSiteData, countText, type PillarRow } from '../site-types';
+
 // Interactive drafting-grid hero schematic: pairs visually with OpenTraveler's HeroViewport.
 // Lets visitors inspect the live staleness ripple, file hash cascade, proposed decision D-0003,
 // and 4-pillar release gate from the seeded Example delta UAV dataset (zero external libraries).
 const base = import.meta.env.BASE_URL;
+const S = asSiteData(siteData);
+const totalRuns = countText(S.counts.runs);
+const totalDecisions = countText(S.counts.decisions);
+const totalPillars = countText(S.counts.pillars);
+const issueNames = S.issues.map((i) => i.name);
+const latestIssue = issueNames[0]; // the issues list is newest first
+// Live pillar numbers only: a missing value renders "unknown" or nothing, never a placeholder count.
+const totalBlockers = S.pillars.length && S.pillars.every((p) => typeof p.blockers === 'number')
+  ? String(S.pillars.reduce((acc, p) => acc + p.blockers, 0))
+  : 'unknown';
+const blockedPillars = S.pillars.length ? String(S.pillars.filter((p) => p.status !== 'pass').length) : 'unknown';
+const pillarShort = (p: PillarRow) => p.title.split(/[\s&]+/)[0] || p.id;
+const pillarState = (p: PillarRow): { text: string; status: 'stale' | 'fail' | 'ok' } => {
+  const stale = p.counts?.stale;
+  const fail = p.counts?.fail;
+  if (typeof fail === 'number' && fail > 0) return { text: `${fail} red`, status: 'fail' };
+  if (typeof stale === 'number' && stale > 0) return { text: `${stale} stale`, status: 'stale' };
+  return { text: p.status, status: p.status === 'pass' ? 'ok' : 'stale' };
+};
+const hardGate = S.pillars.flatMap((p) => p.requirements).find((r) => r.id === 'B1');
+const gateFacts = S.pillars.length
+  ? S.pillars.map((p) => `${pillarShort(p)}: ${pillarState(p).text}`).join(' · ') +
+    (hardGate ? ` (B1 HARD GATE ${hardGate.status === 'pass' ? 'met' : hardGate.status})` : '')
+  : '';
+const gateAnalyses: SlideNode[] = S.pillars.map((p) => {
+  const st = pillarState(p);
+  return { name: `${p.title} (${st.text})`, status: st.status, tag: p.status === 'pass' ? undefined : 'blocked' };
+});
+
+interface SlideNode {
+  name: string;
+  status: 'stale' | 'upstream' | 'ok' | 'fail';
+  tag?: string;
+}
 
 interface Slide {
   id: string;
@@ -12,7 +50,7 @@ interface Slide {
   facts: string;
   source: string;
   delta: string;
-  analyses: { name: string; status: 'stale' | 'upstream' | 'ok' | 'fail' }[];
+  analyses: SlideNode[];
   reqs: { id: string; label: string; status: 'stale' | 'fail' | 'pass' }[];
   verdict: string;
   demoHash: string;
@@ -24,7 +62,7 @@ const slides: Slide[] = [
     key: '01',
     code: 'PARAM · propulsion_mass_kg',
     title: 'Motor, ESC & propeller mass edited (2.00 -> 2.14 kg)',
-    facts: '4 analyses stale · 5 requirements out of date · blocks Issue A.3',
+    facts: '1 stale + 3 upstream analyses · 5 requirements out of date · blocks next issue freeze',
     source: 'propulsion_mass_kg',
     delta: '2.00 -> 2.14 kg',
     analyses: [
@@ -52,8 +90,8 @@ const slides: Slide[] = [
     source: 'data/bom.csv',
     delta: 'SHA-256 changed',
     analyses: [
-      { name: 'cost', status: 'stale' },
-      { name: 'out/cost.csv', status: 'upstream' },
+      { name: 'cost', status: 'stale', tag: 'file' },
+      { name: 'out/cost.csv', status: 'stale', tag: 'order' },
     ],
     reqs: [
       { id: 'R5', label: 'Unit cost <= US$4,000', status: 'stale' },
@@ -86,17 +124,12 @@ const slides: Slide[] = [
   {
     id: 'gate',
     key: '04',
-    code: 'GATE · 4 Verification Pillars',
-    title: '4 of 4 pillars blocked before Issue A.3 freeze',
-    facts: 'Aircraft: 5 stale · Software: 1 red · Drawings: 1 red · Build: 2 red (B1 HARD GATE met)',
+    code: `GATE · ${totalPillars} Verification Pillars`,
+    title: `${blockedPillars} of ${totalPillars} pillars blocked in working draft${latestIssue ? ` (post-${latestIssue})` : ''}`,
+    facts: gateFacts,
     source: 'datum issue precheck',
-    delta: '13 waivable blockers · 0 hard-gate fails',
-    analyses: [
-      { name: 'Aircraft (5 stale)', status: 'stale' },
-      { name: 'Software & model (1 red)', status: 'fail' },
-      { name: 'Drawings (1 red)', status: 'fail' },
-      { name: 'Build & mfg (2 red)', status: 'fail' },
-    ],
+    delta: `${totalBlockers} waivable blockers${hardGate ? (hardGate.status === "fail" ? " · B1 hard gate failing" : " · 0 hard-gate fails") : ""}`,
+    analyses: gateAnalyses,
     reqs: [
       { id: 'M2', label: 'Ground-effect h/b scaling (2 fail)', status: 'fail' },
       { id: 'D1', label: 'Issued drawing criticals (1 fail)', status: 'fail' },
@@ -107,6 +140,11 @@ const slides: Slide[] = [
     demoHash: 'readiness',
   },
 ];
+
+const firstSlide = slides[0];
+if (!firstSlide) {
+  throw new Error('HeroRipple.astro requires at least one slide');
+}
 ---
 
 <figure class="viewport" id="datum-hero" aria-roledescription="interactive schematic" aria-label="Datum live staleness ripple and 4-pillar gate">
@@ -116,7 +154,14 @@ const slides: Slide[] = [
   </div>
   <div class="vp-stage">
     {slides.map((s, idx) => (
-      <div class="vp-pane" data-pane={s.id} hidden={idx !== 0}>
+      <div
+        class="vp-pane"
+        role="tabpanel"
+        id={`hero-pane-${s.id}`}
+        aria-labelledby={`hero-tab-${s.id}`}
+        data-pane={s.id}
+        hidden={idx !== 0}
+      >
         <div class="dag-cols">
           <div class="dag-col">
             <span class="dag-k mono">01 · Trigger</span>
@@ -131,7 +176,7 @@ const slides: Slide[] = [
             {s.analyses.map((a) => (
               <div class={`dag-node st-${a.status}`}>
                 <span class="mono dag-n">{a.name}</span>
-                <span class="dag-tag mono">{a.status}</span>
+                <span class="dag-tag mono">{a.tag ?? a.status}</span>
               </div>
             ))}
           </div>
@@ -149,23 +194,27 @@ const slides: Slide[] = [
         </div>
         <div class="dag-foot mono">
           <span class="dag-verdict">{s.verdict}</span>
-          <a href={`${base}demo/#${s.demoHash}`}>Inspect live &rarr;</a>
+          <a href={`${base}${DEMO_ROUTE}#${s.demoHash}`}>Inspect live &rarr;</a>
         </div>
       </div>
     ))}
     <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
   </div>
   <figcaption class="vp-cap" aria-live="polite">
-    <span class="pn mono" id="dh-code">{slides[0].code}</span>
-    <span class="desc" id="dh-title">{slides[0].title}</span>
-    <span class="facts mono" id="dh-facts">{slides[0].facts}</span>
+    <span class="pn mono" id="dh-code">{firstSlide.code}</span>
+    <span class="desc" id="dh-title">{firstSlide.title}</span>
+    <span class="facts mono" id="dh-facts">{firstSlide.facts}</span>
   </figcaption>
-  <div class="vp-dots" role="group" aria-label="Choose a verification scenario">
+  <div class="vp-dots" role="tablist" aria-label="Choose a verification scenario">
     {slides.map((s, i) => (
       <button
         type="button"
+        role="tab"
+        id={`hero-tab-${s.id}`}
         aria-label={`${s.code}: ${s.title}`}
-        aria-pressed={i === 0 ? 'true' : 'false'}
+        aria-selected={i === 0 ? 'true' : 'false'}
+        aria-controls={`hero-pane-${s.id}`}
+        tabindex={i === 0 ? 0 : -1}
         data-slide={s.id}
         data-code={s.code}
         data-title={s.title}
@@ -175,7 +224,9 @@ const slides: Slide[] = [
       </button>
     ))}
   </div>
-  <p class="vp-src note">Live state from <code>examples/delta_uav/seed.py</code>: 31 runs, 3 decisions, 2 frozen issues (<code>A.1</code>, <code>A.2</code>), 4 pillars.</p>
+  <p class="vp-src note">
+    Snapshot from <code>examples/delta_uav/seed.py</code>: {totalRuns} runs, {totalDecisions} decisions, {countText(S.counts.issues)} frozen issues{issueNames.length > 0 && (<> ({issueNames.map((n, idx) => (<>{idx > 0 ? ', ' : ''}<code>{n}</code></>))})</>)}, {totalPillars} pillars.
+  </p>
 </figure>
 
 <style>
@@ -268,8 +319,8 @@ const slides: Slide[] = [
   }
   .vp-dots button + button { border-left: 1px solid var(--rule); }
   .vp-dots button::after { content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: var(--accent); }
-  .vp-dots button[aria-pressed='true'] { color: var(--ink); background: var(--paper-2); }
-  .vp-dots button[aria-pressed='true']::after { width: 100%; }
+  .vp-dots button[aria-selected='true'] { color: var(--ink); background: var(--paper-2); }
+  .vp-dots button[aria-selected='true']::after { width: 100%; }
   .vp-src { margin: 8px 2px 0; font-size: 11px; }
 
   @media (max-width: 720px) {
@@ -290,20 +341,50 @@ const slides: Slide[] = [
     const codeEl = document.getElementById('dh-code');
     const titleEl = document.getElementById('dh-title');
     const factsEl = document.getElementById('dh-facts');
+    const validIds = new Set(btns.map((b) => b.dataset.slide).filter((v): v is string => Boolean(v)));
 
-    const show = (id: string) => {
+    const show = (id: string, { focus = false, syncHash = true } = {}) => {
+      if (!validIds.has(id)) return;
       btns.forEach((b) => {
         const on = b.dataset.slide === id;
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
         if (on) {
           if (codeEl) codeEl.textContent = b.dataset.code || '';
           if (titleEl) titleEl.textContent = b.dataset.title || '';
           if (factsEl) factsEl.textContent = b.dataset.facts || '';
+          if (focus) b.focus();
         }
       });
       panes.forEach((p) => { p.hidden = p.dataset.pane !== id; });
+      if (syncHash && location.hash !== `#${id}`) {
+        history.replaceState(null, '', `#${id}`);
+      }
     };
 
-    btns.forEach((b) => b.addEventListener('click', () => show(b.dataset.slide!)));
+    btns.forEach((b, idx) => {
+      b.addEventListener('click', () => {
+        if (b.dataset.slide) show(b.dataset.slide);
+      });
+      b.addEventListener('keydown', (e) => {
+        let nextIdx = -1;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % btns.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + btns.length) % btns.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = btns.length - 1;
+        if (nextIdx >= 0) {
+          e.preventDefault();
+          const targetId = btns[nextIdx]?.dataset.slide;
+          if (targetId) show(targetId, { focus: true });
+        }
+      });
+    });
+
+    const fromHash = () => {
+      const h = location.hash.replace(/^#/, '');
+      if (validIds.has(h)) show(h, { syncHash: false });
+    };
+    window.addEventListener('hashchange', fromHash);
+    fromHash();
   }
 </script>

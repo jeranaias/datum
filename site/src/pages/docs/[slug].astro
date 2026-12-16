@@ -1,9 +1,27 @@
 ---
 import { getCollection, render } from 'astro:content';
 import Sheet from '../../layouts/Sheet.astro';
+import { DOC_SLUGS, REPO_BLOB_MAIN } from '../../site-config.mjs';
 
 export async function getStaticPaths() {
-  const entries = (await getCollection('docs')).sort((a, b) => a.data.order - b.data.order);
+  // Must live inside getStaticPaths: Astro hoists this function out of the
+  // frontmatter scope, so top-level constants are not visible to it.
+  const SOURCE_RE = /^(docs|examples)\/[\w./-]+\.md$/;
+  const entries = (await getCollection('docs')).sort(
+    (a, b) => Number(a.data.order) - Number(b.data.order),
+  );
+  if (entries.length === 0) {
+    throw new Error('docs collection is empty; run site/scripts/sync-docs.mjs before building');
+  }
+  const allowedSlugs = new Set<string>(DOC_SLUGS);
+  for (const entry of entries) {
+    if (!allowedSlugs.has(entry.id)) {
+      throw new Error(`Unexpected docs collection slug ${JSON.stringify(entry.id)} not in DOC_SLUGS`);
+    }
+    if (!SOURCE_RE.test(entry.data.source) || entry.data.source.includes('..')) {
+      throw new Error(`Invalid docs source path: ${entry.data.source}`);
+    }
+  }
   return entries.map((entry) => ({
     params: { slug: entry.id },
     props: { entry, entries },
@@ -13,7 +31,7 @@ export async function getStaticPaths() {
 const { entry, entries } = Astro.props;
 const { Content } = await render(entry);
 const base = import.meta.env.BASE_URL;
-const ghUrl = `https://github.com/jeranaias/datum/blob/main/${entry.data.source}`;
+const ghUrl = `${REPO_BLOB_MAIN}${entry.data.source}`;
 ---
 <Sheet title={entry.data.title} description={entry.data.description} sheet={4} og="docs">
   <section class="section">
@@ -21,7 +39,7 @@ const ghUrl = `https://github.com/jeranaias/datum/blob/main/${entry.data.source}
       <aside class="docs-nav" aria-label="Documentation sections">
         <p class="label">Guides</p>
         <ul>
-          {entries.map((it: any) => (
+          {entries.map((it) => (
             <li>
               <a href={`${base}docs/${it.id}/`} aria-current={it.id === entry.id ? 'page' : undefined}>
                 {it.data.nav}
@@ -31,8 +49,8 @@ const ghUrl = `https://github.com/jeranaias/datum/blob/main/${entry.data.source}
         </ul>
         <p class="label side-gap">Companion</p>
         <ul>
-          <li><a href="https://jeranaias.github.io/opentraveler/docs/quickstart/">OpenTraveler Docs &#8599;</a></li>
-          <li><a href="https://jeranaias.github.io/opentraveler/">OpenTraveler Site &#8599;</a></li>
+          <li><a href="https://jeranaias.github.io/opentraveler/docs/quickstart/" rel="noopener noreferrer">OpenTraveler Docs &#8599;</a></li>
+          <li><a href="https://jeranaias.github.io/opentraveler/" rel="noopener noreferrer">OpenTraveler Site &#8599;</a></li>
         </ul>
       </aside>
       <article class="prose">
@@ -40,7 +58,7 @@ const ghUrl = `https://github.com/jeranaias/datum/blob/main/${entry.data.source}
         <h1>{entry.data.title}</h1>
         <Content />
         <hr />
-        <p class="note">Generated from <a href={ghUrl}>{entry.data.source}</a> at build time.</p>
+        <p class="note">Generated from <a href={ghUrl} rel="noopener noreferrer">{entry.data.source}</a> at build time.</p>
       </article>
     </div>
   </section>

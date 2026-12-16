@@ -2,9 +2,19 @@
 import Sheet from '../layouts/Sheet.astro';
 import Dim from '../components/Dim.astro';
 import demo from '../data/demo.json';
+import siteData from '../data/site.json';
+import { DEMO_APP_REL } from '../site-config.mjs';
+import { asDemoBuildStatus, asSiteData, countText } from '../site-types';
 
 const base = import.meta.env.BASE_URL;
-const d: any = demo;
+const d = asDemoBuildStatus(demo);
+const S = asSiteData(siteData);
+
+const pillarsN = countText(S.counts.pillars);
+const reqsN = countText(S.counts.requirements);
+const runsN = countText(S.counts.runs);
+const staleN = countText(S.counts.analysesStale);
+const uiSections = countText(S.counts.uiSections);
 
 const presets = [
   { id: 'readiness', label: '4-Pillar Readiness', hash: '#/readiness', desc: 'Aircraft, Software & model, Drawings, and Build & manufacturing gate wall' },
@@ -12,20 +22,20 @@ const presets = [
   { id: 'ripple', label: 'Next Actions & Ripple', hash: '#/', desc: 'Live propulsion mass ripple + interactive "Try changing" simulator' },
   { id: 'graph', label: 'Dependency Graph', hash: '#/graph?node=a:mass_rollup', desc: 'Interactive layered DAG with amber stale paths and run history inspector' },
   { id: 'decisions', label: 'Decision D-0003 & Freeze', hash: '#/decisions/D-0003', desc: 'Agent-proposed battery change awaiting human approval + impacted reqs' },
-  { id: 'trade', label: 'Trade Compare (A.2 vs long_range)', hash: '#/trade?a=issue%3AA.2&b=variant%3Along_range', desc: 'Frozen Issue A.2 vs Variant long_range across all 12 requirements' },
+  { id: 'trade', label: 'Trade Compare (A.2 vs long_range)', hash: '#/trade?a=issue%3AA.2&b=variant%3Along_range', desc: `Frozen Issue A.2 vs Variant long_range across all ${reqsN} requirements` },
 ];
 
 const highlights = [
-  { name: '4 Verification Pillars', detail: '12 requirements across Aircraft, Software & model, Drawings, and Build & manufacturing (incl. B1 HARD GATE)' },
-  { name: 'Live Staleness & Graph', detail: '31 immutable runs, 4 stale analyses, interactive React Flow DAG, and non-destructive "Try changing" ripple simulator' },
+  { name: `${pillarsN} Verification Pillars`, detail: `${reqsN} requirements across Aircraft, Software & model, Drawings, and Build & manufacturing (incl. B1 HARD GATE)` },
+  { name: 'Live Staleness & Graph', detail: `${runsN} immutable runs, ${staleN} stale analyses, interactive React Flow DAG, and non-destructive "Try changing" ripple simulator` },
   { name: 'Human-Only Governance', detail: 'Toggle Person vs Agent in the top bar, inspect D-0003 & Freeze pre-checks, and open offline A4 Issue Evidence Packs' },
 ];
 ---
-<Sheet title="Read-only demo" description="Explore the 11-page Datum React UI directly in your browser on the fictional Example delta UAV dataset: 4-pillar readiness, Evidence Drawer, live ripple, dependency graph, decisions, and A4 Evidence Pack." sheet={3} og="demo">
+<Sheet title="Read-only demo" description={`Explore the ${uiSections}-section Datum React UI directly in your browser on the fictional Example delta UAV dataset: 4-pillar readiness, Evidence Drawer, live ripple, dependency graph, decisions, and A4 Evidence Pack.`} sheet={3} og="demo">
   <section class="section">
     <div class="wrap">
       <Dim n="03">Interactive read-only UI demo</Dim>
-      <p class="lede">The current 11-page Datum web app running entirely client-side on a real snapshot exported from <code>examples/delta_uav/seed.py</code>. Inspect all four pillars, open Evidence Drawers, simulate input ripples, explore the DAG, compare variants, and open the A4 Issue Evidence Packs. Nothing leaves this tab; mutating actions stay read-only.</p>
+      <p class="lede">The current {uiSections}-section Datum web app running entirely client-side on a real snapshot exported from <code>examples/delta_uav/seed.py</code>. Inspect all {pillarsN} pillars, open Evidence Drawers, simulate input ripples, explore the DAG, compare variants, and open the A4 Issue Evidence Packs. Nothing leaves this tab; mutating actions stay read-only.</p>
 
       <dl class="proj-strip">
         {highlights.map((h) => (
@@ -58,24 +68,24 @@ const highlights = [
           <span id="demo-status">DEMO · EXAMPLE DELTA UAV</span>
           <div class="bar-tools">
             <span class="bar-tag">READ-ONLY CLIENT SNAPSHOT</span>
-            {d.built && <a id="demo-full" href={`${base}demo/app/#/readiness`} target="_blank" rel="noopener">Open fullscreen &#8599;</a>}
+            {d.built && <a id="demo-full" href={`${base}${DEMO_APP_REL}#/readiness`} target="_blank" rel="noopener noreferrer">Open fullscreen &#8599;</a>}
           </div>
         </div>
         {d.built ? (
           <div class="app" id="demo-host">
             <div class="app-poster">
               <img class="shot l" src={`${base}media/hero-readiness-light.webp`} alt="Datum read-only demo preview showing 4-pillar Release Readiness wall" width="1440" height="900" fetchpriority="high" decoding="async" />
-              <img class="shot d" src={`${base}media/hero-readiness-dark.webp`} alt="" aria-hidden="true" width="1440" height="900" decoding="async" />
+              <img class="shot d" src={`${base}media/hero-readiness-dark.webp`} alt="" aria-hidden="true" width="1440" height="900" loading="lazy" decoding="async" />
               <div class="app-veil">
                 <button class="btn primary launch-btn" id="load-demo" type="button">Launch read-only demo</button>
                 <p class="mono veil-note">Runs 100% client-side · choose any scenario above or click launch</p>
               </div>
             </div>
-            <noscript><a class="btn primary" href={`${base}demo/app/#/readiness`}>Open the demo</a></noscript>
+            <noscript><a class="btn primary" href={`${base}${DEMO_APP_REL}#/readiness`}>Open the demo</a></noscript>
           </div>
         ) : (
           <div class="app empty">
-            <p class="note">Demo build unavailable ({d.reason}).</p>
+            <p class="note">Demo build unavailable ({d.reason ?? 'not built'}).</p>
           </div>
         )}
       </div>
@@ -175,7 +185,7 @@ const highlights = [
   }
 </style>
 
-<script define:vars={{ appBase: `${base}demo/app/` }}>
+<script define:vars={{ appBase: `${base}${DEMO_APP_REL}` }}>
   const host = document.getElementById('demo-host');
   const fullLink = document.getElementById('demo-full');
   const statusEl = document.getElementById('demo-status');
@@ -209,6 +219,14 @@ const highlights = [
     if (fullLink) fullLink.setAttribute('href', buildUrl(activeHash));
   }
 
+  // The demo frame runs at an opaque origin (no allow-same-origin), so the parent cannot read or
+  // write its location. Re-pointing src at the same URL with a new fragment is a same-document
+  // fragment navigation inside the frame (no reload); a theme change in the query reloads it.
+  function applyHashToIframe(hash) {
+    if (!iframe) return;
+    iframe.src = buildUrl(hash);
+  }
+
   function mountDemo(hash) {
     if (!host) return;
     if (!iframe) {
@@ -216,15 +234,16 @@ const highlights = [
       host.classList.add('loaded');
       iframe = document.createElement('iframe');
       iframe.title = 'Datum read-only web UI demo';
+      // Never allow-scripts together with allow-same-origin: a same-origin frame can remove its own
+      // sandbox. allow-popups + allow-popups-to-escape-sandbox let "Evidence pack" open the static
+      // pack in a normal top-level tab; allow-downloads keeps "Download HTML" working.
+      iframe.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads');
+      iframe.setAttribute('referrerpolicy', 'no-referrer');
       iframe.src = buildUrl(hash);
       host.appendChild(iframe);
       return;
     }
-    try {
-      iframe.contentWindow.location.hash = hash;
-    } catch {
-      iframe.src = buildUrl(hash);
-    }
+    applyHashToIframe(hash);
   }
 
   document.getElementById('load-demo')?.addEventListener('click', () => mountDemo(activeHash));
@@ -237,15 +256,32 @@ const highlights = [
   });
 
   document.addEventListener('themechange', (e) => {
-    const theme = e.detail === 'dark' ? 'dark' : 'light';
+    const theme = e?.detail === 'dark' || e?.detail === 'light' ? e.detail : curTheme();
     if (fullLink) fullLink.setAttribute('href', `${appBase}?theme=${theme}${activeHash}`);
     if (iframe?.contentWindow) {
-      iframe.contentWindow.postMessage({ type: 'datum-theme', theme }, location.origin);
+      // The frame's origin is opaque, so a concrete targetOrigin would never match; the payload is only a theme name.
+      iframe.contentWindow.postMessage({ type: 'datum-theme', theme }, '*');
     }
   });
 
-  const initPreset = location.hash.replace(/^#/, '');
-  if (initPreset && (btns.some((b) => b.dataset.preset === initPreset) || extraHashes[initPreset])) {
+  function resolveInitPreset(rawHash) {
+    const clean = rawHash.replace(/^#/, '');
+    if (!clean) return null;
+    const stripped = clean.replace(/^\/+/, '');
+    const baseKey = stripped.split('?')[0];
+    if (btns.some((b) => b.dataset.preset === clean)) return clean;
+    if (btns.some((b) => b.dataset.preset === baseKey)) return baseKey;
+    if (extraHashes[clean]) return clean;
+    if (extraHashes[baseKey]) return baseKey;
+    const byHash = btns.find((b) => {
+      const bh = (b.dataset.hash || '').replace(/^#/, '');
+      return bh === clean || bh === `/${stripped}` || bh.split('?')[0] === `/${baseKey}`;
+    });
+    return byHash?.dataset.preset ?? null;
+  }
+
+  const initPreset = resolveInitPreset(location.hash);
+  if (initPreset) {
     setPresetUi(initPreset);
     mountDemo(activeHash);
   } else {

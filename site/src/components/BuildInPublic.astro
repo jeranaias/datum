@@ -1,21 +1,37 @@
 ---
+import siteData from '../data/site.json';
+import { DEMO_ROUTE, REPO_URL, docHref } from '../site-config.mjs';
+import { asSiteData, countText } from '../site-types';
+
 // Build in public: exact visual twin of OpenTraveler's BuildInPublic.astro.
 interface Props { compact?: boolean; id?: string }
 const { compact = false, id = 'status' } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
-const gh = 'https://github.com/jeranaias/datum/';
+const S = asSiteData(siteData);
+const adaptersCount = countText(S.counts.adapters);
+const importersCount = countText(S.counts.importers);
+const mcpCount = countText(S.counts.mcpTools);
+const uiSections = countText(S.counts.uiSections);
 
-const items = [
-  { state: 'today', short: 'Plain-file .datum/ store (v1/v2), zero-loss datum migrate & SHA-256 index', when: 'now', link: 'docs/concepts/' },
+type ItemState = 'today' | 'planned';
+interface BuildItem {
+  state: ItemState;
+  short: string;
+  when: string;
+  link: string;
+}
+
+const items: BuildItem[] = [
+  { state: 'today', short: 'Plain-file .datum/ store (v1/v2), zero-loss datum migrate & SHA-256 index', when: 'now', link: docHref('concepts') },
   { state: 'today', short: '4-pillar Release Readiness, hard gates & immutable SHA-256 audited waivers', when: 'now', link: 'pillars/' },
-  { state: 'today', short: 'Pure-function staleness engine, topological rerun & safe AST expressions', when: 'now', link: 'demo/#stale' },
-  { state: 'today', short: '5 output adapters, 4 verification importers (incl. OT mode=ro) & 7-tool MCP', when: 'now', link: 'docs/mcp/' },
-  { state: 'today', short: '11-page local React UI, read-only browser demo & offline A4 Evidence Pack', when: 'now', link: 'demo/' },
-  { state: 'planned', short: 'Direct issue-to-manufacturing hand-off package for OpenTraveler', when: 'next', link: 'status/' },
+  { state: 'today', short: 'Pure-function staleness engine, topological rerun & safe AST expressions', when: 'now', link: `${DEMO_ROUTE}#stale` },
+  { state: 'today', short: `${adaptersCount} output adapters, ${importersCount} verification importers (incl. OT mode=ro) & ${mcpCount}-tool MCP`, when: 'now', link: docHref('mcp') },
+  { state: 'today', short: `${uiSections}-section local React UI, read-only browser demo & offline A4 Evidence Pack`, when: 'now', link: DEMO_ROUTE },
+  { state: 'planned', short: 'External issue-to-manufacturing JSON/file hand-off contract for OpenTraveler (no OpenTraveler code imported into Datum core)', when: 'next', link: 'status/' },
   { state: 'planned', short: 'FEA margin summaries, CAD mass-property exports & test-rig adapters', when: 'open work', link: 'status/' },
   { state: 'planned', short: 'Sensitivity sweeps & trade-space explorers over recorded runs', when: 'open work', link: 'status/' },
 ];
-const label: Record<string, string> = { today: 'Works today', planned: 'Planned' };
+const label: Record<ItemState, string> = { today: 'Works today', planned: 'Planned' };
 ---
 <div class:list={['bip', { compact }]} id={id}>
   <div class="bip-head">
@@ -25,7 +41,7 @@ const label: Record<string, string> = { today: 'Works today', planned: 'Planned'
   <ul class="bip-list">
     {items.map((it) => (
       <li class={`s-${it.state}`}>
-        <span class="st mono"><i aria-hidden="true"></i>{label[it.state]}</span>
+        <span class="st mono"><i aria-hidden="true"></i>{label[it.state] ?? it.state}</span>
         <span class="what"><a href={`${base}${it.link}`}>{it.short}</a></span>
         <span class="when mono">{it.when}</span>
       </li>
@@ -33,8 +49,8 @@ const label: Record<string, string> = { today: 'Works today', planned: 'Planned'
   </ul>
   <div class="try">
     <p class="label">Try it now, or run locally?</p>
-    <p><b>Explore in your browser:</b> open the <a href={`${base}demo/`}>read-only 11-page demo</a> (Example delta UAV, 4 pillars, Evidence Drawer, DAG, A4 Evidence Pack) or run <code>python examples/delta_uav/demo.py</code> (<a href={`${base}docs/quickstart/`}>Quickstart</a>).</p>
-    <p class="links mono"><a href={`${gh}blob/main/CONTRIBUTING.md`}>How to contribute</a> · <a href={`${gh}issues`}>Issues</a> · <a href={`${gh}discussions`}>Discussions</a> · <a href={`${base}docs/release-notes/`}>v0.1.0 draft notes</a></p>
+    <p><b>Explore in your browser:</b> open the <a href={`${base}${DEMO_ROUTE}`}>read-only {uiSections}-section demo</a> (Example delta UAV, 4 pillars, Evidence Drawer, DAG, A4 Evidence Pack) or run <code>python examples/delta_uav/demo.py</code> (<a href={`${base}${docHref('quickstart')}`}>Quickstart</a>).</p>
+    <p class="links mono"><a href={`${REPO_URL}/blob/main/CONTRIBUTING.md`} rel="noopener noreferrer">How to contribute</a> · <a href={`${REPO_URL}/issues`} rel="noopener noreferrer">Issues</a> · <a href={`${REPO_URL}/discussions`} rel="noopener noreferrer">Discussions</a> · <a href={`${base}${docHref('release-notes')}`}>v0.1.0 draft notes</a></p>
   </div>
 </div>
 
@@ -49,6 +65,7 @@ const label: Record<string, string> = { today: 'Works today', planned: 'Planned'
   .st { display: inline-flex; align-items: center; gap: 6px; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-2); white-space: nowrap; }
   .st i { width: 7px; height: 7px; border-radius: 50%; background: var(--idle); flex: none; }
   .s-today .st i { background: var(--ok); }
+  .s-planned .st i { background: var(--ink-3); }
   .when { font-size: 12px; color: var(--ink-2); text-align: right; white-space: nowrap; }
   .what { min-width: 0; }
   .try { padding: 8px 12px 10px; }

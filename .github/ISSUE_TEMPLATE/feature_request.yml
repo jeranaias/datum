@@ -2,6 +2,13 @@ name: Feature request
 description: Propose a new adapter, importer, verification workflow, CLI command, or UI capability.
 labels: [enhancement]
 body:
+  - type: checkboxes
+    id: boundaries_confirm
+    attributes:
+      label: Clean-room and governance boundaries
+      options:
+        - label: I understand Datum keeps `.datum/` plain-file, enforces human-only approvals/freezes/waivers, and maintains Apache-2.0 clean-room dependencies.
+          required: true
   - type: textarea
     id: problem
     attributes:
@@ -13,9 +20,18 @@ body:
     id: proposal
     attributes:
       label: What would help
-      description: Describe the proposed schema, CLI/API behaviour, or UI improvement. Keep `.datum/` plain-file and human-only boundaries intact.
+      description: Describe the proposed schema, CLI/API behaviour, or UI improvement. Keep `.datum/` plain-file and human-only boundaries intact. If data crosses tool boundaries, state units (e.g. mm/in, kg), coordinate frames, and how SHA-256 hashes and staleness propagate.
+  - type: textarea
+    id: boundary_impact
+    attributes:
+      label: Permissions, external imports, and dependencies
+      description: Does this touch agent permissions (`agent:*` vs `person:*`), external file/database imports (`mode=ro`), or third-party dependencies/licenses? If yes, describe.
   - type: textarea
     id: done
     attributes:
       label: How we would know it works
       description: Acceptance criteria or example `.datum/` files, if you have them.
+      placeholder: |
+        Example:
+        - `.datum/analyses.yaml` declares the new reader block
+        - `datum rerun --stale` and `datum issue precheck` pass with verifiable exit codes

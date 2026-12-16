@@ -1,5 +1,8 @@
 ---
+import { docHref } from '../site-config.mjs';
+
 // Companion pairing panel shared symmetrically between Datum and OpenTraveler.
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 ---
 <div class="pair">
   <div class="pair-col current">
@@ -14,8 +17,9 @@
   </div>
 
   <div class="pair-mid mono" aria-hidden="true">
-    <span class="pm-line">Frozen Issue + SHA-256 &rarr;</span>
+    <span class="pm-line">.datum/issues/*.json + manifest_sha256 &rarr;</span>
     <span class="pm-line">&larr; ot_gates (mode=ro) &amp; ot_findings</span>
+    <a class="pm-link" href={`${base}${docHref('concepts')}#6-issues-4-pillar-release-gating-and-audited-waivers`}>Contract spec</a>
   </div>
 
   <div class="pair-col sibling">
@@ -28,9 +32,9 @@
       <li>Carbon ERP read-back &amp; TDP ZIP export</li>
     </ul>
     <div class="pair-actions">
-      <a class="btn primary" href="https://jeranaias.github.io/opentraveler/">OpenTraveler site &rarr;</a>
-      <a class="btn" href="https://jeranaias.github.io/opentraveler/demo/">Try OT demo</a>
-      <a class="btn" href="https://github.com/jeranaias/opentraveler">Source</a>
+      <a class="btn primary" href="https://jeranaias.github.io/opentraveler/" rel="noopener noreferrer">OpenTraveler site &rarr;</a>
+      <a class="btn" href="https://jeranaias.github.io/opentraveler/demo/" rel="noopener noreferrer">Try OT demo</a>
+      <a class="btn" href="https://github.com/jeranaias/opentraveler" rel="noopener noreferrer">Source</a>
     </div>
   </div>
 </div>
@@ -65,8 +69,10 @@
     text-align: center;
   }
   .pm-line { padding: 4px 8px; border: 1px dashed var(--rule-strong); white-space: nowrap; }
+  .pm-link { font-size: 10.5px; color: var(--accent); text-decoration: none; }
+  .pm-link:hover { text-decoration: underline; }
   .pair-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-  @media (max-width: 920px) {
+  @media (max-width: 960px) {
     .pair { grid-template-columns: 1fr; }
     .pair-mid { border-left: 0; border-right: 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
     .pm-line { white-space: normal; }
